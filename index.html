@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="emerald">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Stock Exchange — Tabletop Edition (v5.5)</title>
+  <meta name="description" content="Classic Indian Dalal Street stock market board game in ₹ Lakhs & Crores — offline-ready PWA." />
+  <meta name="theme-color" content="#261912" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stock Exchange" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="felt-surface">
+    <div id="app-root" class="flex-1 flex flex-col min-h-0"></div>
+    <div id="toast-layer" class="fixed top-3 left-1/2 -translate-x-1/2 w-full max-w-[420px] px-3 pointer-events-none z-[70] space-y-1.5"></div>
+    <div id="quip-layer" class="fixed top-[128px] left-1/2 -translate-x-1/2 w-full max-w-[420px] px-4 pointer-events-none z-[45]"></div>
+    <div id="fx-layer" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
+    <div id="modal-root"></div>
+    <input id="save-import-input" type="file" accept=".json,application/json" class="hidden" onchange="UI.handleImportFile(event)" />
+  </div>
+
+  <script defer src="./engine.js"></script>
+  <script defer src="./meta.js"></script>
+  <script defer src="./ui.js"></script>
+</body>
+</html>

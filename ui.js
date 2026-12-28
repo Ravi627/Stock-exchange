@@ -1,0 +1,3120 @@
+/**************************************************************************
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.5 PWA)
+ * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
+ **************************************************************************/
+
+const UI = {
+  screen: 'setup',   // 'setup' | 'play' | 'endgame'
+  phase: 'trading',  // 'trading' | 'privacy' | 'showdown' | 'gazette'
+  speed: 1,
+  dockTab: 'hand',   // 'hand' | 'wallet' | 'certs' | 'tape'
+  callout: { text: 'Trading floor is open. Tap any company wedge to trade.', tone: 'neutral' },
+  wedgeFlash: null,
+
+  // Setup State
+  setup: {
+    mode: 'ai',
+    playerCount: 6,
+    difficulty: 'pro',
+    totalPeriods: 10,
+    startingCash: 500000,
+    poolMode: 'deep',
+    preset: 'balanced8',
+    selectedCompanies: [...COMPANY_PRESETS.balanced8],
+    showCustomPicker: false,
+    wildPackEnabled: true,
+    enabledWilds: [...WILD_IDS],
+    names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8']
+  },
+
+  // Modals & Flow State
+  tradeModal: null,       // { companyId, mode, qty, stepDir }
+  misclickModal: null,    // { companyId, qty, cost, pct, cashAfter }
+  trumpModal: null,       // { cardUid, qty }
+  optionModal: null,      // { optionId, mode, qty }
+  intelModal: null,       // { targetName, targetIcon, cards }
+  peekPlayerIdx: null,
+  shareSheetOpen: false,
+  analyticsOpen: false,
+  analyticsTab: 'curve',  // 'curve' | 'stock'
+  analyticsStockId: null,
+  analyticsShowLeader: true,
+  howToPlayOpen: false,
+  openedRulesFromMenu: false,
+
+  // M2 State
+  matchMenuOpen: false,
+  matchMenuConfirmRestart: false,
+  matchMenuWasPaused: false,
+  matchMenuStatus: '',
+  recapOpen: false,
+  recapSavedAt: null,
+  pendingResumePhase: null,
+  forfeitStage: null,     // null | 'confirm' | 'postmortem'
+  revealRivalHands: false,
+  discardSaveConfirm: false,
+  importNotice: '',
+
+  // M3 State
+  hofOpen: false,
+  hofTab: 'leaderboard',  // 'leaderboard' | 'records' | 'profile'
+  hofFilters: { difficulty: 'all', boardSize: 'all', rounds: 'all', wilds: 'all' },
+  undoSnapshot: null,     // Casual-only 1-step Undo serialized state
+  copyStatus: '',
+  endgameRecordsBroken: [],
+
+  // M4 State
+  iosInstallOpen: false,
+
+  // Showdown & Gazette
+  showdown: null,
+  gazette: null,
+  humanVetoResolver: null,
+
+  getViewer() {
+    if (!engine.state) return null;
+    if (engine.state.config.mode === 'ai') return engine.state.players[0];
+    return engine.getActivePlayer();
+  },
+
+  canUndoNow() {
+    if (!engine.state || !this.undoSnapshot) return false;
+    if (this.screen !== 'play' || this.phase !== 'trading') return false;
+    if (engine.state.config.mode !== 'ai') return false;
+    return engine.state.config.difficulty === 'casual';
+  },
+
+  startNewGame(overrideConfig = null) {
+    const cfg = overrideConfig ? { ...overrideConfig } : {
+      mode: this.setup.mode,
+      playerCount: this.setup.playerCount,
+      difficulty: this.setup.difficulty,
+      totalPeriods: this.setup.totalPeriods,
+      startingCash: this.setup.startingCash,
+      poolMode: this.setup.poolMode,
+      activeCompanyIds: [...this.setup.selectedCompanies],
+      wildPackEnabled: this.setup.wildPackEnabled,
+      enabledWilds: [...this.setup.enabledWilds],
+      names: [...this.setup.names],
+      isDaily: false,
+      dailyDate: null,
+      seedStr: null,
+      botProfileIndices: null
+    };
+    if (cfg.activeCompanyIds.length !== 6 && cfg.activeCompanyIds.length !== 8) return;
+    Playback.cancelAll();
+    Playback.paused = false;
+    AchievementEngine.resetSession();
+
+    const res = engine.initGame(cfg);
+
+    this.screen = 'play';
+    this.phase = 'trading';
+    this.dockTab = 'hand';
+    this.tradeModal = null;
+    this.misclickModal = null;
+    this.trumpModal = null;
+    this.optionModal = null;
+    this.intelModal = null;
+    this.peekPlayerIdx = null;
+    this.shareSheetOpen = false;
+    this.analyticsOpen = false;
+    this.matchMenuOpen = false;
+    this.matchMenuConfirmRestart = false;
+    this.matchMenuStatus = '';
+    this.recapOpen = false;
+    this.hofOpen = false;
+    this.forfeitStage = null;
+    this.revealRivalHands = false;
+    this.discardSaveConfirm = false;
+    this.importNotice = '';
+    this.undoSnapshot = null;
+    this.copyStatus = '';
+    this.endgameRecordsBroken = [];
+    this.analyticsStockId = engine.state.activeCompanyIds[0];
+    this.showdown = null;
+    this.gazette = null;
+    this.callout = {
+      text: cfg.isDaily ? `📅 Daily Market (${formatDailyDateLabel(cfg.dailyDate)}) Open — ${res.msg}` : res.msg,
+      tone: 'brass'
+    };
+    StorageManager.saveActive({ phase: 'trading' });
+    SoundFX.playBell();
+    Haptics.trade();
+    this.runTurnLoop();
+  },
+
+  startDailyMarket() {
+    const cfg = getDailyMarketConfig(getLocalDateKey());
+    this.startNewGame(cfg);
+  },
+
+  handleDispatchEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    const s = engine.state;
+    events.forEach(ev => {
+      if (ev.type === 'CHAIRMAN_CHANGE') {
+        Haptics.chairman();
+        if (ev.prevChairIdx !== null && ev.prevChairIdx !== ev.newChairIdx) {
+          const dethroned = s.players[ev.prevChairIdx];
+          if (dethroned && dethroned.isAI) {
+            QuipEngine.show(dethroned, 'lost_chairman');
+          }
+        }
+      } else if (ev.type === 'CURRENCY_MINUS_HIT') {
+        Haptics.error();
+        const victim = s.players[ev.targetIdx];
+        if (victim && victim.isAI) {
+          QuipEngine.show(victim, 'currency_minus');
+        }
+      } else if (ev.type === 'HOSTILE_BLOCK_HIT') {
+        Haptics.chairman();
+        const victim = s.players[ev.victimIdx];
+        if (victim && victim.isAI) {
+          QuipEngine.show(victim, 'hostile_block');
+        }
+      } else if (ev.type === 'BANKRUPTCY') {
+        Haptics.bankrupt();
+        const ai = s.players.find(p => p.isAI);
+        if (ai) QuipEngine.show(ai, 'bankruptcy');
+      } else if (ev.type === 'DEBENTURE_CLAIMED') {
+        Haptics.chairman();
+      }
+    });
+    AchievementEngine.checkLive(s);
+  },
+
+  spawnFX(fx) {
+    if (!fx) return;
+    const durMs = Math.round(1250 * Playback.getMult());
+    if (fx.companyId) {
+      this.wedgeFlash = { companyId: fx.companyId, type: fx.type, badge: fx.badge, durMs };
+      setTimeout(() => {
+        if (this.wedgeFlash && this.wedgeFlash.companyId === fx.companyId && this.wedgeFlash.badge === fx.badge) {
+          this.wedgeFlash = null;
+          this.render();
+        }
+      }, durMs);
+    }
+    if (this.speed !== 4 && fx.fly) {
+      const layer = document.getElementById('fx-layer');
+      if (!layer) return;
+      const el = document.createElement('div');
+      const isBuy = fx.type === 'buy';
+      el.className = 'fixed left-1/2 top-1/2 px-3 py-1.5 rounded-lg text-[11px] font-extrabold font-mono-num shadow-2xl border border-white/50 animate-fly-token';
+      el.style.background = fx.color || '#194737';
+      el.style.color = '#FFFDF8';
+      el.style.setProperty('--fx-dur', `${Math.round(1000 * Playback.getMult())}ms`);
+      el.style.setProperty('--tx0', isBuy ? '-70px' : '50px');
+      el.style.setProperty('--ty0', isBuy ? '-115px' : '15px');
+      el.style.setProperty('--tx1', isBuy ? '45px' : '-65px');
+      el.style.setProperty('--ty1', isBuy ? '18px' : '-115px');
+      el.textContent = fx.fly;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), Math.round(1050 * Playback.getMult()));
+    }
+  },
+
+  async runTurnLoop() {
+    const myToken = Playback.token;
+    const active = engine.getActivePlayer();
+
+    if (!active.isAI) {
+      if (engine.state.config.mode === 'passplay') {
+        this.phase = 'privacy';
+      } else {
+        this.phase = 'trading';
+        this.callout = { text: `Your turn (Turn ${engine.state.turn}/3) — Tap any wedge, play a Trump/Wild card, or Pass.`, tone: 'brass' };
+      }
+      this.render();
+      return;
+    }
+
+    this.phase = 'trading';
+    this.callout = { text: `${active.icon} ${active.name} (${active.aiTag}) is reading the board…`, tone: 'neutral' };
+    this.render();
+    if (!(await Playback.wait(700, { token: myToken }))) return;
+
+    const action = AIController.chooseAction(engine, active);
+    const res = engine.dispatch(action);
+    if (res.ok) {
+      this.callout = { text: res.msg, tone: res.tone };
+      if (action.type === 'BUY' || action.type === 'SELL') { SoundFX.playNoteRustle(); Haptics.tap(); }
+      else if (action.type === 'PLAY_TRUMP' || action.type === 'EXERCISE_OPTION') { SoundFX.playChipClack(); Haptics.tap(); }
+      else SoundFX.playCardFlick();
+      this.spawnFX(res.fx);
+      this.handleDispatchEvents(res.events);
+    }
+    this.render();
+    if (!(await Playback.wait(1100, { token: myToken }))) return;
+    if (!(await Playback.wait(1150, { token: myToken, trackProgress: true, stopForStep: true }))) return;
+
+    this.advanceTurn();
+  },
+
+  advanceTurn() {
+    this.tradeModal = null;
+    this.misclickModal = null;
+    this.trumpModal = null;
+    this.optionModal = null;
+    const s = engine.state;
+    s.turnIndex++;
+    if (s.turnIndex >= s.turnOrder.length) {
+      s.turnIndex = 0;
+      s.turn++;
+      if (s.turn > 3) {
+        this.undoSnapshot = null;
+        StorageManager.saveActive({ phase: 'showdown' });
+        this.startShowdown();
+        return;
+      }
+    }
+    StorageManager.saveActive({ phase: 'trading' });
+    this.runTurnLoop();
+  },
+
+  dispatchHumanAction(action) {
+    // Capture 1-step Undo snapshot on Casual mode before mutating
+    if (engine.state.config.mode === 'ai' && engine.state.config.difficulty === 'casual') {
+      this.undoSnapshot = engine.serialize();
+    } else {
+      this.undoSnapshot = null;
+    }
+
+    const res = engine.dispatch(action);
+    if (!res.ok) {
+      this.undoSnapshot = null;
+      return;
+    }
+    this.callout = { text: res.msg, tone: res.tone };
+    if (action.type === 'BUY' || action.type === 'SELL') { SoundFX.playNoteRustle(); Haptics.trade(); }
+    else if (action.type === 'PLAY_TRUMP' || action.type === 'EXERCISE_OPTION') { SoundFX.playChipClack(); Haptics.trade(); }
+    else { SoundFX.playCardFlick(); Haptics.tap(); }
+    this.spawnFX(res.fx);
+    this.handleDispatchEvents(res.events);
+
+    if (res.intelReveal) {
+      this.intelModal = res.intelReveal;
+      this.trumpModal = null;
+      this.render();
+      return;
+    }
+    this.advanceTurn();
+  },
+
+  performCasualUndo() {
+    if (!this.canUndoNow()) return;
+    Playback.cancelAll();
+    Playback.paused = false;
+    engine.hydrate(this.undoSnapshot);
+    this.undoSnapshot = null;
+    this.tradeModal = null;
+    this.misclickModal = null;
+    this.trumpModal = null;
+    this.optionModal = null;
+    this.intelModal = null;
+    this.callout = { text: `↩ Undone! Back to your Turn ${engine.state.turn}/3 (Casual Undo).`, tone: 'brass' };
+    StorageManager.saveActive({ phase: 'trading' });
+    SoundFX.playCardFlick();
+    Haptics.tap();
+    this.runTurnLoop();
+  },
+
+  closeIntelAndAdvance() {
+    this.intelModal = null;
+    this.advanceTurn();
+  },
+
+  claimDebenture(claimId) {
+    const viewer = this.getViewer();
+    const res = engine.dispatch({ type: 'CLAIM_DEBENTURE', playerIdx: viewer.idx, claimId });
+    if (res.ok) {
+      SoundFX.playChipClack();
+      this.handleDispatchEvents(res.events);
+      this.callout = { text: res.msg, tone: 'brass' };
+      this.render();
+    }
+  },
+
+  // --- SHOWDOWN PLAYBACK ---
+  startShowdown() {
+    Playback.cancelAll();
+    this.undoSnapshot = null;
+    const s = engine.state;
+    s.activeCompanyIds.forEach(cid => {
+      const ch = s.companies[cid].chairmanIdx;
+      if (ch !== null) s.stats.chairmanships[ch]++;
+    });
+
+    this.phase = 'showdown';
+    this.showdown = {
+      compIdx: 0,
+      revealedCount: 0,
+      cards: [],
+      vetoedMap: {},
+      vetoBanner: '',
+      activeHumanVeto: null,
+      stage: 'intro',
+      results: []
+    };
+    SoundFX.playBell();
+    Haptics.tap();
+    this.runShowdownLoop();
+  },
+
+  async runShowdownLoop() {
+    const myToken = Playback.token;
+    const sd = this.showdown;
+    const s = engine.state;
+    const cids = s.activeCompanyIds;
+
+    for (let idx = 0; idx < cids.length; idx++) {
+      if (myToken !== Playback.token) return;
+      const cid = cids[idx];
+      const comp = s.companies[cid];
+
+      const cards = [];
+      s.players.forEach(p => {
+        p.hand.forEach(card => {
+          if (card.type === 'price' && card.companyId === cid) {
+            cards.push({ ...card, playerIdx: p.idx, playerName: p.name, icon: p.icon });
+          }
+        });
+      });
+
+      sd.compIdx = idx;
+      sd.cards = cards;
+      sd.revealedCount = 0;
+      sd.vetoedMap = {};
+      sd.vetoBanner = '';
+      sd.activeHumanVeto = null;
+      sd.stage = 'intro';
+      this.render();
+
+      if (!(await Playback.wait(1100, { token: myToken, stopForStep: true }))) return;
+
+      if (comp.suspended) {
+        const res = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta: 0 });
+        sd.results.push(res.result);
+        sd.stage = 'settled';
+        this.render();
+        if (!(await Playback.wait(1300, { token: myToken, stopForStep: true }))) return;
+        continue;
+      }
+
+      sd.stage = 'flipping';
+      for (let k = 1; k <= cards.length; k++) {
+        if (myToken !== Playback.token) return;
+        sd.revealedCount = k;
+        SoundFX.playCardFlick();
+        Haptics.tap();
+        this.render();
+        if (!(await Playback.wait(1250, { token: myToken, stopForStep: true }))) return;
+      }
+
+      // Boardroom Veto Queue
+      const vetoQueue = [];
+      if (comp.chairmanIdx !== null) vetoQueue.push({ playerIdx: comp.chairmanIdx, role: 'chairman' });
+      s.players.forEach(p => {
+        if (p.idx !== comp.chairmanIdx && p.positions[cid].shares >= DIRECTOR_THRESHOLD) {
+          if (cards.some(card => card.playerIdx === p.idx)) {
+            vetoQueue.push({ playerIdx: p.idx, role: 'director' });
+          }
+        }
+      });
+
+      if (vetoQueue.length > 0 && cards.length > 0) {
+        sd.stage = 'veto';
+        for (const v of vetoQueue) {
+          if (myToken !== Playback.token) return;
+          const player = s.players[v.playerIdx];
+
+          if (player.isAI) {
+            const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (v.role === 'chairman' || card.playerIdx === player.idx));
+            const owned = player.positions[cid].shares;
+            const best = eligible
+              .filter(card => owned * (-card.delta) > 0)
+              .sort((a, b) => (owned * (-b.delta)) - (owned * (-a.delta)))[0];
+
+            if (best) {
+              sd.vetoedMap[best.uid] = { byName: player.name, role: v.role };
+              s.stats.vetoesUsed[player.idx]++;
+              sd.vetoBanner = `⚖️ ${player.icon} ${player.name} (${v.role.toUpperCase()}) VETOED ${best.playerName}’s ${best.delta > 0 ? '+' : ''}₹${best.delta} card!`;
+              SoundFX.playGavel();
+              Haptics.veto();
+              QuipEngine.show(player, 'veto');
+              this.render();
+              if (!(await Playback.wait(1700, { token: myToken, stopForStep: true }))) return;
+            }
+          } else {
+            sd.activeHumanVeto = v;
+            sd.vetoBanner = `⚖️ Your ${v.role.toUpperCase()} Veto — Tap ${v.role === 'chairman' ? 'ANY card' : '1 of YOUR OWN cards'} to veto it, or keep all.`;
+            Haptics.chairman();
+            this.render();
+            const chosenUid = await new Promise(res => { this.humanVetoResolver = res; });
+            this.humanVetoResolver = null;
+            if (myToken !== Playback.token) return;
+
+            sd.activeHumanVeto = null;
+            if (chosenUid) {
+              const targetCard = cards.find(x => x.uid === chosenUid);
+              sd.vetoedMap[chosenUid] = { byName: player.name, role: v.role };
+              s.stats.vetoesUsed[player.idx]++;
+              if (player.idx === 0 && s.matchMetrics) {
+                s.matchMetrics.vetoExecuted = true;
+                AchievementEngine.checkLive(s);
+              }
+              sd.vetoBanner = `⚖️ You (${v.role.toUpperCase()}) VETOED ${targetCard.playerName}’s ${targetCard.delta > 0 ? '+' : ''}₹${targetCard.delta} card!`;
+              SoundFX.playGavel();
+              Haptics.veto();
+              this.render();
+              if (!(await Playback.wait(1100, { token: myToken }))) return;
+            } else {
+              sd.vetoBanner = '';
+            }
+          }
+        }
+      }
+
+      const netDelta = cards.filter(card => !sd.vetoedMap[card.uid]).reduce((sum, card) => sum + card.delta, 0);
+      const settleRes = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta });
+
+      if (settleRes.debentureClaimsCreated) {
+        settleRes.debentureClaimsCreated.forEach(item => {
+          if (s.players[item.playerIdx].isAI) {
+            engine.dispatch({ type: 'CLAIM_DEBENTURE', playerIdx: item.playerIdx, claimId: item.claim.id });
+          }
+        });
+      }
+
+      this.handleDispatchEvents(settleRes.events);
+      if (settleRes.result.insolvent) { SoundFX.playBell(); Haptics.bankrupt(); }
+      else SoundFX.playPegSlide();
+
+      sd.results.push(settleRes.result);
+      sd.stage = 'settled';
+      this.render();
+      if (!(await Playback.wait(1500, { token: myToken, stopForStep: true }))) return;
+    }
+
+    if (myToken === Playback.token) this.finishShowdown();
+  },
+
+  submitShowdownVeto(cardUid = null) {
+    if (this.humanVetoResolver) this.humanVetoResolver(cardUid);
+  },
+
+  instantSettleShowdown() {
+    Playback.cancelAll();
+    if (this.humanVetoResolver) { this.humanVetoResolver(null); this.humanVetoResolver = null; }
+    const sd = this.showdown;
+    const s = engine.state;
+    s.activeCompanyIds.forEach(cid => {
+      if (!sd.results.some(r => r.id === cid)) {
+        const comp = s.companies[cid];
+        if (comp.suspended) {
+          sd.results.push(engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta: 0 }).result);
+        } else {
+          const cards = [];
+          s.players.forEach(p => p.hand.forEach(c => { if (c.type === 'price' && c.companyId === cid) cards.push({ ...c, playerIdx: p.idx }); }));
+          const vetoed = new Set();
+          if (comp.chairmanIdx !== null) {
+            const best = cards.filter(x => x.delta < 0).sort((a, b) => a.delta - b.delta)[0];
+            if (best) vetoed.add(best.uid);
+          }
+          s.players.forEach(p => {
+            if (p.idx !== comp.chairmanIdx && p.positions[cid].shares >= DIRECTOR_THRESHOLD) {
+              const best = cards.filter(x => x.playerIdx === p.idx && !vetoed.has(x.uid) && x.delta < 0).sort((a, b) => a.delta - b.delta)[0];
+              if (best) vetoed.add(best.uid);
+            }
+          });
+          const netDelta = cards.filter(x => !vetoed.has(x.uid)).reduce((sum, x) => sum + x.delta, 0);
+          const res = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta });
+          if (res.debentureClaimsCreated) {
+            res.debentureClaimsCreated.forEach(item => {
+              if (s.players[item.playerIdx].isAI) engine.dispatch({ type: 'CLAIM_DEBENTURE', playerIdx: item.playerIdx, claimId: item.claim.id });
+            });
+          }
+          this.handleDispatchEvents(res.events);
+          sd.results.push(res.result);
+        }
+      }
+    });
+    this.finishShowdown();
+  },
+
+  finishShowdown() {
+    engine.recordRoundSnapshot(this.showdown.results);
+    AchievementEngine.checkLive(engine.state);
+
+    // Big-round AI brag quip if an AI had a massive gain
+    const s = engine.state;
+    const bestGainer = [...s.players]
+      .filter(p => p.isAI)
+      .map(p => ({ p, gain: engine.getPlayerNetWorth(p) - p.prevNetWorth }))
+      .sort((a, b) => b.gain - a.gain)[0];
+    if (bestGainer && bestGainer.gain >= 250000) {
+      QuipEngine.show(bestGainer.p, 'big_round');
+    }
+
+    this.gazette = this.showdown.results;
+    this.phase = 'gazette';
+    StorageManager.saveActive({ phase: 'gazette' });
+    SoundFX.playBell();
+    this.render();
+  },
+
+  nextAfterGazette() {
+    const s = engine.state;
+    if (s.period >= s.config.totalPeriods) {
+      const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+      const human = s.players[0];
+      const rank = ranked.findIndex(p => p.idx === human.idx) + 1;
+      const won = rank === 1;
+      const nw = engine.getPlayerNetWorth(human);
+      const roiPct = ((nw - human.startingCash) / human.startingCash) * 100;
+
+      const beatingRivals = ranked
+        .slice(0, rank - 1)
+        .filter(p => p.isAI)
+        .map(p => p.name);
+
+      StorageManager.recordMatchOutcome({
+        outcome: won ? 'win' : 'loss',
+        netWorth: nw,
+        stockPnLMap: engine.getPlayerStockPnLMap(human),
+        beatingRivals
+      });
+
+      StorageManager.addHallOfFameEntry({
+        playerName: human.name,
+        netWorth: Math.round(nw),
+        roiPct: Number(roiPct.toFixed(1)),
+        rank,
+        playerCount: s.players.length,
+        difficulty: s.config.mode === 'passplay' ? 'passplay' : s.config.difficulty,
+        boardSize: s.activeCompanyIds.length,
+        rounds: s.config.totalPeriods,
+        wilds: !!s.config.wildPackEnabled,
+        isDaily: !!s.config.isDaily,
+        dailyDate: s.config.dailyDate || null,
+        won
+      });
+
+      this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, nw, roiPct);
+
+      if (s.config.isDaily && s.config.dailyDate) {
+        StorageManager.recordDailyResult(s.config.dailyDate, { netWorth: nw, roiPct, rank, won });
+      }
+
+      AchievementEngine.checkEndgame(s, won);
+      StorageManager.clearActive();
+      this.copyStatus = '';
+      this.screen = 'endgame';
+      SoundFX.playBell();
+      Haptics.chairman();
+      this.render();
+    } else {
+      const res = engine.dispatch({ type: 'DEAL_ROUND', period: s.period + 1 });
+      this.undoSnapshot = null;
+      this.callout = { text: res.msg, tone: 'brass' };
+      StorageManager.saveActive({ phase: 'trading' });
+      SoundFX.playBell();
+      this.runTurnLoop();
+    }
+  },
+
+  // ======================================================================
+  // RENDERING METHODS
+  // ======================================================================
+  renderSpeedPills() {
+    return `
+      <div class="flex items-center bg-black/30 rounded-lg p-0.5 border border-white/10">
+        ${[0.5, 1, 2, 4].map(sp => `
+          <button onclick="UI.setSpeed(${sp})" class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold font-mono-num transition-all ${this.speed === sp ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/70 hover:text-white'}">
+            ${SPEED_CONFIG[sp].label}
+          </button>
+        `).join('')}
+      </div>
+    `;
+  },
+
+  render() {
+    const root = document.getElementById('app-root');
+    const modalRoot = document.getElementById('modal-root');
+
+    if (this.screen === 'setup') {
+      root.innerHTML = this.renderSetupScreen();
+      let setupModals = '';
+      if (this.howToPlayOpen) setupModals += this.renderHowToPlayModal();
+      if (this.hofOpen) setupModals += this.renderHallOfFameModal();
+      if (this.iosInstallOpen) setupModals += this.renderIOSInstallModal();
+      if (this.recapOpen && engine.state) setupModals += this.renderRecapModal();
+      modalRoot.innerHTML = setupModals;
+      return;
+    }
+
+    if (this.screen === 'endgame') {
+      root.innerHTML = this.renderEndgameScreen();
+      let endModals = '';
+      if (this.shareSheetOpen) endModals += this.renderShareSheetModal();
+      if (this.analyticsOpen) endModals += this.renderAnalyticsModal();
+      if (this.hofOpen) endModals += this.renderHallOfFameModal();
+      modalRoot.innerHTML = endModals;
+      return;
+    }
+
+    const s = engine.state;
+    const viewer = this.getViewer();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+    const n = s.players.length;
+    const gridCols = n <= 2 ? 'grid-cols-2' : n === 3 ? 'grid-cols-3' : 'grid-cols-4';
+    const showUndo = this.canUndoNow();
+
+    root.innerHTML = `
+      ${PWAManager.updateReady ? `
+        <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 bg-emerald-600 text-white text-[10.5px] font-extrabold text-center">
+          ✨ New Stock Exchange update ready — Tap to refresh
+        </button>
+      ` : ''}
+
+      <!-- Walnut Top HUD -->
+      <header class="walnut-bar sticky top-0 z-30 px-2.5 pt-1.5 pb-1.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1 min-w-0">
+            <span class="px-2 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold font-mono-num shrink-0">
+              P${s.period}/${s.config.totalPeriods} · T${Math.min(s.turn, 3)}/3
+            </span>
+            ${s.config.isDaily ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[8.5px] font-extrabold uppercase shrink-0">📅 Daily</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1">
+            <button onclick="UI.openAnalytics()" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-extrabold shadow flex items-center gap-0.5">
+              📈 ROI
+            </button>
+            <button onclick="UI.openShareSheet()" class="px-2 py-1 rounded bg-[#F7F2E7] text-[#1C1917] text-[10px] font-extrabold shadow">
+              📋 Sheet
+            </button>
+            <button onclick="UI.toggleAudio()" class="w-6 h-6 rounded bg-white/10 text-[11px] flex items-center justify-center" title="Sound">
+              ${SoundFX.enabled ? '🔊' : '🔇'}
+            </button>
+            <button onclick="UI.toggleHaptics()" class="w-6 h-6 rounded bg-white/10 text-[11px] flex items-center justify-center" title="Haptics">
+              ${Haptics.enabled ? '📳' : '📴'}
+            </button>
+            <button onclick="UI.openMatchMenu()" class="w-7 h-6 rounded bg-white/15 hover:bg-white/25 text-[13px] font-bold text-[#E2C070] flex items-center justify-center border border-[#C59B43]/40" title="Match Menu">☰</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-1.5">
+          ${this.renderSpeedPills()}
+          <div class="flex items-center gap-1">
+            <button onclick="Playback.togglePause()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${Playback.paused ? 'bg-amber-400 text-[#1C1917] border-amber-200' : 'bg-white/10 text-white border-white/15'}">
+              ${Playback.paused ? '▶ Play' : '⏸ Pause'}
+            </button>
+            <button onclick="Playback.toggleStepMode()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${Playback.stepMode ? 'bg-emerald-500 text-[#1C1917] border-emerald-200' : 'bg-white/10 text-white/85 border-white/15'}">
+              ✋ Step
+            </button>
+            ${active.isAI && this.phase === 'trading' ? `
+              <button onclick="Playback.triggerNext()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${Playback.waitingForStep ? 'bg-[#E2C070] text-[#1C1917] animate-pulse' : 'bg-white/15 text-white'}">
+                Next ⏭
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      </header>
+
+      <!-- 2-8 Player Mats Ribbon -->
+      <section class="theme-ribbon px-2 pt-1.5 pb-1.5 border-b border-white/10">
+        <div class="grid ${gridCols} gap-1">
+          ${s.players.map(p => {
+            const isAct = active.idx === p.idx && this.phase === 'trading';
+            const heldCids = s.activeCompanyIds.filter(cid => p.positions[cid].shares > 0);
+            const nw = engine.getPlayerNetWorth(p);
+            return `
+              <button onclick="UI.openPeekModal(${p.idx})" class="rounded-lg p-1 text-left transition-all border ${isAct ? 'theme-mat-active spotlight-active' : 'theme-mat border-white/10 hover:border-white/25'}">
+                <div class="flex items-center justify-between gap-0.5">
+                  <span class="text-[9px] font-bold truncate text-[#F7F2E7]">${p.icon} ${p.name}</span>
+                </div>
+                <div class="text-[9.5px] font-mono-num font-extrabold text-[#E2C070] leading-tight mt-0.5">${formatINR(nw, true)}</div>
+                <div class="text-[8px] font-mono-num text-white/55 leading-tight">💵 ${formatINR(p.cash, true)}</div>
+                <div class="mt-0.5 flex flex-wrap gap-0.5 min-h-[10px]">
+                  ${heldCids.length === 0 ? `<span class="text-[7.5px] text-white/30">Cash</span>` : heldCids.slice(0, 4).map(cid => {
+                    const role = engine.getPlayerRole(p.idx, cid);
+                    return `<span class="px-1 rounded text-[7px] font-bold text-white leading-tight" style="background:${s.companies[cid].color}">${formatShares(p.positions[cid].shares)}${role === 'chairman' ? '👑' : role === 'director' ? 'D' : ''}</span>`;
+                  }).join('')}
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </section>
+
+      <!-- Live Floor Callout Banner -->
+      <div class="relative px-3 py-2 text-[11px] font-semibold flex items-center justify-between gap-1.5 border-b border-white/15 ${
+        this.callout.tone === 'buy' ? 'bg-emerald-900/85 text-emerald-50' :
+        this.callout.tone === 'sell' ? 'bg-rose-950/90 text-rose-50' :
+        this.callout.tone === 'brass' ? 'bg-[#C59B43]/25 text-[#FFF3CE]' :
+        'bg-black/35 text-[#F7F2E7]'
+      }">
+        <div class="leading-snug flex-1 min-w-0">
+          <div>${this.callout.text}</div>
+          ${Playback.paused ? `<div class="text-[9.5px] text-amber-300 font-bold mt-0.5">⏸ PAUSED — Tap ▶ Play or Next ⏭</div>` :
+            Playback.waitingForStep ? `<div class="text-[9.5px] text-[#E2C070] font-bold mt-0.5">✋ STEP MODE — Tap Next ⏭</div>` : ''}
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          ${showUndo ? `<button onclick="UI.performCasualUndo()" class="px-2 py-1 rounded bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/60 text-[10px] font-extrabold text-amber-100" title="Undo last move (Casual mode)">↩ Undo</button>` : ''}
+          ${isMyTurn ? `<button onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white">Pass</button>` : ''}
+        </div>
+        <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
+      </div>
+
+      <!-- Dynamic 6-Wedge Hexagon / 8-Wedge Octagon Trading Floor -->
+      <main class="flex-1 overflow-y-auto px-2.5 py-2 pb-60 flex flex-col justify-center">
+        <div class="theme-board-frame relative rounded-2xl p-1.5 border-2 border-[#C59B43]/45 shadow-2xl">
+          ${this.renderBoardSVG()}
+          ${this.wedgeFlash ? `
+            <div class="absolute left-1/2 top-1/2 z-20 pointer-events-none px-3.5 py-1.5 rounded-full font-extrabold text-xs shadow-2xl border border-white/50 animate-float-badge ${
+              this.wedgeFlash.type === 'buy' ? 'bg-emerald-700 text-white' :
+              this.wedgeFlash.type === 'sell' ? 'bg-rose-700 text-white' :
+              'bg-[#C59B43] text-[#1C1917]'
+            }" style="--fx-dur:${this.wedgeFlash.durMs}ms">${this.wedgeFlash.badge}</div>
+          ` : ''}
+        </div>
+      </main>
+
+      <!-- Walnut Bottom Dock -->
+      <section class="walnut-dock fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 shadow-2xl">
+        <div class="px-2 pt-1.5 flex items-center justify-between border-b border-white/10">
+          <div class="flex gap-1">
+            <button onclick="UI.setDockTab('hand')" class="px-2 py-1 rounded-t-lg text-[10.5px] font-bold ${this.dockTab === 'hand' ? 'theme-dock-tab-active border-t border-x border-[#C59B43]/40' : 'text-white/60'}">
+              🃏 Hand (${viewer.hand.length})
+            </button>
+            <button onclick="UI.setDockTab('wallet')" class="px-2 py-1 rounded-t-lg text-[10.5px] font-bold ${this.dockTab === 'wallet' ? 'theme-dock-tab-active border-t border-x border-[#C59B43]/40' : 'text-white/60'}">
+              💵 Cash
+            </button>
+            <button onclick="UI.setDockTab('certs')" class="px-2 py-1 rounded-t-lg text-[10.5px] font-bold ${this.dockTab === 'certs' ? 'theme-dock-tab-active border-t border-x border-[#C59B43]/40' : 'text-white/60'}">
+              📜 Shares
+            </button>
+            <button onclick="UI.setDockTab('tape')" class="px-2 py-1 rounded-t-lg text-[10.5px] font-bold ${this.dockTab === 'tape' ? 'theme-dock-tab-active border-t border-x border-[#C59B43]/40' : 'text-white/60'}">
+              📡 Tape (${s.floorTape.length})
+            </button>
+          </div>
+          <span class="text-[9.5px] font-mono-num text-[#E2C070] font-bold">#${engine.getPlayerRank(viewer.idx)} · ${formatINR(engine.getPlayerNetWorth(viewer), true)}</span>
+        </div>
+
+        <div class="theme-dock-body p-2 min-h-[132px]">
+          ${this.dockTab === 'hand' ? this.renderDockHand(viewer) : ''}
+          ${this.dockTab === 'wallet' ? this.renderDockWallet(viewer) : ''}
+          ${this.dockTab === 'certs' ? this.renderDockCerts(viewer) : ''}
+          ${this.dockTab === 'tape' ? this.renderDockTape() : ''}
+        </div>
+      </section>
+    `;
+
+    let modals = '';
+    if (this.phase === 'privacy') modals += this.renderPrivacyCurtain(active);
+    if (this.tradeModal) modals += this.renderTradeSlipModal();
+    if (this.misclickModal) modals += this.renderMisclickGuardModal();
+    if (this.trumpModal) modals += this.renderTrumpModal();
+    if (this.optionModal) modals += this.renderOptionExerciseModal();
+    if (this.intelModal) modals += this.renderIntelModal();
+    if (this.peekPlayerIdx !== null) modals += this.renderPeekModal(s.players[this.peekPlayerIdx]);
+    if (this.shareSheetOpen) modals += this.renderShareSheetModal();
+    if (this.analyticsOpen) modals += this.renderAnalyticsModal();
+    if (this.phase === 'showdown' && !this.recapOpen && !this.forfeitStage) modals += this.renderShowdownOverlay();
+    if (this.phase === 'gazette' && !this.recapOpen && !this.forfeitStage) modals += this.renderGazetteModal();
+    if (this.matchMenuOpen) modals += this.renderMatchMenuModal();
+    if (this.forfeitStage) modals += this.renderForfeitModal();
+    if (this.recapOpen) modals += this.renderRecapModal();
+    if (this.hofOpen) modals += this.renderHallOfFameModal();
+    if (this.iosInstallOpen) modals += this.renderIOSInstallModal();
+    if (this.howToPlayOpen) modals += this.renderHowToPlayModal();
+    modalRoot.innerHTML = modals;
+  },
+
+  // --- DYNAMIC 6-WEDGE HEXAGON / 8-WEDGE OCTAGON BOARD SVG (THEME-AWARE) ---
+  renderBoardSVG() {
+    const s = engine.state;
+    const cids = s.activeCompanyIds;
+    const count = cids.length;
+    const stepDeg = 360 / count;
+    const cx = 180, cy = 175, R = 160, rInner = 46;
+    const viewer = this.getViewer();
+
+    const wedges = cids.map((cid, i) => {
+      const comp = s.companies[cid];
+      const a1 = (i * stepDeg - 90) * Math.PI / 180;
+      const a2 = ((i + 1) * stepDeg - 90) * Math.PI / 180;
+      const mid = ((i + 0.5) * stepDeg - 90) * Math.PI / 180;
+
+      const x1 = cx + R * Math.cos(a1), y1 = cy + R * Math.sin(a1);
+      const x2 = cx + R * Math.cos(a2), y2 = cy + R * Math.sin(a2);
+      const xi1 = cx + rInner * Math.cos(a1), yi1 = cy + rInner * Math.sin(a1);
+      const xi2 = cx + rInner * Math.cos(a2), yi2 = cy + rInner * Math.sin(a2);
+
+      const pegRatio = Math.min(1, Math.max(0, comp.price / 200));
+      const pegR = 58 + pegRatio * 82;
+      const trackAngle = mid - (count === 8 ? 0.17 : 0.22);
+      const pegX = cx + pegR * Math.cos(trackAngle);
+      const pegY = cy + pegR * Math.sin(trackAngle);
+
+      const labelR = count === 8 ? 108 : 100;
+      const lx = cx + labelR * Math.cos(mid + 0.05);
+      const ly = cy + labelR * Math.sin(mid + 0.05);
+
+      const isFlashed = this.wedgeFlash && this.wedgeFlash.companyId === cid;
+      const flashStroke = isFlashed ? (this.wedgeFlash.type === 'buy' ? '#34D399' : this.wedgeFlash.type === 'sell' ? '#FB7185' : '#E2C070') : 'rgba(247,242,231,0.18)';
+
+      const hasShort = s.players.some(p => p.vault.shorts.some(sh => sh.companyId === cid));
+      const hasOpt = viewer && viewer.vault.options.some(o => o.companyId === cid);
+      const statusBadge = comp.suspended ? '❄️ FROZEN' : comp.circuitBreaker ? '⚡ ±15 CAP' : hasShort ? '📉 SHORT' : hasOpt ? '🔒 OPT' : '';
+
+      return `
+        <g class="board-wedge" onclick="UI.openTradeModal('${cid}')">
+          <polygon points="${xi1},${yi1} ${x1},${y1} ${x2},${y2} ${xi2},${yi2}"
+            style="fill: var(--felt-wedge)" stroke="${flashStroke}" stroke-width="${isFlashed ? 3.5 : 1.2}" />
+          <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${comp.color}" stroke-width="7" stroke-linecap="round" />
+
+          <line x1="${cx + 56 * Math.cos(trackAngle)}" y1="${cy + 56 * Math.sin(trackAngle)}"
+                x2="${cx + 142 * Math.cos(trackAngle)}" y2="${cy + 142 * Math.sin(trackAngle)}"
+                stroke="rgba(247,242,231,0.22)" stroke-width="2.2" stroke-dasharray="2 3" />
+
+          <circle class="price-peg" cx="${pegX}" cy="${pegY}" r="${count === 8 ? 5 : 6}" fill="${comp.color}" stroke="#F7F2E7" stroke-width="1.6" />
+
+          <text x="${lx}" y="${ly - 11}" text-anchor="middle" fill="#F7F2E7" font-size="${count === 8 ? 9 : 10.5}" font-weight="800" font-family="Inter">${comp.id}${comp.chairmanIdx !== null ? '👑' : ''}</text>
+          <text x="${lx}" y="${ly + 3}" text-anchor="middle" fill="#E2C070" font-size="${count === 8 ? 12 : 13.5}" font-weight="800" font-family="JetBrains Mono">₹${comp.price}</text>
+          <text x="${lx}" y="${ly + 14}" text-anchor="middle" fill="rgba(247,242,231,0.65)" font-size="7.5" font-family="JetBrains Mono">${formatShares(comp.availableShares)}</text>
+
+          ${statusBadge ? `
+            <rect x="${lx - 26}" y="${ly + 17}" width="52" height="12" rx="3" fill="rgba(0,0,0,0.72)" stroke="#E2C070" stroke-width="0.7" />
+            <text x="${lx}" y="${ly + 25.5}" text-anchor="middle" fill="#FFF3CE" font-size="6.8" font-weight="800">${statusBadge}</text>
+          ` : ''}
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <svg viewBox="0 0 360 350" class="w-full max-w-[350px] mx-auto block select-none">
+        ${wedges}
+        <circle cx="${cx}" cy="${cy}" r="${rInner}" style="fill: var(--hub-fill)" stroke="#C59B43" stroke-width="2.5" />
+        <circle cx="${cx}" cy="${cy}" r="${rInner - 4}" fill="none" stroke="#E2C070" stroke-width="0.8" stroke-dasharray="2 2" />
+        <text x="${cx}" y="${cy - 12}" text-anchor="middle" fill="#34D399" font-size="8.5" font-weight="800" letter-spacing="1.2">BULL</text>
+        <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="#F7F2E7" font-size="8.5" font-weight="700" font-family="JetBrains Mono">${count === 8 ? 'OCTA' : 'HEXA'} · P${s.period}</text>
+        <text x="${cx}" y="${cy + 18}" text-anchor="middle" fill="#FB7185" font-size="8.5" font-weight="800" letter-spacing="1.2">BEAR</text>
+      </svg>
+    `;
+  },
+
+  // --- BOTTOM DOCK TABS ---
+  renderDockHand(viewer) {
+    const s = engine.state;
+    const signals = AIController.getHandSignals(engine, viewer);
+    const cols = s.activeCompanyIds.length === 8 ? 'grid-cols-8' : 'grid-cols-6';
+    const v = viewer.vault;
+    const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || v.pendingClaims.length > 0 || v.intel.length > 0;
+
+    return `
+      ${hasVault ? `
+        <div class="flex flex-wrap gap-1 mb-1.5">
+          ${v.pendingClaims.map(cl => `
+            <button onclick="UI.claimDebenture('${cl.id}')" class="px-2 py-0.5 rounded-full bg-amber-400 text-[#1C1917] text-[9px] font-extrabold animate-pulse">
+              🛡️ Claim ${cl.companyName} (${formatINR(cl.lostCost, true)})
+            </button>
+          `).join('')}
+          ${v.debentures > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#C59B43]/25 border border-[#C59B43]/60 text-[#FFF3CE] text-[9px] font-bold">🛡️ Debenture ×${v.debentures}</span>` : ''}
+          ${v.options.map(opt => `
+            <button onclick="UI.openOptionModal('${opt.id}')" class="px-2 py-0.5 rounded-full bg-emerald-700/80 border border-emerald-300/50 text-white text-[9px] font-bold">
+              🔒 Opt ${opt.companyId} @ ₹${opt.lockedPrice} (P${opt.expiresRound})
+            </button>
+          `).join('')}
+          ${v.shorts.map(sh => `
+            <span class="px-2 py-0.5 rounded-full bg-purple-800/80 border border-purple-300/40 text-purple-100 text-[9px] font-bold">
+              📉 Short ${formatShares(sh.qty)} ${sh.companyId} @ ₹${sh.shortPrice}
+            </span>
+          `).join('')}
+          ${v.intel.map(it => `
+            <span class="px-2 py-0.5 rounded-full bg-indigo-900/80 border border-indigo-300/40 text-indigo-100 text-[9px] font-bold">
+              👁️ ${it.targetName}: ${it.cards.map(c => c.type === 'price' ? `${c.companyId}${c.delta > 0 ? '+' : ''}${c.delta}` : TRUMP_DEFS[c.trumpId].title).join(', ')}
+            </span>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="grid ${cols} gap-1 mb-1.5">
+        ${s.activeCompanyIds.map(cid => {
+          const sig = signals[cid];
+          return `
+            <div class="rounded bg-black/25 px-0.5 py-0.5 text-center border border-white/10">
+              <div class="text-[7.5px] font-bold text-white/75 truncate">${cid}</div>
+              <div class="text-[9px] font-mono-num font-bold ${sig.sum > 0 ? 'text-emerald-300' : sig.sum < 0 ? 'text-rose-300' : 'text-white/40'}">
+                ${sig.count === 0 ? '—' : (sig.sum > 0 ? `+${sig.sum}` : sig.sum)}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="flex gap-2 overflow-x-auto pb-1 pt-0.5 px-0.5">
+        ${viewer.hand.map(card => {
+          if (card.type === 'trump') {
+            const t = TRUMP_DEFS[card.trumpId];
+            const isWild = t.category === 'wild';
+            return `
+              <button onclick="UI.openTrumpModal('${card.uid}')" class="playing-card ${isWild ? 'playing-card-wild' : 'playing-card-classic'} shrink-0 w-[88px] h-[94px] rounded-xl p-2 flex flex-col justify-between text-left">
+                <div class="text-[8px] font-extrabold uppercase tracking-wider ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Wild' : '★ Classic'}</div>
+                <div class="text-[10px] font-extrabold leading-tight text-[#1C1917]">${t.title}</div>
+                <div class="text-[8px] font-bold ${isWild ? 'text-purple-900 bg-purple-500/20' : 'text-[#8A641E] bg-[#C59B43]/20'} rounded px-1 py-0.5 text-center">${t.short}</div>
+              </button>
+            `;
+          } else {
+            const comp = s.companies[card.companyId];
+            const bull = card.delta > 0;
+            return `
+              <button onclick="UI.openTradeModal('${comp.id}')" class="playing-card shrink-0 w-[74px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
+                <div class="px-1 py-1 text-[8.5px] font-extrabold text-white text-center truncate w-full" style="background:${comp.color}">${comp.name}</div>
+                <div class="flex-1 flex flex-col items-center justify-center w-full">
+                  <span class="text-base font-extrabold font-mono-num ${bull ? 'text-emerald-700' : 'text-rose-700'}">${bull ? '+' : ''}₹${card.delta}</span>
+                  <span class="text-[7.5px] font-bold uppercase ${bull ? 'text-emerald-800/70' : 'text-rose-800/70'}">${bull ? 'Bull' : 'Bear'}</span>
+                </div>
+              </button>
+            `;
+          }
+        }).join('')}
+      </div>
+    `;
+  },
+
+  renderDockWallet(viewer) {
+    const notes = breakIntoNotes(viewer.cash);
+    return `
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-[#F7F2E7]/80 font-medium">Liquid Cash (₹)</span>
+          <span class="font-mono-num font-extrabold text-[#E2C070]">${formatINR(viewer.cash)}</span>
+        </div>
+        <div class="flex gap-2 overflow-x-auto pb-1">
+          ${notes.length === 0 ? `<div class="text-xs text-white/50 py-4">Fully invested — ₹0 cash in wallet!</div>` :
+            notes.map(n => `
+              <div class="banknote shrink-0 w-[108px] h-[64px] p-2 flex flex-col justify-between" style="background:${n.bg}; color:${n.text}">
+                <div class="flex items-center justify-between text-[8px] font-bold uppercase opacity-85">
+                  <span>Bank of India</span>
+                  <span class="px-1.5 rounded bg-black/30 font-mono-num text-[9px]">×${n.count}</span>
+                </div>
+                <div class="text-sm font-extrabold font-mono-num">${n.label}</div>
+              </div>
+            `).join('')
+          }
+        </div>
+      </div>
+    `;
+  },
+
+  renderDockCerts(viewer) {
+    const s = engine.state;
+    const held = s.activeCompanyIds.filter(cid => viewer.positions[cid].shares > 0);
+    if (held.length === 0) {
+      return `<div class="text-center text-xs text-white/60 py-6">No Share Certificates yet. Tap any company wedge to buy.</div>`;
+    }
+    return `
+      <div class="flex gap-2 overflow-x-auto pb-1">
+        ${held.map(cid => {
+          const comp = s.companies[cid];
+          const pos = viewer.positions[cid];
+          const avg = engine.getAvgBuyPrice(viewer, cid);
+          const roiPct = avg > 0 ? ((comp.price - avg) / avg) * 100 : 100;
+          const role = engine.getPlayerRole(viewer.idx, cid);
+          const certs = breakIntoCerts(pos.shares);
+          return `
+            <div onclick="UI.openTradeModal('${cid}')" class="share-cert shrink-0 w-[142px] p-2 cursor-pointer border-t-4" style="border-top-color:${comp.color}">
+              <div class="flex items-center justify-between">
+                <span class="text-[10.5px] font-extrabold truncate">${comp.name}</span>
+                ${role === 'chairman' ? `<span class="text-[10px]">👑</span>` : role === 'director' ? `<span class="px-1 rounded bg-amber-600 text-white text-[8px] font-bold">D</span>` : ''}
+              </div>
+              <div class="flex items-center justify-between mt-0.5">
+                <span class="text-xs font-mono-num font-extrabold" style="color:${comp.color}">${formatShares(pos.shares)}</span>
+                <span class="px-1 py-0.2 rounded text-[8.5px] font-mono-num font-extrabold ${roiPct >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                  ${roiPct >= 0 ? '+' : ''}${roiPct.toFixed(0)}%
+                </span>
+              </div>
+              <div class="text-[9px] font-mono-num text-stone-600 mt-0.5">Avg ₹${avg.toFixed(1)} → ₹${comp.price}</div>
+              <div class="mt-1 flex flex-wrap gap-0.5">
+                ${certs.map(ct => `<span class="px-1 rounded bg-black/10 text-[7.5px] font-mono-num font-bold">${ct.label}×${ct.count}</span>`).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  renderDockTape() {
+    const tape = engine.state.floorTape;
+    if (tape.length === 0) return `<div class="text-center text-xs text-white/55 py-6">No trades recorded yet in Period ${engine.state.period}.</div>`;
+    return `
+      <div class="max-h-[114px] overflow-y-auto space-y-1 pr-1">
+        ${tape.map(item => `
+          <div class="flex items-center justify-between text-[10px] py-1 px-2 rounded bg-black/20 border border-white/5">
+            <span class="truncate pr-2 ${item.tone === 'buy' ? 'text-emerald-300' : item.tone === 'sell' ? 'text-rose-300' : item.tone === 'brass' ? 'text-[#E2C070]' : 'text-white/75'}">
+              <b>${item.icon} ${item.playerName}</b> ${item.text}
+            </span>
+            <span class="font-mono-num text-[9px] text-white/45 shrink-0">T${item.turn}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  },
+
+  // --- SETUP WIZARD (M2 SAVED BANNER + M3 DAILY MARKET + HALL OF FAME + THEMES + M4 INSTALL) ---
+  renderSetupScreen() {
+    const s = this.setup;
+    const validCount = s.selectedCompanies.length === 6 || s.selectedCompanies.length === 8;
+    const todayKey = getLocalDateKey();
+    const dailyCfg = getDailyMarketConfig(todayKey);
+    const dailyBest = StorageManager.getDailyResult(todayKey);
+    const canInstall = PWAManager.canShowInstallButton();
+
+    return `
+      <div class="flex-1 px-4 py-3.5 overflow-y-auto flex flex-col justify-between animate-fade-in">
+        <div class="space-y-2.5">
+          ${PWAManager.updateReady ? `
+            <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold text-center shadow">
+              ✨ New PWA update ready — Tap to reload
+            </button>
+          ` : ''}
+
+          <div class="flex items-center justify-between gap-1.5 flex-wrap">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold uppercase tracking-wider">
+              v5.5 · Offline PWA
+            </span>
+            <div class="flex items-center gap-1.5">
+              ${canInstall ? `
+                <button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">
+                  📲 Install
+                </button>
+              ` : ''}
+              <button onclick="UI.openHallOfFame()" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[10px] font-extrabold">
+                🏆 Hall of Fame
+              </button>
+              <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold">
+                📥 Import
+              </button>
+              <button onclick="UI.openHowToPlay()" class="text-[11px] font-bold text-[#E2C070] underline underline-offset-4">Rules</button>
+            </div>
+          </div>
+
+          <div class="flex items-end justify-between gap-2">
+            <div>
+              <h1 class="font-serif-heritage text-3xl font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
+              <p class="text-[11px] text-[#F7F2E7]/75 mt-1">15 Indian stocks, octagonal floor, Hall of Fame & Daily Market.</p>
+            </div>
+            <!-- Compact Felt Theme Swatches -->
+            <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/15 shrink-0" title="Table Felt Theme">
+              ${Object.values(THEMES).map(th => `
+                <button onclick="UI.setTheme('${th.id}')" title="${th.name}" class="w-5 h-5 rounded-full border-2 transition-transform ${ThemeManager.current === th.id ? 'border-[#E2C070] scale-110' : 'border-white/30 opacity-75'}" style="background:${th.swatch}"></button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${this.renderSavedMatchBanner()}
+          ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-400/50 text-rose-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
+
+          <!-- Seeded Daily Market Challenge Card (M3) -->
+          <div class="rounded-2xl p-2.5 bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#E2C070]/65 shadow-lg">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]">📅 Daily Market Challenge · ${formatDailyDateLabel(todayKey)}</div>
+                <div class="text-[10.5px] text-white/85 font-semibold truncate mt-0.5">
+                  Same 8 stocks & shuffle for all players · 10 Rnds · Pro · Wilds ON
+                </div>
+                <div class="text-[9.5px] font-mono-num text-emerald-200/90 mt-0.5 truncate">
+                  ${dailyBest
+                    ? `Today’s Best: <b>${formatINR(dailyBest.bestNetWorth, true)}</b> (${dailyBest.bestRoi >= 0 ? '+' : ''}${dailyBest.bestRoi}% · #${dailyBest.bestRank})`
+                    : `Floor: ${dailyCfg.activeCompanyIds.join(' · ')}`}
+                </div>
+              </div>
+              <button onclick="UI.startDailyMarket()" class="btn-brass px-3 py-2 rounded-xl text-[10.5px] font-extrabold uppercase shrink-0">
+                ${dailyBest ? 'Retry →' : 'Play →'}
+              </button>
+            </div>
+          </div>
+
+          <!-- Mode -->
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="UI.setSetup('mode','ai')" class="p-2 rounded-xl border text-left ${s.mode === 'ai' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+              <div class="text-xs font-bold">🤖 Solo vs AI</div>
+              <div class="text-[10px] opacity-80">1 to 7 AI Personas</div>
+            </button>
+            <button onclick="UI.setSetup('mode','passplay')" class="p-2 rounded-xl border text-left ${s.mode === 'passplay' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+              <div class="text-xs font-bold">👥 Pass & Play</div>
+              <div class="text-[10px] opacity-80">2 to 8 Friends</div>
+            </button>
+          </div>
+
+          <!-- Players & Difficulty -->
+          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
+            <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
+              <span>Players</span><span class="font-mono-num">${s.playerCount} Seats</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+              ${[2,3,4,5,6,7,8].map(n => `
+                <button onclick="UI.setPlayerCount(${n})" class="py-1 rounded-lg text-xs font-extrabold font-mono-num ${s.playerCount === n ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${n}</button>
+              `).join('')}
+            </div>
+            ${s.mode === 'ai' ? `
+              <div class="grid grid-cols-3 gap-1 pt-1">
+                ${[{id:'casual',l:'Casual (Undo)'},{id:'pro',l:'Dalal St. Pro'},{id:'bigbull',l:'Big Bull 🔥'}].map(d => `
+                  <button onclick="UI.setSetup('difficulty','${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Company Roster Presets & Custom Picker -->
+          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5">
+            <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold mb-1.5">
+              <span>Companies (${s.selectedCompanies.length} Active)</span>
+              <span class="text-white/70">${s.selectedCompanies.length === 8 ? 'Octagon' : s.selectedCompanies.length === 6 ? 'Hexagon' : 'Pick 6 or 8'}</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1">
+              <button onclick="UI.applyPreset('balanced8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
+              <button onclick="UI.applyPreset('classic6')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
+              <button onclick="UI.applyPreset('penny8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
+              <button onclick="UI.toggleCustomPicker()" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.showCustomPicker ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/10 text-white/80'}">Custom ▾</button>
+            </div>
+
+            ${s.showCustomPicker ? `
+              <div class="mt-2 pt-2 border-t border-white/10 space-y-2 max-h-44 overflow-y-auto pr-1">
+                ${[
+                  { tier: 'small', title: 'Small-Cap (₹20–₹35)' },
+                  { tier: 'mid', title: 'Mid-Cap (₹45–₹65)' },
+                  { tier: 'blue', title: 'Blue-Chip (₹75–₹100)' }
+                ].map(grp => `
+                  <div>
+                    <div class="text-[9px] uppercase font-bold text-[#E2C070]/90 mb-1">${grp.title}</div>
+                    <div class="grid grid-cols-2 gap-1">
+                      ${COMPANY_ROSTER.filter(c => c.tier === grp.tier).map(c => {
+                        const sel = s.selectedCompanies.includes(c.id);
+                        return `
+                          <button onclick="UI.toggleCompany('${c.id}')" class="px-2 py-1 rounded text-left text-[10px] font-bold flex items-center justify-between border ${sel ? 'theme-mat-active text-white' : 'bg-black/25 border-white/10 text-white/60'}">
+                            <span class="flex items-center gap-1 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>${c.name}</span>
+                            <span class="font-mono-num text-[9px] text-[#E2C070]">₹${c.startPrice}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Wild Cards Expansion Toggle -->
+          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[10px] uppercase text-purple-300 font-extrabold">⚡ Dalal Street Wild Cards</div>
+                <div class="text-[9.5px] text-white/65">Classic 7 Trumps always on · Toggle Wild Pack</div>
+              </div>
+              <button onclick="UI.setSetup('wildPackEnabled', ${!s.wildPackEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${s.wildPackEnabled ? 'bg-purple-600 text-white' : 'bg-white/15 text-white/60'}">
+                ${s.wildPackEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            ${s.wildPackEnabled ? `
+              <div class="mt-2 grid grid-cols-2 gap-1">
+                ${WILD_IDS.map(wid => {
+                  const t = TRUMP_DEFS[wid];
+                  const on = s.enabledWilds.includes(wid);
+                  return `
+                    <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9.5px] font-bold border ${on ? 'bg-purple-900/50 border-purple-400/70 text-purple-100' : 'bg-black/20 border-white/10 text-white/45'}">
+                      ${on ? '☑' : '☐'} ${t.title}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Cash, Rounds, Pool -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Start Cash</div>
+              <div class="grid grid-cols-3 gap-0.5">
+                ${[{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
+                  <button onclick="UI.setSetup('startingCash',${c.v})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${c.l}</button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Rounds</div>
+              <div class="grid grid-cols-4 gap-0.5">
+                ${[6,8,10,12].map(r => `
+                  <button onclick="UI.setSetup('totalPeriods',${r})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.totalPeriods === r ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${r}</button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Pool</div>
+              <div class="grid grid-cols-2 gap-0.5">
+                <button onclick="UI.setSetup('poolMode','classic')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'classic' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">2L</button>
+                <button onclick="UI.setSetup('poolMode','deep')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'deep' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">5L</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3.5">
+          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass w-full py-3.5 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
+            ${validCount ? `Open ${s.selectedCompanies.length}-Stock Trading Floor →` : `Select Exactly 6 or 8 Companies (${s.selectedCompanies.length})`}
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- PRECISION TRADE SLIP MODAL (M1: ZERO-SCROLL, TARGETED DOM UPDATES) ---
+  getTradeBounds() {
+    const tm = this.tradeModal;
+    const comp = engine.state.companies[tm.companyId];
+    const viewer = this.getViewer();
+    const maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    const maxSell = viewer.positions[comp.id].shares;
+    const maxQty = tm.mode === 'buy' ? maxBuy : maxSell;
+    return { comp, viewer, maxBuy, maxSell, maxQty };
+  },
+
+  renderTradeSlipModal() {
+    const tm = this.tradeModal;
+    const { comp, viewer, maxBuy, maxSell, maxQty } = this.getTradeBounds();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+
+    const pos = viewer.positions[comp.id];
+    const avg = engine.getAvgBuyPrice(viewer, comp.id);
+    const unrealPnL = pos.shares > 0 ? (comp.price - avg) * pos.shares : 0;
+    const unrealPct = pos.totalCost > 0 ? (unrealPnL / pos.totalCost) * 100 : 0;
+
+    const qty = Math.min(Math.max(0, Math.floor(tm.qty / LOT_SIZE) * LOT_SIZE), maxQty);
+    tm.qty = qty;
+    const stepDir = tm.stepDir || 1;
+    const total = qty * comp.price;
+    const cashAfter = tm.mode === 'buy' ? viewer.cash - total : viewer.cash + total;
+    const needDir = Math.max(0, DIRECTOR_THRESHOLD - maxSell);
+    const needChair = Math.max(0, CHAIRMAN_THRESHOLD - maxSell);
+    const stepAmounts = [1000, 2000, 3000, 5000, 10000, 20000];
+
+    return `
+      <div class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onclick="if(event.target===this) UI.closeTradeModal()">
+        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl px-4 pt-3.5 pb-4 pl-7 border-t-4 animate-slide-up shadow-2xl" style="border-top-color:${comp.color}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[9px] uppercase tracking-widest font-extrabold" style="color:${comp.color}">${comp.tierLabel}-Cap · Trade Slip</span>
+                <span class="text-[9px] font-mono-num text-stone-500">· Cash ${formatINR(viewer.cash, true)}</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917] truncate">${comp.name}</h3>
+                <span class="font-mono-num text-sm font-extrabold" style="color:${comp.color}">₹${comp.price}</span>
+                <span class="text-[10px] font-mono-num text-stone-600">Bank ${formatShares(comp.availableShares)} · Own ${formatShares(maxSell)}</span>
+              </div>
+            </div>
+            <button onclick="UI.closeTradeModal()" class="w-7 h-7 rounded-full bg-stone-800/10 text-stone-800 font-bold shrink-0">✕</button>
+          </div>
+
+          ${(pos.shares > 0 || pos.realizedPnL !== 0) ? `
+            <div class="mt-2 px-2 py-1.5 rounded-xl bg-white/80 border border-stone-900/15 grid grid-cols-3 gap-1 text-center font-mono-num">
+              <div>
+                <div class="text-[8px] uppercase text-stone-500 font-bold">Avg Buy</div>
+                <div class="text-[11px] font-extrabold text-[#1C1917]">${pos.shares > 0 ? `₹${avg.toFixed(1)}` : '—'}</div>
+              </div>
+              <div>
+                <div class="text-[8px] uppercase text-stone-500 font-bold">Unrealized</div>
+                <div class="text-[11px] font-extrabold ${unrealPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'}">
+                  ${pos.shares > 0 ? `${unrealPnL >= 0 ? '+' : ''}${formatINR(unrealPnL, true)} (${unrealPct >= 0 ? '+' : ''}${unrealPct.toFixed(0)}%)` : '—'}
+                </div>
+              </div>
+              <div>
+                <div class="text-[8px] uppercase text-stone-500 font-bold">Realized</div>
+                <div class="text-[11px] font-extrabold ${pos.realizedPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'}">
+                  ${pos.realizedPnL >= 0 ? '+' : ''}${formatINR(pos.realizedPnL, true)}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="mt-2.5 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-900/10">
+            <button onclick="UI.setTradeMode('buy')" class="py-1.5 rounded-lg text-xs font-extrabold transition-colors ${tm.mode === 'buy' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">BUY SHARES</button>
+            <button onclick="UI.setTradeMode('sell')" class="py-1.5 rounded-lg text-xs font-extrabold transition-colors ${tm.mode === 'sell' ? 'bg-[#B83A3A] text-white shadow' : 'text-stone-700'}">SELL SHARES</button>
+          </div>
+
+          <div class="mt-2.5">
+            <div class="flex items-center justify-between text-[10px] mb-1">
+              <span class="font-bold uppercase tracking-wide text-stone-600">Quantity (1K Lots · Max ${formatShares(maxQty)})</span>
+              <span id="ts-qty-badge" class="font-mono-num font-extrabold text-[#1C1917]">${formatShares(qty)} Shares</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <div class="relative flex-1">
+                <input id="ts-qty-input" type="number" inputmode="numeric" min="0" max="${maxQty}" step="${LOT_SIZE}" value="${qty}"
+                  oninput="UI.onTradeQtyInput(this.value)" onblur="UI.onTradeQtyBlur()"
+                  class="w-full py-2 pl-3 pr-16 rounded-xl bg-white border-2 border-stone-900/20 focus:border-[#194737] outline-none font-mono-num text-base font-extrabold text-[#1C1917]" />
+                <button type="button" onclick="UI.setTradeQtyDirect(0)" class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-stone-900/10 hover:bg-stone-900/20 text-[10px] font-bold text-stone-700">Clear</button>
+              </div>
+              <div class="flex rounded-xl bg-stone-900/10 p-0.5 border border-stone-900/15 shrink-0">
+                <button id="ts-dir-plus" type="button" onclick="UI.setTradeStepDir(1)" class="px-2.5 py-2 rounded-lg text-xs font-extrabold font-mono-num ${stepDir === 1 ? 'bg-emerald-700 text-white shadow' : 'text-stone-700'}">＋</button>
+                <button id="ts-dir-minus" type="button" onclick="UI.setTradeStepDir(-1)" class="px-2.5 py-2 rounded-lg text-xs font-extrabold font-mono-num ${stepDir === -1 ? 'bg-rose-700 text-white shadow' : 'text-stone-700'}">−</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-2 grid grid-cols-6 gap-1">
+            ${stepAmounts.map(amt => `
+              <button id="ts-chip-${amt}" type="button" onclick="UI.nudgeTradeQty(${amt})"
+                class="py-1.5 rounded-lg text-[10.5px] font-mono-num font-extrabold border transition-transform active:scale-95 ${
+                  stepDir === 1
+                    ? 'bg-emerald-700/12 border-emerald-800/25 text-emerald-950 hover:bg-emerald-700/20'
+                    : 'bg-rose-700/12 border-rose-800/25 text-rose-950 hover:bg-rose-700/20'
+                }">
+                ${stepDir === 1 ? '+' : '−'}${amt / 1000}K
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="mt-1.5 grid grid-cols-3 gap-1.5">
+            <button type="button" onclick="UI.setTradePct(0.5)" class="py-1.5 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 text-[10.5px] font-mono-num font-extrabold text-stone-800">
+              50% <span class="text-[9px] font-semibold text-stone-600">(${formatShares(Math.floor((maxQty * 0.5) / LOT_SIZE) * LOT_SIZE)})</span>
+            </button>
+            <button type="button" onclick="UI.setTradePct(0.75)" class="py-1.5 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 text-[10.5px] font-mono-num font-extrabold text-stone-800">
+              75% <span class="text-[9px] font-semibold text-stone-600">(${formatShares(Math.floor((maxQty * 0.75) / LOT_SIZE) * LOT_SIZE)})</span>
+            </button>
+            <button type="button" onclick="UI.setTradePct(1)" class="py-1.5 rounded-lg bg-[#C59B43]/25 hover:bg-[#C59B43]/35 border border-[#C59B43]/50 text-[10.5px] font-mono-num font-extrabold text-[#1C1917]">
+              Max 100% <span class="text-[9px] font-semibold text-stone-700">(${formatShares(maxQty)})</span>
+            </button>
+          </div>
+
+          ${tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
+            <div class="mt-1.5 flex gap-1.5">
+              ${needDir > 0 && needDir <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needDir})" class="flex-1 py-1.5 rounded-lg bg-amber-600/20 border border-amber-700/40 text-[10px] font-extrabold text-amber-950">🏅 Hit Director (+${formatShares(needDir)})</button>` : ''}
+              ${needChair > 0 && needChair <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needChair})" class="flex-1 py-1.5 rounded-lg bg-amber-600/25 border border-amber-700/50 text-[10px] font-extrabold text-amber-950">👑 Hit Chairman (+${formatShares(needChair)})</button>` : ''}
+            </div>
+          ` : ''}
+
+          <div class="mt-3 pt-2.5 border-t border-stone-900/15 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[9px] uppercase font-bold text-stone-500">${tm.mode === 'buy' ? 'Total Payable' : 'Total Proceeds'}</div>
+              <div id="ts-total-val" class="text-base font-extrabold font-mono-num text-[#1C1917] leading-tight">${formatINR(total)}</div>
+              <div id="ts-cash-after" class="text-[9.5px] font-mono-num text-stone-600">Cash After: ${formatINR(cashAfter, true)}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${isMyTurn ? `<button type="button" onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="px-3 py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">PASS</button>` : ''}
+              <button id="ts-confirm-btn" type="button" onclick="UI.confirmTrade()" ${(!isMyTurn || qty <= 0) ? 'disabled' : ''}
+                class="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white shadow-lg disabled:opacity-40 ${tm.mode === 'buy' ? 'bg-[#194737]' : 'bg-[#B83A3A]'}">
+                ${!isMyTurn ? 'WAIT' : tm.mode === 'buy' ? 'BUY' : 'SELL'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  updateTradeSlipDOM(syncInput = true) {
+    if (!this.tradeModal) return;
+    const tm = this.tradeModal;
+    const { comp, viewer, maxQty } = this.getTradeBounds();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+
+    const validQty = Math.min(Math.max(0, Math.floor(tm.qty / LOT_SIZE) * LOT_SIZE), maxQty);
+    const total = validQty * comp.price;
+    const cashAfter = tm.mode === 'buy' ? viewer.cash - total : viewer.cash + total;
+    const stepDir = tm.stepDir || 1;
+
+    const inp = document.getElementById('ts-qty-input');
+    if (inp && syncInput) inp.value = validQty;
+    const badge = document.getElementById('ts-qty-badge');
+    if (badge) badge.textContent = `${formatShares(validQty)} Shares`;
+    const totEl = document.getElementById('ts-total-val');
+    if (totEl) totEl.textContent = formatINR(total);
+    const cashEl = document.getElementById('ts-cash-after');
+    if (cashEl) cashEl.textContent = `Cash After: ${formatINR(cashAfter, true)}`;
+    const btn = document.getElementById('ts-confirm-btn');
+    if (btn) btn.disabled = !isMyTurn || validQty <= 0;
+
+    const pBtn = document.getElementById('ts-dir-plus');
+    const mBtn = document.getElementById('ts-dir-minus');
+    if (pBtn && mBtn) {
+      pBtn.className = `px-2.5 py-2 rounded-lg text-xs font-extrabold font-mono-num ${stepDir === 1 ? 'bg-emerald-700 text-white shadow' : 'text-stone-700'}`;
+      mBtn.className = `px-2.5 py-2 rounded-lg text-xs font-extrabold font-mono-num ${stepDir === -1 ? 'bg-rose-700 text-white shadow' : 'text-stone-700'}`;
+    }
+
+    [1000, 2000, 3000, 5000, 10000, 20000].forEach(amt => {
+      const chip = document.getElementById(`ts-chip-${amt}`);
+      if (chip) {
+        chip.textContent = `${stepDir === 1 ? '+' : '−'}${amt / 1000}K`;
+        chip.className = `py-1.5 rounded-lg text-[10.5px] font-mono-num font-extrabold border transition-transform active:scale-95 ${
+          stepDir === 1
+            ? 'bg-emerald-700/12 border-emerald-800/25 text-emerald-950 hover:bg-emerald-700/20'
+            : 'bg-rose-700/12 border-rose-800/25 text-rose-950 hover:bg-rose-700/20'
+        }`;
+      }
+    });
+  },
+
+  // --- M3: MISCLICK PROTECTION MODAL (>60% CASH SPEND) ---
+  renderMisclickGuardModal() {
+    const mm = this.misclickModal;
+    const comp = engine.state.companies[mm.companyId];
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="ledger-paper w-full max-w-[380px] rounded-2xl p-5 pl-8 border-2 border-amber-600 shadow-2xl animate-pop-in">
+          <div class="text-[10px] uppercase tracking-widest font-extrabold text-amber-800">⚠️ High-Stake Order Confirmation</div>
+          <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] mt-0.5">Deploy ${mm.pct}% of Your Cash?</h3>
+          <p class="text-xs text-stone-700 mt-1.5 leading-relaxed">
+            You are buying <b>${formatShares(mm.qty)} ${comp.name}</b> at <b>₹${comp.price}</b> for <b>${formatINR(mm.cost)}</b>.
+          </p>
+          <div class="mt-2.5 p-2.5 rounded-xl bg-amber-100/80 border border-amber-600/40 font-mono-num text-xs flex items-center justify-between">
+            <span class="text-stone-700 font-bold">Liquid Cash Left:</span>
+            <span class="font-extrabold text-[#1C1917]">${formatINR(mm.cashAfter)}</span>
+          </div>
+          <div class="mt-4 grid grid-cols-2 gap-2">
+            <button onclick="UI.cancelBigTrade()" class="py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">Edit Order</button>
+            <button onclick="UI.executeConfirmedBigTrade()" class="py-2.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs shadow-lg">Confirm Buy →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- TRUMP, OPTION, INTEL, ANALYTICS, PEEK, SHARE SHEET ---
+  renderTrumpModal() {
+    const s = engine.state;
+    const viewer = this.getViewer();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+    const card = viewer.hand.find(c => c.uid === this.trumpModal.cardUid);
+    if (!card) return '';
+    const t = TRUMP_DEFS[card.trumpId];
+    const isWild = t.category === 'wild';
+
+    return `
+      <div class="fixed inset-0 z-40 bg-black/75 flex items-end justify-center" onclick="if(event.target===this) UI.closeTrumpModal()">
+        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl p-5 pl-8 border-t-4 ${isWild ? 'border-purple-600' : 'border-[#C59B43]'} animate-slide-up">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold uppercase tracking-widest ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Dalal Street Wild Card' : '★ Classic Trump Card'}</span>
+            <button onclick="UI.closeTrumpModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+          <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] mt-1">${t.title}</h3>
+          <p class="text-xs text-stone-700 mt-1 leading-relaxed">${t.desc}</p>
+
+          ${t.targetType === 'none' ? `
+            <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}'})" ${!isMyTurn ? 'disabled' : ''}
+              class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase disabled:opacity-40">
+              ${isMyTurn ? `Play ${t.title}` : 'Wait for Your Turn'}
+            </button>
+          ` : t.targetType === 'rival' ? `
+            <div class="mt-3 space-y-1.5">
+              <div class="text-[10px] uppercase font-bold text-stone-500">Select Target Rival</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${s.players.filter(p => p.idx !== viewer.idx).map(p => `
+                  <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', targetPlayerIdx:${p.idx}})" ${!isMyTurn ? 'disabled' : ''}
+                    class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-40">
+                    <div class="text-xs font-extrabold">${p.icon} ${p.name}</div>
+                    <div class="text-[10px] font-mono-num text-stone-600">Cash: ${formatINR(p.cash, true)}</div>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : t.targetType === 'company_qty' ? `
+            <div class="mt-3 space-y-2">
+              <div class="flex items-center justify-between text-xs font-bold text-stone-700">
+                <span>Short Quantity (max 20K)</span>
+                <span class="font-mono-num">${formatShares(this.trumpModal.qty || 10000)}</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1">
+                ${[5000, 10000, 15000, 20000].map(q => `
+                  <button onclick="UI.setTrumpQty(${q})" class="py-1 rounded text-[10px] font-mono-num font-bold ${(this.trumpModal.qty || 10000) === q ? 'bg-purple-700 text-white' : 'bg-stone-900/10 text-stone-800'}">${formatShares(q)}</button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${s.activeCompanyIds.map(cid => {
+                  const comp = s.companies[cid];
+                  return `
+                    <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}', qty:${this.trumpModal.qty || 10000}})" ${!isMyTurn ? 'disabled' : ''}
+                      class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-40">
+                      <div class="text-xs font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                      <div class="text-[10px] font-mono-num text-stone-600">Price: ₹${comp.price}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : `
+            <div class="mt-3 grid grid-cols-2 gap-1.5">
+              ${s.activeCompanyIds.map(cid => {
+                const comp = s.companies[cid];
+                let dis = false;
+                if (t.id === 'SHARE_SUSPENDED' && comp.suspended) dis = true;
+                if (t.id === 'STOCK_SPLIT' && comp.price < 10) dis = true;
+                if (t.id === 'HOSTILE_BLOCK' && !s.players.some(pl => pl.idx !== viewer.idx && pl.positions[cid].shares >= LOT_SIZE)) dis = true;
+                return `
+                  <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}'})" ${(!isMyTurn || dis) ? 'disabled' : ''}
+                    class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-35">
+                    <div class="text-xs font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                    <div class="text-[10px] font-mono-num text-stone-600">₹${comp.price} · You: ${formatShares(viewer.positions[cid].shares)}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  },
+
+  renderOptionExerciseModal() {
+    const viewer = this.getViewer();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+    const opt = viewer.vault.options.find(o => o.id === this.optionModal.optionId);
+    if (!opt) return '';
+    const comp = engine.state.companies[opt.companyId];
+    const held = viewer.positions[comp.id].shares;
+
+    return `
+      <div class="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeOptionModal()">
+        <div class="ledger-paper w-full max-w-[390px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+          <div class="flex items-center justify-between">
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">🔒 Exercise Option</h3>
+            <button onclick="UI.closeOptionModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <p class="text-xs text-stone-700 mt-1">
+            <b>${comp.name}</b> locked at <b>₹${opt.lockedPrice}</b> (Current Market: ₹${comp.price}, valid through P${opt.expiresRound}).
+          </p>
+          <div class="mt-4 grid grid-cols-2 gap-2">
+            <button onclick="UI.dispatchHumanAction({type:'EXERCISE_OPTION', playerIdx:${viewer.idx}, optionId:'${opt.id}', mode:'buy', qty:25000})"
+              ${(!isMyTurn || viewer.cash < opt.lockedPrice * LOT_SIZE) ? 'disabled' : ''}
+              class="py-3 rounded-xl bg-[#194737] text-white font-extrabold text-xs disabled:opacity-40">
+              BUY up to 25K @ ₹${opt.lockedPrice}
+            </button>
+            <button onclick="UI.dispatchHumanAction({type:'EXERCISE_OPTION', playerIdx:${viewer.idx}, optionId:'${opt.id}', mode:'sell', qty:${held}})"
+              ${(!isMyTurn || held <= 0) ? 'disabled' : ''}
+              class="py-3 rounded-xl bg-[#B83A3A] text-white font-extrabold text-xs disabled:opacity-40">
+              SELL ${formatShares(held)} @ ₹${opt.lockedPrice}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderIntelModal() {
+    const im = this.intelModal;
+    return `
+      <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+        <div class="ledger-paper w-full max-w-[380px] rounded-2xl p-5 pl-8 border-2 border-purple-600 animate-pop-in">
+          <div class="text-[10px] uppercase font-extrabold text-purple-800">👁️ Private Insider Peek</div>
+          <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917] mt-0.5">${im.targetIcon} ${im.targetName}’s Secret Cards</h3>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            ${im.cards.map(c => {
+              if (c.type === 'trump') {
+                const t = TRUMP_DEFS[c.trumpId];
+                return `<div class="p-3 rounded-xl bg-amber-100 border border-amber-500 text-center"><div class="text-xs font-extrabold">${t.title}</div><div class="text-[10px] text-amber-900 mt-1">${t.short}</div></div>`;
+              }
+              const comp = engine.state.companies[c.companyId];
+              return `<div class="p-3 rounded-xl bg-white border-t-4 text-center shadow" style="border-top-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name}</div><div class="text-lg font-mono-num font-extrabold ${c.delta > 0 ? 'text-emerald-700' : 'text-rose-700'}">${c.delta > 0 ? '+' : ''}₹${c.delta}</div></div>`;
+            }).join('')}
+          </div>
+          <button onclick="UI.closeIntelAndAdvance()" class="btn-brass mt-4 w-full py-2.5 rounded-xl font-extrabold text-xs uppercase">Got It — Continue Turn</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderAnalyticsModal() {
+    const s = engine.state;
+    const viewer = this.getViewer();
+    const nw = engine.getPlayerNetWorth(viewer);
+    const overallRoi = ((nw - viewer.startingCash) / viewer.startingCash) * 100;
+    const unreal = engine.getPlayerUnrealizedPnL(viewer);
+    const real = engine.getPlayerRealizedPnL(viewer);
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeAnalytics()">
+        <div class="ledger-paper w-full max-w-[430px] max-h-[90dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between border-b border-stone-900/20 pb-2">
+            <div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">📈 Portfolio & ROI Analytics</h3>
+              <div class="text-[10px] font-mono-num text-stone-600">${viewer.icon} ${viewer.name} · Period ${s.period}/${s.config.totalPeriods}</div>
+            </div>
+            <button onclick="UI.closeAnalytics()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          <div class="mt-2.5 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-900/10">
+            <button onclick="UI.setAnalyticsTab('curve')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.analyticsTab === 'curve' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Net Worth & ROI</button>
+            <button onclick="UI.setAnalyticsTab('stock')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.analyticsTab === 'stock' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Per-Stock Timeline</button>
+          </div>
+
+          ${this.analyticsTab === 'curve' ? `
+            <div class="mt-3 grid grid-cols-2 gap-1.5 font-mono-num">
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Total Net Worth</div>
+                <div class="text-sm font-extrabold text-[#194737]">${formatINR(nw, true)}</div>
+              </div>
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Overall ROI</div>
+                <div class="text-sm font-extrabold ${overallRoi >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${overallRoi >= 0 ? '+' : ''}${overallRoi.toFixed(1)}%</div>
+              </div>
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Unrealized P&L</div>
+                <div class="text-xs font-extrabold ${unreal >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${unreal >= 0 ? '+' : ''}${formatINR(unreal, true)}</div>
+              </div>
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Realized P&L</div>
+                <div class="text-xs font-extrabold ${real >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${real >= 0 ? '+' : ''}${formatINR(real, true)}</div>
+              </div>
+            </div>
+
+            <div class="mt-2.5 flex items-center justify-between text-[10px]">
+              <span class="font-bold text-stone-600">Net Worth (Green) vs Cost Deployed (Gold)</span>
+              <label class="flex items-center gap-1 font-bold text-stone-700 cursor-pointer">
+                <input type="checkbox" ${this.analyticsShowLeader ? 'checked' : ''} onchange="UI.toggleAnalyticsLeader()" />
+                Leader Overlay
+              </label>
+            </div>
+
+            <div class="mt-1.5 rounded-xl bg-white/90 border border-stone-900/15 p-2">
+              ${this.renderNetWorthChartSVG(viewer)}
+            </div>
+          ` : this.renderStockTimelineTab(viewer)}
+        </div>
+      </div>
+    `;
+  },
+
+  renderNetWorthChartSVG(viewer) {
+    const s = engine.state;
+    const hist = viewer.roundHistory;
+    const leader = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a))[0];
+    const lHist = leader.roundHistory;
+
+    const W = 340, H = 165, padL = 44, padR = 12, padT = 14, padB = 22;
+    const allVals = [
+      ...hist.map(h => h.netWorth),
+      ...hist.map(h => h.investedCost),
+      ...(this.analyticsShowLeader ? lHist.map(h => h.netWorth) : [])
+    ];
+    const minV = 0;
+    const maxV = Math.max(viewer.startingCash * 1.2, ...allVals);
+    const maxR = Math.max(1, hist.length - 1);
+
+    const xOf = i => padL + (i / maxR) * (W - padL - padR);
+    const yOf = v => H - padB - ((v - minV) / (maxV - minV || 1)) * (H - padT - padB);
+    const linePath = arr => arr.map((v, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ');
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block">
+        ${[0, 0.5, 1].map(f => {
+          const val = maxV * f;
+          const y = yOf(val);
+          return `
+            <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(0,0,0,0.08)" stroke-dasharray="3 3" />
+            <text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8" fill="#57534E" font-family="JetBrains Mono">${formatINR(val, true)}</text>
+          `;
+        }).join('')}
+
+        ${this.analyticsShowLeader && leader.idx !== viewer.idx ? `
+          <path d="${linePath(lHist.map(h => h.netWorth))}" fill="none" stroke="#9333EA" stroke-width="1.8" stroke-dasharray="4 3" />
+        ` : ''}
+
+        <path d="${linePath(hist.map(h => h.investedCost))}" fill="none" stroke="#C59B43" stroke-width="1.8" stroke-dasharray="2 2" />
+        <path d="${linePath(hist.map(h => h.netWorth))}" fill="none" stroke="#15803D" stroke-width="2.6" />
+
+        ${hist.map((h, i) => `
+          <circle cx="${xOf(i)}" cy="${yOf(h.netWorth)}" r="3.5" fill="#15803D" stroke="#FFF" stroke-width="1.2">
+            <title>P${h.round}: Net Worth ${formatINR(h.netWorth)}</title>
+          </circle>
+          <text x="${xOf(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#57534E" font-family="JetBrains Mono">P${h.round}</text>
+        `).join('')}
+      </svg>
+    `;
+  },
+
+  renderStockTimelineTab(viewer) {
+    const s = engine.state;
+    const cid = this.analyticsStockId || s.activeCompanyIds[0];
+    const comp = s.companies[cid];
+    const pos = viewer.positions[cid];
+    const avg = engine.getAvgBuyPrice(viewer, cid);
+    const stockTrades = viewer.trades.filter(tr => tr.companyId === cid);
+
+    const rounds = Object.keys(s.priceHistory).map(Number).sort((a, b) => a - b);
+    const prices = rounds.map(r => s.priceHistory[r][cid]);
+
+    const W = 340, H = 155, padL = 34, padR = 14, padT = 16, padB = 22;
+    const maxP = Math.max(comp.startPrice + 40, ...prices, avg || 0);
+    const maxR = Math.max(1, rounds.length - 1);
+    const xOf = idx => padL + (idx / maxR) * (W - padL - padR);
+    const yOf = p => H - padB - (p / (maxP || 1)) * (H - padT - padB);
+    const path = prices.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p).toFixed(1)}`).join(' ');
+
+    return `
+      <div class="mt-2.5 flex flex-wrap gap-1">
+        ${s.activeCompanyIds.map(id => `
+          <button onclick="UI.setAnalyticsStock('${id}')" class="px-2 py-1 rounded-lg text-[9.5px] font-extrabold text-white ${cid === id ? 'ring-2 ring-stone-900 scale-105' : 'opacity-65'}" style="background:${s.companies[id].color}">${id}</button>
+        `).join('')}
+      </div>
+
+      <div class="mt-2 p-2 rounded-lg bg-white/80 border border-stone-900/15 flex items-center justify-between text-xs font-mono-num">
+        <span><b style="color:${comp.color}">${comp.name}</b> · Now ₹${comp.price}</span>
+        <span>${pos.shares > 0 ? `Avg ₹${avg.toFixed(1)} (${formatShares(pos.shares)})` : 'Not Held'}</span>
+      </div>
+
+      <div class="mt-2 rounded-xl bg-white/90 border border-stone-900/15 p-2">
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block">
+          ${[0, 0.5, 1].map(f => {
+            const v = Math.round(maxP * f);
+            const y = yOf(v);
+            return `
+              <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(0,0,0,0.08)" stroke-dasharray="3 3" />
+              <text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8" fill="#57534E" font-family="JetBrains Mono">₹${v}</text>
+            `;
+          }).join('')}
+
+          ${pos.shares > 0 ? `
+            <line x1="${padL}" y1="${yOf(avg)}" x2="${W - padR}" y2="${yOf(avg)}" stroke="#C59B43" stroke-width="1.6" stroke-dasharray="4 3" />
+            <text x="${W - padR}" y="${yOf(avg) - 3}" text-anchor="end" font-size="7.5" font-weight="800" fill="#9A6E1C">Avg ₹${avg.toFixed(1)}</text>
+          ` : ''}
+
+          <path d="${path}" fill="none" stroke="${comp.color}" stroke-width="2.5" />
+
+          ${prices.map((p, i) => `
+            <circle cx="${xOf(i)}" cy="${yOf(p)}" r="3.2" fill="${comp.color}" stroke="#FFF" stroke-width="1" />
+            <text x="${xOf(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#57534E" font-family="JetBrains Mono">P${rounds[i]}</text>
+          `).join('')}
+
+          ${stockTrades.map(tr => {
+            const rIdx = Math.min(rounds.length - 1, Math.max(0, tr.round - 1));
+            const tx = xOf(rIdx);
+            const ty = yOf(tr.price);
+            const isBuy = tr.type === 'BUY';
+            return `
+              <circle cx="${tx}" cy="${ty}" r="6.5" fill="${isBuy ? '#15803D' : '#B83A3A'}" stroke="#FFF" stroke-width="1.2" />
+              <text x="${tx}" y="${ty + 2.5}" text-anchor="middle" font-size="7" font-weight="800" fill="#FFF">${isBuy ? 'B' : 'S'}</text>
+            `;
+          }).join('')}
+        </svg>
+      </div>
+
+      <div class="mt-2 max-h-28 overflow-y-auto space-y-1">
+        ${stockTrades.length === 0 ? `<div class="text-center text-[10px] text-stone-500 py-2">No trades yet in ${comp.name}.</div>` :
+          stockTrades.slice().reverse().map(tr => `
+            <div class="flex items-center justify-between text-[10px] font-mono-num px-2 py-1 rounded bg-white/75 border border-stone-900/10">
+              <span class="font-extrabold ${tr.type === 'BUY' ? 'text-emerald-700' : 'text-rose-700'}">${tr.type} ${formatShares(tr.qty)} @ ₹${tr.price}</span>
+              <span class="text-stone-500">P${tr.round} · T${tr.turn}</span>
+            </div>
+          `).join('')
+        }
+      </div>
+    `;
+  },
+
+  renderPeekModal(p) {
+    const s = engine.state;
+    const held = s.activeCompanyIds.filter(cid => p.positions[cid].shares > 0);
+    return `
+      <div class="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closePeekModal()">
+        <div class="ledger-paper w-full max-w-[400px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">${p.icon} ${p.name}</h3>
+              <div class="text-[11px] font-semibold text-stone-600">${p.aiTag} · Rank #${engine.getPlayerRank(p.idx)}</div>
+            </div>
+            <button onclick="UI.closePeekModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <div class="mt-2.5 grid grid-cols-2 gap-2 text-xs font-mono-num">
+            <div class="p-2 rounded bg-white/75 border border-stone-900/10"><div class="text-[9px] uppercase text-stone-500 font-bold">Cash</div><div class="font-extrabold text-[#194737]">${formatINR(p.cash, true)}</div></div>
+            <div class="p-2 rounded bg-white/75 border border-stone-900/10"><div class="text-[9px] uppercase text-stone-500 font-bold">Net Worth</div><div class="font-extrabold text-[#1C1917]">${formatINR(engine.getPlayerNetWorth(p), true)}</div></div>
+          </div>
+          <div class="mt-3">
+            <div class="text-[10px] uppercase font-bold text-stone-500 mb-1">Share Stacks</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${held.length === 0 ? `<div class="col-span-2 text-xs text-stone-500">All Cash</div>` :
+                held.map(cid => {
+                  const comp = s.companies[cid];
+                  const role = engine.getPlayerRole(p.idx, cid);
+                  return `<div class="p-1.5 rounded bg-white/80 border-l-4" style="border-left-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name} ${role === 'chairman' ? '👑' : role === 'director' ? '🏅' : ''}</div><div class="text-[10.5px] font-mono-num font-bold text-stone-700">${formatShares(p.positions[cid].shares)}</div></div>`;
+                }).join('')
+              }
+            </div>
+          </div>
+          ${p.recentMoves.length > 0 ? `<div class="mt-3 pt-2 border-t border-stone-900/15"><div class="text-[10px] uppercase font-bold text-stone-500 mb-1">Recent Moves</div>${p.recentMoves.slice(0, 5).map(m => `<div class="text-[10.5px] text-stone-700">• ${m}</div>`).join('')}</div>` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  renderShareSheetModal() {
+    const s = engine.state;
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    return `
+      <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeShareSheet()">
+        <div class="ledger-paper w-full max-w-[430px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="w-16 h-2 bg-gradient-to-b from-[#E2C070] to-[#9A6E1C] rounded-full mx-auto mb-2"></div>
+          <div class="flex items-center justify-between border-b-2 border-stone-900/20 pb-2">
+            <div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Official Share Sheet</h3>
+              <div class="text-[10px] font-mono-num text-stone-600">Period ${s.period}/${s.config.totalPeriods} · ${s.activeCompanyIds.length} Companies · All in ₹</div>
+            </div>
+            <button onclick="UI.closeShareSheet()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full text-[9.5px] font-mono-num border-collapse">
+              <thead><tr class="border-b border-stone-900/25 text-stone-600"><th class="text-left py-1">Per</th>${s.activeCompanyIds.map(cid => `<th class="text-right py-1" style="color:${s.companies[cid].color}">${cid}</th>`).join('')}</tr></thead>
+              <tbody>
+                <tr class="border-b border-stone-900/10"><td class="py-1 font-bold">IPO</td>${s.activeCompanyIds.map(cid => `<td class="text-right py-1">₹${s.companies[cid].startPrice}</td>`).join('')}</tr>
+                ${s.ledgerHistory.map(row => `<tr class="border-b border-stone-900/10"><td class="py-1 font-bold">P${row.period}</td>${s.activeCompanyIds.map(cid => { const r = row.prices[cid]; return `<td class="text-right py-1 font-bold ${r.delta > 0 ? 'text-emerald-800' : r.delta < 0 ? 'text-rose-800' : ''}">₹${r.close}</td>`; }).join('')}</tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-4 space-y-1.5">
+            <div class="text-[10px] uppercase font-extrabold text-[#194737]">Shareholders & Net Worth</div>
+            ${ranked.map((p, idx) => `
+              <div class="p-2 rounded-lg bg-white/75 border border-stone-900/15">
+                <div class="flex items-center justify-between text-xs"><span class="font-extrabold">#${idx + 1} ${p.icon} ${p.name}</span><span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p))}</span></div>
+                <div class="text-[10px] font-mono-num text-stone-600">Cash: ${formatINR(p.cash, true)} · Shares: ${formatINR(engine.getPlayerEquity(p), true)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderShowdownOverlay() {
+    const sd = this.showdown;
+    const s = engine.state;
+    const cid = s.activeCompanyIds[sd.compIdx];
+    const comp = s.companies[cid];
+    const revealed = sd.cards.slice(0, sd.revealedCount);
+    const runningNet = revealed.filter(x => !sd.vetoedMap[x.uid]).reduce((sum, x) => sum + x.delta, 0);
+    const hv = sd.activeHumanVeto;
+    const settledRes = sd.stage === 'settled' ? sd.results.find(r => r.id === cid) : null;
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="theme-showdown-card w-full max-w-[425px] rounded-2xl border-2 border-[#C59B43] p-4 shadow-2xl animate-pop-in">
+          <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-white/15">
+            ${this.renderSpeedPills()}
+            <div class="flex items-center gap-1">
+              <button onclick="Playback.togglePause()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.paused ? 'bg-amber-400 text-[#1C1917]' : 'bg-white/15 text-white'}">${Playback.paused ? '▶ Play' : '⏸ Pause'}</button>
+              <button onclick="Playback.toggleStepMode()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.stepMode ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/15 text-white'}">✋ Step</button>
+              ${!hv ? `<button onclick="Playback.triggerNext()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.waitingForStep ? 'bg-[#E2C070] text-[#1C1917] animate-pulse' : 'bg-white/20 text-white'}">Next ⏭</button>` : ''}
+              <button onclick="UI.instantSettleShowdown()" class="px-2 py-0.5 rounded bg-rose-700/85 text-[10px] font-extrabold text-white">⚡ Settle</button>
+            </div>
+          </div>
+
+          <div class="mt-2.5 flex items-center justify-between">
+            <div>
+              <div class="text-[9.5px] font-bold uppercase tracking-widest text-[#E2C070]">Company ${sd.compIdx + 1} of ${s.activeCompanyIds.length} · ${sd.stage.toUpperCase()}</div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span class="w-3.5 h-3.5 rounded-full border border-white/40" style="background:${comp.color}"></span>
+                <h3 class="font-serif-heritage text-xl font-extrabold text-[#F7F2E7]">${comp.name}</h3>
+              </div>
+            </div>
+            <div class="text-right font-mono-num">
+              <div class="text-xs text-white/75">Open: ₹${comp.openPrice}</div>
+              <div class="text-base font-extrabold ${runningNet > 0 ? 'text-emerald-300' : runningNet < 0 ? 'text-rose-300' : 'text-white/80'}">
+                ${comp.suspended ? '❄️ FROZEN' : `Net: ${runningNet >= 0 ? '+' : ''}₹${runningNet}`}
+              </div>
+            </div>
+          </div>
+
+          ${sd.stage === 'intro' ? `
+            <div class="my-8 text-center animate-fade-in">
+              <div class="text-xs uppercase tracking-widest text-white/60">Preparing Reveal</div>
+              <div class="mt-1 font-mono-num text-2xl font-extrabold text-[#E2C070]">Opening ₹${comp.openPrice}</div>
+              <div class="mt-1 text-xs text-white/75">${sd.cards.length} price card${sd.cards.length === 1 ? '' : 's'} in play ${comp.circuitBreaker ? '· ⚡ ±₹15 CAP' : ''}</div>
+            </div>
+          ` : comp.suspended ? `
+            <div class="my-6 text-center"><div class="inline-block px-4 py-1.5 rounded border-2 border-[#E2C070] bg-[#B83A3A] text-white font-extrabold text-sm animate-stamp">❄️ PRICE FROZEN</div></div>
+          ` : `
+            <div class="mt-3 grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-0.5">
+              ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-5">No price cards held for ${comp.name}.</div>` :
+                revealed.map((card, idx) => {
+                  const vetoInfo = sd.vetoedMap[card.uid];
+                  const canHumanVeto = !!hv && !vetoInfo && (hv.role === 'chairman' || card.playerIdx === hv.playerIdx);
+                  const isNewest = idx === revealed.length - 1 && sd.stage === 'flipping';
+                  return `
+                    <button onclick="${canHumanVeto ? `UI.submitShowdownVeto('${card.uid}')` : ''}" ${!canHumanVeto ? 'disabled' : ''}
+                      class="playing-card relative rounded-xl p-2.5 text-left ${isNewest ? 'animate-card-flip ring-2 ring-[#E2C070]' : ''} ${canHumanVeto ? 'ring-2 ring-amber-400 cursor-pointer' : ''}">
+                      <div class="text-[10px] font-bold text-stone-600 truncate">${card.icon} ${card.playerName}</div>
+                      <div class="text-lg font-extrabold font-mono-num ${card.delta > 0 ? 'text-emerald-700' : 'text-rose-700'}">${card.delta > 0 ? '+' : ''}₹${card.delta}</div>
+                      ${vetoInfo ? `<div class="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center p-1"><span class="px-2 py-0.5 bg-[#B83A3A] border border-white/60 text-white text-[8.5px] font-extrabold rounded text-center animate-stamp">VETOED (${vetoInfo.role.toUpperCase()})</span></div>` : ''}
+                    </button>
+                  `;
+                }).join('')
+              }
+            </div>
+            ${sd.vetoBanner ? `
+              <div class="mt-3 p-2.5 rounded-xl bg-[#2C1E16] border border-[#C59B43]/70 text-xs text-[#FFF3CE] font-semibold">
+                ${sd.vetoBanner}
+                ${hv ? `<button onclick="UI.submitShowdownVeto(null)" class="mt-2 w-full py-1.5 rounded bg-white/15 font-bold text-white">Keep All Cards</button>` : ''}
+              </div>
+            ` : ''}
+          `}
+
+          ${settledRes ? `
+            <div class="mt-3 pt-2.5 border-t border-white/15 space-y-1 animate-fade-in">
+              <div class="flex items-center justify-between">
+                <div class="text-xs font-semibold text-white/80">
+                  ${settledRes.insolvent ? '💥 BANKRUPT — Reset to ₹20' : settledRes.capped ? '⚡ Capped by SEBI Circuit Breaker' : 'Price Peg Settled'}
+                </div>
+                <div class="font-mono-num text-base font-extrabold text-[#E2C070]">₹${settledRes.open} → ₹${settledRes.close}</div>
+              </div>
+              ${settledRes.shortNotes.map(sn => `<div class="text-[10px] text-purple-200 font-mono-num">📉 ${sn}</div>`).join('')}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  renderGazetteModal() {
+    const s = engine.state;
+    const results = this.gazette;
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    return `
+      <div class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3">
+        <div class="ledger-paper w-full max-w-[420px] max-h-[88dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+          <div class="text-center border-b-2 border-stone-900 pb-2">
+            <div class="text-[9px] uppercase tracking-[0.25em] font-bold text-stone-600">End of Bargain Period ${s.period}</div>
+            <h2 class="font-serif-heritage text-2xl font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
+          </div>
+          <div class="mt-3 space-y-1">
+            ${results.map(r => `
+              <div class="flex items-center justify-between text-xs font-mono-num py-1 border-b border-stone-900/10">
+                <span class="font-bold">${r.name} ${r.suspended ? '<span class="text-[9px] text-amber-700">[FROZEN]</span>' : r.insolvent ? '<span class="text-[9px] text-rose-700">[BANKRUPT]</span>' : r.capped ? '<span class="text-[9px] text-purple-700">[±15 CAP]</span>' : ''}</span>
+                <span>₹${r.open} → <b class="${r.delta > 0 ? 'text-emerald-800' : r.delta < 0 ? 'text-rose-800' : ''}">₹${r.close}</b></span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="mt-3">
+            <div class="text-[10px] uppercase font-extrabold text-stone-500 mb-1">Leaderboard</div>
+            ${ranked.map((p, i) => `<div class="flex items-center justify-between text-xs py-0.5"><span class="font-bold">#${i + 1} ${p.icon} ${p.name}</span><span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</span></div>`).join('')}
+          </div>
+          <button onclick="UI.nextAfterGazette()" class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase">
+            ${s.period >= s.config.totalPeriods ? 'Crown Dalal Street Tycoon →' : `Deal Period ${s.period + 1} Cards →`}
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- M3: ENDGAME SCREEN WITH SHAREABLE "DALAL STREET GAZETTE" SCORECARD ---
+  renderEndgameScreen() {
+    const s = engine.state;
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const winner = ranked[0];
+    const human = s.players[0];
+    const humanRank = ranked.findIndex(p => p.idx === human.idx) + 1;
+    const humanNw = engine.getPlayerNetWorth(human);
+    const humanRoi = ((humanNw - human.startingCash) / human.startingCash) * 100;
+    const m = s.matchMetrics || {};
+    const unlockedNow = AchievementEngine.sessionUnlocked.map(id => ACHIEVEMENT_MAP[id]).filter(Boolean);
+
+    return `
+      <div class="flex-1 px-4 py-5 overflow-y-auto animate-fade-in space-y-4">
+        <div class="text-center">
+          <div class="text-4xl">${humanRank === 1 ? '🏆' : '📰'}</div>
+          <div class="text-[10px] uppercase tracking-widest text-[#E2C070] font-bold mt-1">
+            ${s.config.isDaily ? `Daily Market · ${formatDailyDateLabel(s.config.dailyDate)}` : 'Dalal Street Tycoon'}
+          </div>
+          <h1 class="font-serif-heritage text-3xl font-extrabold text-[#F7F2E7] mt-0.5">${winner.name}</h1>
+          <div class="font-mono-num text-xl font-extrabold text-[#E2C070] mt-0.5">${formatINR(engine.getPlayerNetWorth(winner))}</div>
+        </div>
+
+        <!-- Shareable Dalal Street Gazette Scorecard -->
+        <div class="ledger-paper rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl">
+          <div class="border-b-2 border-stone-900/20 pb-2 flex items-center justify-between">
+            <div>
+              <div class="text-[8.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Official Scorecard</div>
+              <h2 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#E2C070] text-[10px] font-mono-num font-extrabold">
+              #${humanRank}/${s.players.length}
+            </span>
+          </div>
+
+          <div class="mt-2.5 grid grid-cols-2 gap-1.5 font-mono-num text-xs">
+            <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Your Net Worth</div>
+              <div class="text-sm font-extrabold text-[#194737]">${formatINR(humanNw, true)}</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Match ROI</div>
+              <div class="text-sm font-extrabold ${humanRoi >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${humanRoi >= 0 ? '+' : ''}${humanRoi.toFixed(1)}%</div>
+            </div>
+            ${m.bestRoundWindfall?.gain > 0 ? `
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Best Round (P${m.bestRoundWindfall.period})</div>
+                <div class="text-xs font-extrabold text-emerald-700">+${formatINR(m.bestRoundWindfall.gain, true)}</div>
+              </div>
+            ` : ''}
+            ${m.bestMultiBagger?.pct > 0 ? `
+              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Top Multi-Bagger</div>
+                <div class="text-xs font-extrabold text-[#1C1917] truncate">${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%</div>
+              </div>
+            ` : ''}
+          </div>
+
+          ${this.endgameRecordsBroken.length > 0 ? `
+            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-500/60 text-[10.5px] font-bold text-amber-950">
+              🏅 New Record${this.endgameRecordsBroken.length > 1 ? 's' : ''}: ${this.endgameRecordsBroken.join(' · ')}
+            </div>
+          ` : ''}
+
+          ${unlockedNow.length > 0 ? `
+            <div class="mt-2 flex flex-wrap gap-1">
+              ${unlockedNow.map(b => `<span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#FFF3CE] text-[9.5px] font-extrabold">${b.icon} ${b.title}</span>`).join('')}
+            </div>
+          ` : ''}
+
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button onclick="UI.copyGazetteScorecard()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-xs">
+              ${this.copyStatus || '📋 Copy Gazette'}
+            </button>
+            <button onclick="UI.shareGazetteWhatsApp()" class="py-2 rounded-xl bg-[#25D366] text-[#0B2A15] font-extrabold text-xs shadow">
+              💬 Share WhatsApp
+            </button>
+          </div>
+        </div>
+
+        <!-- Standings -->
+        <div class="space-y-1.5">
+          ${ranked.map((p, i) => `
+            <div class="ledger-paper rounded-xl p-2.5 pl-8 flex items-center justify-between border ${i === 0 ? 'border-[#C59B43]' : 'border-stone-900/15'}">
+              <div>
+                <div class="text-xs font-extrabold">#${i + 1} ${p.icon} ${p.name}</div>
+                <div class="text-[10px] font-mono-num text-stone-600">Cash ${formatINR(p.cash, true)} · Shares ${formatINR(engine.getPlayerEquity(p), true)}</div>
+              </div>
+              <div class="font-mono-num text-xs font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 pb-4">
+          <button onclick="UI.openHallOfFame()" class="py-3 rounded-xl bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] font-extrabold text-[11px]">🏆 HoF</button>
+          <button onclick="UI.openAnalytics()" class="py-3 rounded-xl bg-emerald-700 text-white font-extrabold text-[11px]">📈 ROI</button>
+          <button onclick="UI.openShareSheet()" class="py-3 rounded-xl bg-[#F7F2E7] text-[#1C1917] font-extrabold text-[11px]">📋 Sheet</button>
+          <button onclick="UI.resetToSetup()" class="btn-brass py-3 rounded-xl font-extrabold text-[11px] uppercase">New</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderPrivacyCurtain(active) {
+    return `
+      <div class="theme-privacy-bg fixed inset-0 z-50 flex flex-col items-center justify-center p-6 text-center">
+        <div class="text-4xl mb-3">🎩</div>
+        <div class="text-[10px] uppercase tracking-widest text-[#E2C070] font-bold">Pass & Play Privacy</div>
+        <h2 class="font-serif-heritage text-2xl font-extrabold text-[#F7F2E7] mt-1">Pass Device to ${active.name}</h2>
+        <p class="text-xs text-white/70 mt-2 max-w-[260px]">Period ${engine.state.period} · Turn ${engine.state.turn}/3.</p>
+        <button onclick="UI.unlockPrivacy()" class="btn-brass mt-6 px-8 py-3.5 rounded-xl font-extrabold text-sm uppercase">Reveal My Hand</button>
+      </div>
+    `;
+  },
+
+  // --- M2: SAVED MATCH BANNER, RECAP MODAL, MATCH MENU & FORFEIT ---
+  renderSavedMatchBanner() {
+    const saved = StorageManager.loadActive();
+    if (!saved) return '';
+    const st = saved.engineState;
+    const human = st.config.mode === 'passplay' ? (st.players[st.turnOrder[st.turnIndex]] || st.players[0]) : st.players[0];
+    const equity = st.activeCompanyIds.reduce((sum, cid) => sum + (human.positions[cid]?.shares || 0) * st.companies[cid].price, 0);
+    const nw = human.cash + equity;
+    const phaseTag = saved.phase === 'showdown' ? 'Showdown' : saved.phase === 'gazette' ? 'Gazette' : `T${Math.min(st.turn, 3)}/3`;
+
+    return `
+      <div class="theme-banner-card rounded-2xl p-3 border-2 border-[#E2C070] shadow-lg space-y-2 animate-fade-in">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]">💾 Saved Match Ready · ${formatTimeAgo(saved.savedAt)}</div>
+            <div class="text-xs font-extrabold text-white mt-0.5">
+              ${st.config.isDaily ? '📅 Daily · ' : ''}Period ${st.period}/${st.config.totalPeriods} · ${phaseTag} · ${st.activeCompanyIds.length}-Stock (${st.players.length}P)
+            </div>
+            <div class="text-[10.5px] font-mono-num text-emerald-200 mt-0.5">
+              ${human.icon} ${human.name}: <b>${formatINR(nw, true)}</b> · Cash ${formatINR(human.cash, true)}
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="UI.openSavedMatchRecap()" class="btn-brass px-3 py-2 rounded-xl text-[11px] font-extrabold uppercase">▶ Resume</button>
+            <button onclick="UI.requestDiscardSave()" class="w-8 h-8 rounded-xl bg-black/30 hover:bg-rose-900/60 text-white/75 text-xs font-bold" title="Discard Save">🗑</button>
+          </div>
+        </div>
+        ${this.discardSaveConfirm ? `
+          <div class="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-[10.5px]">
+            <span class="text-rose-200 font-semibold">Delete saved match permanently?</span>
+            <div class="flex gap-1.5">
+              <button onclick="UI.cancelDiscardSave()" class="px-2.5 py-1 rounded bg-white/15 text-white font-bold">Keep</button>
+              <button onclick="UI.confirmDiscardSave()" class="px-2.5 py-1 rounded bg-rose-700 text-white font-extrabold">Delete</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  },
+
+  renderRecapModal() {
+    const s = engine.state;
+    const viewer = this.getViewer();
+    const nw = engine.getPlayerNetWorth(viewer);
+    const roiPct = ((nw - viewer.startingCash) / viewer.startingCash) * 100;
+    const rank = engine.getPlayerRank(viewer.idx);
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const leader = ranked[0];
+    const leaderNw = engine.getPlayerNetWorth(leader);
+    const secondNw = ranked[1] ? engine.getPlayerNetWorth(ranked[1]) : nw;
+    const isLeader = leader.idx === viewer.idx;
+    const gapText = isLeader
+      ? `Leading by +${formatINR(nw - secondNw, true)}`
+      : `−${formatINR(leaderNw - nw, true)} behind ${leader.name}`;
+
+    const holdings = s.activeCompanyIds
+      .map(cid => {
+        const comp = s.companies[cid];
+        const pos = viewer.positions[cid];
+        if (!pos || pos.shares <= 0) return null;
+        const val = pos.shares * comp.price;
+        const avg = engine.getAvgBuyPrice(viewer, cid);
+        const pnlPct = avg > 0 ? ((comp.price - avg) / avg) * 100 : 100;
+        return { cid, comp, shares: pos.shares, val, pnlPct };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 3);
+
+    const alerts = [];
+    viewer.vault.pendingClaims.forEach(cl => {
+      alerts.push(`🛡️ Unclaimed Debenture on ${cl.companyName} (${formatINR(cl.lostCost, true)}) — expires end of P${cl.expiresRound}!`);
+    });
+    viewer.vault.options.forEach(opt => {
+      const left = opt.expiresRound - s.period;
+      const comp = s.companies[opt.companyId];
+      alerts.push(`🔒 Option ${comp.name} @ ₹${opt.lockedPrice} (now ₹${comp.price}) — ${left <= 0 ? 'EXPIRES THIS ROUND!' : `expires P${opt.expiresRound} (${left} rnd${left === 1 ? '' : 's'} left)`}`);
+    });
+    viewer.vault.shorts.forEach(sh => {
+      const comp = s.companies[sh.companyId];
+      alerts.push(`📉 Active Short: ${formatShares(sh.qty)} ${comp.name} @ ₹${sh.shortPrice} — auto-covers at Showdown!`);
+    });
+    if (viewer.vault.debentures > 0) {
+      alerts.push(`🛡️ Debenture Shield active (×${viewer.vault.debentures}) — covers bankruptcy losses.`);
+    }
+
+    const lastLedger = s.ledgerHistory.length > 0 ? s.ledgerHistory[s.ledgerHistory.length - 1] : null;
+    let topMover = null;
+    let bigCrash = null;
+    if (lastLedger) {
+      const rows = Object.values(lastLedger.prices);
+      const gainers = rows.filter(r => r.delta > 0 && !r.insolvent).sort((a, b) => b.delta - a.delta);
+      const losers = rows.filter(r => r.insolvent || r.delta < 0).sort((a, b) => (a.insolvent ? -9999 : a.delta) - (b.insolvent ? -9999 : b.delta));
+      topMover = gainers[0] || null;
+      bigCrash = losers[0] || null;
+    }
+
+    const recentTape = s.floorTape.slice(0, 3);
+    const phaseLabel = this.pendingResumePhase === 'showdown'
+      ? `Period ${s.period}/${s.config.totalPeriods} · Showdown Ready`
+      : this.pendingResumePhase === 'gazette'
+        ? `Period ${s.period}/${s.config.totalPeriods} · Gazette`
+        : `Period ${s.period}/${s.config.totalPeriods} · Turn ${Math.min(s.turn, 3)}/3`;
+    const resumeBtnText = this.pendingResumePhase === 'showdown'
+      ? `Start Period ${s.period} Showdown →`
+      : this.pendingResumePhase === 'gazette'
+        ? `Open Period ${s.period} Gazette →`
+        : 'Resume Trading Floor →';
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="ledger-paper w-full max-w-[425px] max-h-[90dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="border-b-2 border-stone-900/20 pb-2 flex items-start justify-between gap-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Welcome Back · Saved ${formatTimeAgo(this.recapSavedAt)}</div>
+              <h2 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] leading-tight">Previously on Dalal Street…</h2>
+              <div class="text-[10.5px] font-mono-num font-bold text-stone-600 mt-0.5">${s.config.isDaily ? '📅 Daily · ' : ''}${phaseLabel}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#E2C070] text-[10px] font-mono-num font-extrabold shrink-0">#${rank}/${s.players.length}</span>
+          </div>
+
+          <div class="mt-2.5 grid grid-cols-2 gap-1.5 font-mono-num">
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+              <div class="text-[8.5px] uppercase font-bold text-stone-500">Your Net Worth</div>
+              <div class="text-sm font-extrabold text-[#194737]">${formatINR(nw, true)} <span class="text-[10px] ${roiPct >= 0 ? 'text-emerald-700' : 'text-rose-700'}">(${roiPct >= 0 ? '+' : ''}${roiPct.toFixed(0)}%)</span></div>
+              <div class="text-[9.5px] text-stone-600">Cash: ${formatINR(viewer.cash, true)}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+              <div class="text-[8.5px] uppercase font-bold text-stone-500">Table Leader</div>
+              <div class="text-xs font-extrabold text-[#1C1917] truncate">👑 ${leader.name} · ${formatINR(leaderNw, true)}</div>
+              <div class="text-[9.5px] font-bold ${isLeader ? 'text-emerald-700' : 'text-amber-800'} truncate">${gapText}</div>
+            </div>
+          </div>
+
+          <div class="mt-2.5">
+            <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1">Top Active Holdings</div>
+            ${holdings.length === 0 ? `
+              <div class="p-2 rounded-lg bg-white/70 border border-stone-900/10 text-[11px] text-stone-600 font-medium">100% Liquid Cash — no active share positions yet.</div>
+            ` : `
+              <div class="space-y-1">
+                ${holdings.map(h => `
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/85 border-l-4 text-xs font-mono-num" style="border-left-color:${h.comp.color}">
+                    <span class="font-extrabold text-[#1C1917] truncate">${h.comp.name} <span class="text-[10px] font-semibold text-stone-600">(${formatShares(h.shares)})</span></span>
+                    <span class="flex items-center gap-1.5 shrink-0">
+                      <span class="font-bold text-stone-800">${formatINR(h.val, true)}</span>
+                      <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${h.pnlPct >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${h.pnlPct >= 0 ? '+' : ''}${h.pnlPct.toFixed(0)}%</span>
+                    </span>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          ${alerts.length > 0 ? `
+            <div class="mt-2.5 p-2 rounded-xl bg-amber-100/90 border border-amber-600/50 space-y-1">
+              <div class="text-[9px] uppercase font-extrabold text-amber-900">⚠️ Vault & Expiry Alerts</div>
+              ${alerts.map(a => `<div class="text-[10.5px] font-semibold text-amber-950 leading-snug">${a}</div>`).join('')}
+            </div>
+          ` : ''}
+
+          <div class="mt-2.5 p-2 rounded-xl bg-white/75 border border-stone-900/10">
+            <div class="text-[9px] uppercase font-extrabold text-stone-500 mb-1">${lastLedger ? `Period ${lastLedger.period} Headline` : 'Market Pulse'}</div>
+            ${lastLedger ? `
+              <div class="flex flex-wrap gap-1.5 text-[10.5px] font-mono-num font-bold">
+                ${topMover ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">🚀 ${topMover.name} +₹${topMover.delta} (₹${topMover.close})</span>` : ''}
+                ${bigCrash ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-900">💥 ${bigCrash.name} ${bigCrash.insolvent ? 'BANKRUPT' : `−₹${Math.abs(bigCrash.delta)} (₹${bigCrash.close})`}</span>` : ''}
+                ${!topMover && !bigCrash ? `<span class="text-stone-600">Flat settlement across all stocks.</span>` : ''}
+              </div>
+            ` : `<div class="text-[10.5px] text-stone-600">Opening Bargain Period — IPO opening prices active.</div>`}
+          </div>
+
+          <div class="mt-2.5">
+            <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1">Last 3 Floor Moves</div>
+            ${recentTape.length === 0 ? `
+              <div class="text-[10.5px] text-stone-500 italic">No trades logged yet this period.</div>
+            ` : `
+              <div class="space-y-1">
+                ${recentTape.map(item => `
+                  <div class="flex items-center justify-between text-[10.5px] px-2 py-1 rounded bg-white/80 border border-stone-900/10">
+                    <span class="truncate pr-2 text-stone-800"><b>${item.icon} ${item.playerName}</b> ${item.text}</span>
+                    <span class="font-mono-num text-[9px] text-stone-500 shrink-0">T${item.turn}</span>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="mt-3.5 flex items-center gap-2">
+            <button onclick="UI.returnToLobbyFromRecap()" class="px-3.5 py-3 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">Lobby</button>
+            <button onclick="UI.confirmResumeFromRecap()" class="btn-brass flex-1 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wide">${resumeBtnText}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderMatchMenuModal() {
+    const s = engine.state;
+    const stats = StorageManager.loadStats();
+    const canInstall = PWAManager.canShowInstallButton();
+    return `
+      <div class="fixed inset-0 z-50 bg-black/78 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeMatchMenu()">
+        <div class="ledger-paper w-full max-w-[395px] max-h-[90dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2.5">
+            <div>
+              <div class="text-[9.5px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Period ${s.period}/${s.config.totalPeriods} · Auto-Save Active</div>
+              <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">Match Menu</h3>
+            </div>
+            <button onclick="UI.closeMatchMenu()" class="w-8 h-8 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+
+          <div class="mt-3 space-y-2">
+            <button onclick="UI.saveAndReturnToLobby()" class="w-full py-2.5 px-3.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs flex items-center justify-between shadow">
+              <span>💾 Save & Return to Lobby</span>
+              <span class="text-[10px] text-emerald-200">Resume later</span>
+            </button>
+
+            ${!this.matchMenuConfirmRestart ? `
+              <button onclick="UI.requestRestartSameSetup()" class="w-full py-2.5 px-3.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-extrabold text-xs flex items-center justify-between">
+                <span>🔄 Restart Same Setup</span>
+                <span class="text-[10px] text-stone-500">${s.activeCompanyIds.length} stocks · ${s.players.length}P</span>
+              </button>
+            ` : `
+              <div class="p-2.5 rounded-xl bg-amber-100 border border-amber-600/50 space-y-1.5">
+                <div class="text-[11px] font-bold text-amber-950">Start a fresh Period 1 with this exact setup?</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button onclick="UI.cancelRestartSameSetup()" class="py-1.5 rounded-lg bg-white text-stone-800 text-xs font-bold border border-stone-900/15">Cancel</button>
+                  <button onclick="UI.confirmRestartSameSetup()" class="py-1.5 rounded-lg bg-amber-700 text-white text-xs font-extrabold">Yes, Restart</button>
+                </div>
+              </div>
+            `}
+
+            <!-- Table Felt Theme Selector (M3) -->
+            <div class="p-2.5 rounded-xl bg-white/80 border border-stone-900/15">
+              <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1.5">🎨 Table Felt Theme</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                ${Object.values(THEMES).map(th => `
+                  <button onclick="UI.setTheme('${th.id}')" class="py-1.5 px-1.5 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 border ${ThemeManager.current === th.id ? 'bg-[#1C1917] text-[#E2C070] border-[#C59B43]' : 'bg-white text-stone-800 border-stone-900/15'}">
+                    <span class="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0" style="background:${th.swatch}"></span>
+                    ${th.short}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- Sound & Haptics Toggles -->
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="UI.toggleAudio()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
+                ${SoundFX.enabled ? '🔊 Sound: ON' : '🔇 Sound: OFF'}
+              </button>
+              <button onclick="UI.toggleHaptics()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
+                ${Haptics.enabled ? '📳 Haptics: ON' : '📴 Haptics: OFF'}
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="UI.exportSaveBackup()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📤 Export JSON</button>
+              <button onclick="UI.triggerImportJSON()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📥 Import JSON</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="UI.openHallOfFameFromMenu()" class="py-2 px-2.5 rounded-xl bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#1C1917] font-extrabold text-[11px]">🏆 Hall of Fame</button>
+              <button onclick="UI.openRulesFromMenu()" class="py-2 px-2.5 rounded-xl bg-white/75 border border-stone-900/15 text-stone-800 font-bold text-[11px]">📖 Rules</button>
+            </div>
+
+            ${canInstall ? `
+              <button onclick="UI.handleInstallApp()" class="w-full py-2 px-3.5 rounded-xl bg-emerald-700/15 border border-emerald-700/40 text-emerald-950 font-extrabold text-xs text-left">
+                📲 Install Stock Exchange App (Offline PWA)
+              </button>
+            ` : ''}
+
+            <button onclick="UI.openForfeitConfirm()" class="w-full py-2.5 px-3.5 rounded-xl bg-rose-700/12 hover:bg-rose-700/20 border border-rose-700/40 text-rose-900 font-extrabold text-xs flex items-center justify-between">
+              <span>🏳️ Forfeit Match</span>
+              <span class="text-[10px] text-rose-700">Logs forfeit + Rival Hands</span>
+            </button>
+          </div>
+
+          ${this.matchMenuStatus ? `
+            <div class="mt-2.5 px-2.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-600/40 text-[10.5px] font-bold text-emerald-900">${this.matchMenuStatus}</div>
+          ` : ''}
+
+          <div class="mt-3 pt-2 border-t border-stone-900/15 flex items-center justify-between text-[10px] font-mono-num text-stone-500">
+            <span>Career: ${stats.gamesPlayed}G · ${stats.wins}W · ${stats.forfeits}F</span>
+            <button onclick="UI.closeMatchMenu()" class="font-bold text-[#194737] underline">Back to Floor</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderForfeitModal() {
+    const s = engine.state;
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const stats = StorageManager.loadStats();
+
+    if (this.forfeitStage === 'confirm') {
+      return `
+        <div class="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs flex items-center justify-center p-4">
+          <div class="ledger-paper w-full max-w-[385px] rounded-2xl p-5 pl-8 border-2 border-rose-700 shadow-2xl animate-pop-in">
+            <div class="text-[10px] uppercase tracking-widest font-extrabold text-rose-700">Confirm Forfeit</div>
+            <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] mt-0.5">Walk Off the Trading Floor?</h3>
+            <p class="text-xs text-stone-700 mt-2 leading-relaxed">
+              Forfeiting ends <b>Period ${s.period}/${s.config.totalPeriods}</b> immediately, clears your active save, and logs a <b>Forfeit</b> in your career stats. Before resetting, you can reveal every rival’s secret hand!
+            </p>
+            <div class="mt-4 grid grid-cols-2 gap-2">
+              <button onclick="UI.cancelForfeit()" class="py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">Keep Playing</button>
+              <button onclick="UI.confirmForfeitMatch()" class="py-2.5 rounded-xl bg-rose-700 text-white font-extrabold text-xs shadow-lg">🏳️ Confirm Forfeit</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const viewer = this.getViewer();
+    const rivals = s.players.filter(p => p.idx !== viewer.idx);
+    return `
+      <div class="fixed inset-0 z-50 bg-black/88 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="ledger-paper w-full max-w-[430px] max-h-[90dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="border-b-2 border-stone-900/20 pb-2">
+            <div class="text-[9.5px] uppercase tracking-widest font-extrabold text-rose-700">Match Forfeited · Period ${s.period}/${s.config.totalPeriods}</div>
+            <h2 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">Post-Mortem Ledger</h2>
+            <div class="text-[10px] font-mono-num text-stone-600 mt-0.5">Career Logged: ${stats.gamesPlayed} Games · ${stats.wins} Wins · ${stats.forfeits} Forfeits</div>
+          </div>
+
+          <div class="mt-2.5 space-y-1">
+            ${ranked.map((p, i) => `
+              <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/80 border ${p.idx === viewer.idx ? 'border-rose-600/50' : 'border-stone-900/10'} text-xs">
+                <span class="font-extrabold text-[#1C1917]">#${i + 1} ${p.icon} ${p.name}</span>
+                <span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="mt-3">
+            <button onclick="UI.toggleRevealRivalHands()" class="w-full py-2.5 px-3 rounded-xl font-extrabold text-xs border transition-colors ${
+              this.revealRivalHands
+                ? 'bg-indigo-900 text-white border-indigo-400'
+                : 'bg-indigo-700/15 hover:bg-indigo-700/25 text-indigo-950 border-indigo-700/40'
+            }">
+              ${this.revealRivalHands ? '👁️ Hide Rival Hands' : '👁️ Reveal Rival Hands (Post-Mortem)'}
+            </button>
+
+            ${this.revealRivalHands ? `
+              <div class="mt-2.5 space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                ${rivals.map(r => `
+                  <div class="p-2 rounded-xl bg-white/90 border border-stone-900/15">
+                    <div class="flex items-center justify-between text-xs font-extrabold text-[#1C1917] mb-1">
+                      <span>${r.icon} ${r.name} <span class="text-[10px] font-semibold text-stone-500">(${r.aiTag})</span></span>
+                      <span class="font-mono-num text-[10px] text-stone-600">${r.hand.length} cards</span>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                      ${r.hand.length === 0 ? `<span class="text-[10px] text-stone-500 italic">No cards left</span>` : r.hand.map(c => {
+                        if (c.type === 'trump') {
+                          const t = TRUMP_DEFS[c.trumpId];
+                          return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${t.category === 'wild' ? 'bg-purple-100 text-purple-900 border border-purple-300' : 'bg-amber-100 text-amber-900 border border-amber-400'}">${t.category === 'wild' ? '⚡' : '★'} ${t.title}</span>`;
+                        }
+                        const comp = s.companies[c.companyId];
+                        const bull = c.delta > 0;
+                        return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-num font-extrabold text-white" style="background:${comp.color}">${comp.id} ${bull ? '+' : ''}₹${c.delta}</span>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="mt-4 grid grid-cols-2 gap-2">
+            <button onclick="UI.rematchAfterForfeit()" class="py-2.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs">🔄 Rematch Setup</button>
+            <button onclick="UI.exitAfterForfeit()" class="btn-brass py-2.5 rounded-xl font-extrabold text-xs uppercase">Return to Lobby</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- M3: HALL OF FAME MODAL (LEADERBOARD + RECORD BOOK + TRADER PROFILE) ---
+  renderHallOfFameModal() {
+    const f = this.hofFilters;
+    const entries = StorageManager.getFilteredLeaderboard(f);
+    const recs = StorageManager.loadRecords();
+    const prof = StorageManager.getProfileHighlights();
+    const unlockedMap = StorageManager.loadAchievements();
+    const unlockedCount = Object.keys(unlockedMap).length;
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/84 backdrop-blur-xs flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeHallOfFame()">
+        <div class="ledger-paper w-full max-w-[432px] max-h-[90dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between border-b-2 border-stone-900/20 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Dalal Street Archives</div>
+              <h2 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">🏆 Hall of Fame</h2>
+            </div>
+            <button onclick="UI.closeHallOfFame()" class="w-8 h-8 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+
+          <!-- 3 Sub-Tabs -->
+          <div class="mt-2.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-900/10">
+            <button onclick="UI.setHofTab('leaderboard')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'leaderboard' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Top 10</button>
+            <button onclick="UI.setHofTab('records')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'records' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Records</button>
+            <button onclick="UI.setHofTab('profile')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'profile' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Profile (${unlockedCount}/6)</button>
+          </div>
+
+          ${this.hofTab === 'leaderboard' ? `
+            <!-- Multi-Filter Controls -->
+            <div class="mt-2.5 grid grid-cols-2 gap-1.5 text-[10px]">
+              <select onchange="UI.setHofFilter('difficulty', this.value)" class="px-2 py-1.5 rounded-lg bg-white border border-stone-900/20 font-bold text-stone-800">
+                <option value="all" ${f.difficulty === 'all' ? 'selected' : ''}>Difficulty: All</option>
+                <option value="casual" ${f.difficulty === 'casual' ? 'selected' : ''}>Casual</option>
+                <option value="pro" ${f.difficulty === 'pro' ? 'selected' : ''}>Dalal St. Pro</option>
+                <option value="bigbull" ${f.difficulty === 'bigbull' ? 'selected' : ''}>Big Bull</option>
+                <option value="passplay" ${f.difficulty === 'passplay' ? 'selected' : ''}>Pass & Play</option>
+              </select>
+              <select onchange="UI.setHofFilter('boardSize', this.value)" class="px-2 py-1.5 rounded-lg bg-white border border-stone-900/20 font-bold text-stone-800">
+                <option value="all" ${f.boardSize === 'all' ? 'selected' : ''}>Board: 6 & 8</option>
+                <option value="6" ${f.boardSize === '6' ? 'selected' : ''}>Hexagon (6)</option>
+                <option value="8" ${f.boardSize === '8' ? 'selected' : ''}>Octagon (8)</option>
+              </select>
+              <select onchange="UI.setHofFilter('rounds', this.value)" class="px-2 py-1.5 rounded-lg bg-white border border-stone-900/20 font-bold text-stone-800">
+                <option value="all" ${f.rounds === 'all' ? 'selected' : ''}>Rounds: All</option>
+                <option value="6" ${f.rounds === '6' ? 'selected' : ''}>6 Rounds</option>
+                <option value="8" ${f.rounds === '8' ? 'selected' : ''}>8 Rounds</option>
+                <option value="10" ${f.rounds === '10' ? 'selected' : ''}>10 Rounds</option>
+                <option value="12" ${f.rounds === '12' ? 'selected' : ''}>12 Rounds</option>
+              </select>
+              <select onchange="UI.setHofFilter('wilds', this.value)" class="px-2 py-1.5 rounded-lg bg-white border border-stone-900/20 font-bold text-stone-800">
+                <option value="all" ${f.wilds === 'all' ? 'selected' : ''}>Wild Cards: All</option>
+                <option value="on" ${f.wilds === 'on' ? 'selected' : ''}>Wilds ON</option>
+                <option value="off" ${f.wilds === 'off' ? 'selected' : ''}>Wilds OFF</option>
+              </select>
+            </div>
+
+            <div class="mt-2.5 space-y-1.5">
+              ${entries.length === 0 ? `
+                <div class="p-5 rounded-xl bg-white/75 border border-stone-900/10 text-center text-xs text-stone-600">
+                  No completed matches match these filters yet. Finish a game to claim #1 on the Dalal Street board!
+                </div>
+              ` : entries.map((e, i) => `
+                <div class="p-2 rounded-xl bg-white/85 border ${i === 0 ? 'border-[#C59B43]' : 'border-stone-900/12'} flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold text-[#1C1917] truncate">
+                      #${i + 1} ${e.won ? '🏆' : '📊'} ${e.playerName}
+                      ${e.isDaily ? `<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-900 text-[8.5px] font-bold">DAILY</span>` : ''}
+                    </div>
+                    <div class="text-[9.5px] font-mono-num text-stone-600">
+                      ${e.boardSize}S · ${e.rounds}R · ${e.difficulty} · ${e.wilds ? 'Wild' : 'Classic'} · Rank #${e.rank}/${e.playerCount}
+                    </div>
+                  </div>
+                  <div class="text-right font-mono-num shrink-0">
+                    <div class="text-xs font-extrabold text-[#194737]">${formatINR(e.netWorth, true)}</div>
+                    <div class="text-[9.5px] font-extrabold ${e.roiPct >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${e.roiPct >= 0 ? '+' : ''}${e.roiPct}% ROI</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : this.hofTab === 'records' ? `
+            <!-- Single-Game Record Book -->
+            <div class="mt-3 space-y-2">
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">⚡ Biggest Single-Round Windfall</div>
+                  <div class="text-xs text-stone-600">${recs.biggestWindfall.period ? `Period ${recs.biggestWindfall.period}` : 'Not set yet'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">
+                  ${recs.biggestWindfall.value > 0 ? `+${formatINR(recs.biggestWindfall.value, true)}` : '—'}
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🚀 Best Multi-Bagger %</div>
+                  <div class="text-xs text-stone-600">${recs.bestMultiBagger.companyName || 'Not set yet'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">
+                  ${recs.bestMultiBagger.value > 0 ? `+${recs.bestMultiBagger.value}%` : '—'}
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">👑 Most Simultaneous Chairman Seats</div>
+                  <div class="text-xs text-stone-600">Boardroom dominance in one match</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-[#9A6E1C]">
+                  ${recs.mostChairmanSeats.value > 0 ? `${recs.mostChairmanSeats.value} Seats` : '—'}
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🔥 Longest Win Streak</div>
+                  <div class="text-xs text-stone-600">Consecutive #1 finishes</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-amber-800">
+                  ${recs.longestWinStreak.value > 0 ? `${recs.longestWinStreak.value} Wins` : '—'}
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-[#C59B43] flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-[#9A6E1C]">🏛️ Highest Career Net Worth</div>
+                  <div class="text-xs text-stone-600">${recs.highestNetWorth.value > 0 ? `+${recs.highestNetWorth.roiPct}% ROI (${recs.highestNetWorth.difficulty})` : 'Not set yet'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-[#194737]">
+                  ${recs.highestNetWorth.value > 0 ? formatINR(recs.highestNetWorth.value, true) : '—'}
+                </div>
+              </div>
+            </div>
+          ` : `
+            <!-- Personal Trader Profile & Achievements -->
+            <div class="mt-3 space-y-2.5">
+              <div class="grid grid-cols-3 gap-1.5 font-mono-num text-center">
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+                  <div class="text-[8.5px] uppercase font-bold text-stone-500">Win Rate</div>
+                  <div class="text-base font-extrabold text-[#194737]">${prof.winRate}%</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+                  <div class="text-[8.5px] uppercase font-bold text-stone-500">Games</div>
+                  <div class="text-base font-extrabold text-[#1C1917]">${prof.stats.gamesPlayed}</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+                  <div class="text-[8.5px] uppercase font-bold text-stone-500">W / F</div>
+                  <div class="text-base font-extrabold text-[#9A6E1C]">${prof.stats.wins} / ${prof.stats.forfeits}</div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-1.5 text-xs">
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                  <span class="font-bold text-stone-600">🍀 Luckiest Stock</span>
+                  <span class="font-mono-num font-extrabold text-emerald-700">
+                    ${prof.luckiestStock ? `${prof.luckiestStock.name} (+${formatINR(prof.luckiestStock.pnl, true)})` : '—'}
+                  </span>
+                </div>
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                  <span class="font-bold text-stone-600">💀 Nemesis Stock</span>
+                  <span class="font-mono-num font-extrabold text-rose-700">
+                    ${prof.nemesisStock ? `${prof.nemesisStock.name} (${formatINR(prof.nemesisStock.pnl, true)})` : '—'}
+                  </span>
+                </div>
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                  <span class="font-bold text-stone-600">😈 Nemesis AI Rival</span>
+                  <span class="font-extrabold text-[#1C1917]">
+                    ${prof.nemesisRival ? `${prof.nemesisRival.icon} ${prof.nemesisRival.name} (${prof.nemesisRival.losses}×)` : '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1.5">🎖️ Dalal Street Badges (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  ${ACHIEVEMENT_DEFS.map(a => {
+                    const got = !!unlockedMap[a.id];
+                    return `
+                      <div class="p-2 rounded-xl border ${got ? 'bg-amber-50 border-[#C59B43]' : 'bg-white/55 border-stone-900/10 opacity-60'}">
+                        <div class="flex items-center gap-1.5">
+                          <span class="text-base">${a.icon}</span>
+                          <span class="text-[10.5px] font-extrabold text-[#1C1917] leading-tight">${a.title}</span>
+                        </div>
+                        <div class="text-[9.5px] text-stone-600 mt-1 leading-snug">${a.desc}</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  },
+
+  // --- M4: iOS ADD TO HOME SCREEN GUIDE MODAL ---
+  renderIOSInstallModal() {
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeIOSInstall()">
+        <div class="ledger-paper w-full max-w-[380px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between">
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">📲 Install on iPhone / iPad</h3>
+            <button onclick="UI.closeIOSInstall()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <ol class="mt-3 space-y-2 text-xs text-stone-800 list-decimal pl-4 leading-relaxed">
+            <li>Tap the <b>Share</b> button (square with upward arrow) in Safari’s toolbar.</li>
+            <li>Scroll down and tap <b>“Add to Home Screen”</b>.</li>
+            <li>Tap <b>Add</b> — Stock Exchange launches full-screen offline!</li>
+          </ol>
+          <button onclick="UI.closeIOSInstall()" class="btn-brass mt-4 w-full py-2.5 rounded-xl font-extrabold text-xs uppercase">Got It</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderHowToPlayModal() {
+    return `
+      <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
+        <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.5 Rules</h3>
+            <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
+            <p><b>1. 6 or 8 Companies:</b> Play Hexagonal (6) or Octagonal (8) boards across 15 Indian stocks, or compete offline on today’s seeded <b>Daily Market</b>.</p>
+            <p><b>2. Precision Trade Slip & Safety:</b> Type exact share lots or tap <b>1K–20K</b>, <b>50% / 75% / Max</b>, and Director/Chairman shortcuts. Orders over 60% cash prompt confirmation; Casual mode adds 1-step <b>↩ Undo</b>.</p>
+            <p><b>3. Classic Trumps & Wild Cards:</b> Currency +10% boosts YOUR cash; Currency -10% hits a chosen rival. Vault Debentures for bankruptcy insurance and Option Contracts for 3-round price locks.</p>
+            <p><b>4. Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 of your own cards). 100K+ shares (highest stake) = Chairman (veto ANY player’s card!).</p>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // ======================================================================
+  // UI HANDLERS
+  // ======================================================================
+  setSetup(k, v) { this.setup[k] = v; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setPlayerCount(n) { this.setup.playerCount = n; this.setup.poolMode = n >= 5 ? 'deep' : 'classic'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  applyPreset(p) { this.setup.preset = p; this.setup.selectedCompanies = [...COMPANY_PRESETS[p]]; this.setup.showCustomPicker = false; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  toggleCustomPicker() { this.setup.showCustomPicker = !this.setup.showCustomPicker; this.setup.preset = 'custom'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  toggleCompany(cid) {
+    const arr = this.setup.selectedCompanies;
+    const idx = arr.indexOf(cid);
+    if (idx >= 0) arr.splice(idx, 1);
+    else if (arr.length < 8) arr.push(cid);
+    this.setup.preset = 'custom';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  toggleWild(wid) {
+    const arr = this.setup.enabledWilds;
+    const idx = arr.indexOf(wid);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(wid);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setSpeed(sp) {
+    this.speed = sp;
+    if (this.screen === 'play' && engine.state && this.phase !== 'showdown') StorageManager.saveActive();
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  toggleAudio() {
+    SoundFX.enabled = !SoundFX.enabled;
+    StorageManager.saveSettings({ sound: SoundFX.enabled });
+    this.render();
+  },
+  toggleHaptics() {
+    Haptics.enabled = !Haptics.enabled;
+    StorageManager.saveSettings({ haptics: Haptics.enabled });
+    if (Haptics.enabled) Haptics.tap();
+    this.render();
+  },
+  setTheme(themeId) {
+    ThemeManager.apply(themeId);
+    StorageManager.saveSettings({ theme: themeId });
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setDockTab(t) { this.dockTab = t; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  openShareSheet() { this.shareSheetOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeShareSheet() { this.shareSheetOpen = false; this.render(); },
+  openAnalytics() { this.analyticsOpen = true; if (!this.analyticsStockId && engine.state) this.analyticsStockId = engine.state.activeCompanyIds[0]; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeAnalytics() { this.analyticsOpen = false; this.render(); },
+  setAnalyticsTab(t) { this.analyticsTab = t; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setAnalyticsStock(cid) { this.analyticsStockId = cid; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  toggleAnalyticsLeader() { this.analyticsShowLeader = !this.analyticsShowLeader; this.render(); },
+  openHowToPlay() { this.howToPlayOpen = true; this.render(); },
+  closeHowToPlay() {
+    this.howToPlayOpen = false;
+    if (this.screen === 'play' && this.openedRulesFromMenu) {
+      this.openedRulesFromMenu = false;
+      Playback.paused = this.matchMenuWasPaused;
+    }
+    this.render();
+  },
+  openPeekModal(idx) { this.peekPlayerIdx = idx; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closePeekModal() { this.peekPlayerIdx = null; this.render(); },
+  unlockPrivacy() { this.phase = 'trading'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  resetToSetup() { Playback.cancelAll(); this.screen = 'setup'; this.render(); },
+
+  // --- M1: Precision Trade Slip + M3 Misclick Guard ---
+  openTradeModal(companyId) {
+    const comp = engine.state.companies[companyId];
+    const viewer = this.getViewer();
+    const maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    this.tradeModal = { companyId, mode: 'buy', qty: Math.min(10000, maxBuy), stepDir: 1 };
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  closeTradeModal() { this.tradeModal = null; this.misclickModal = null; this.render(); },
+  setTradeMode(mode) {
+    this.tradeModal.mode = mode;
+    this.tradeModal.stepDir = 1;
+    const viewer = this.getViewer();
+    const comp = engine.state.companies[this.tradeModal.companyId];
+    this.tradeModal.qty = mode === 'sell'
+      ? viewer.positions[comp.id].shares
+      : Math.min(10000, Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE));
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setTradeStepDir(dir) {
+    if (!this.tradeModal) return;
+    this.tradeModal.stepDir = dir;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateTradeSlipDOM(false);
+  },
+  nudgeTradeQty(amount) {
+    if (!this.tradeModal) return;
+    const { maxQty } = this.getTradeBounds();
+    const dir = this.tradeModal.stepDir || 1;
+    const raw = (this.tradeModal.qty || 0) + dir * amount;
+    this.tradeModal.qty = Math.min(maxQty, Math.max(0, Math.floor(raw / LOT_SIZE) * LOT_SIZE));
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateTradeSlipDOM(true);
+  },
+  setTradeQtyDirect(qty) {
+    if (!this.tradeModal) return;
+    const { maxQty } = this.getTradeBounds();
+    this.tradeModal.qty = Math.min(maxQty, Math.max(0, Math.floor((Number(qty) || 0) / LOT_SIZE) * LOT_SIZE));
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateTradeSlipDOM(true);
+  },
+  setTradePct(pct) {
+    if (!this.tradeModal) return;
+    const { maxQty } = this.getTradeBounds();
+    const qty = pct >= 1 ? maxQty : Math.floor((maxQty * pct) / LOT_SIZE) * LOT_SIZE;
+    this.tradeModal.qty = Math.min(maxQty, Math.max(0, qty));
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateTradeSlipDOM(true);
+  },
+  onTradeQtyInput(rawVal) {
+    if (!this.tradeModal) return;
+    const { maxQty } = this.getTradeBounds();
+    const parsed = parseInt(String(rawVal).replace(/[^0-9]/g, ''), 10);
+    this.tradeModal.qty = Number.isFinite(parsed) ? Math.min(maxQty, Math.max(0, parsed)) : 0;
+    this.updateTradeSlipDOM(false);
+  },
+  onTradeQtyBlur() {
+    if (!this.tradeModal) return;
+    const { maxQty } = this.getTradeBounds();
+    this.tradeModal.qty = Math.min(maxQty, Math.max(0, Math.floor((this.tradeModal.qty || 0) / LOT_SIZE) * LOT_SIZE));
+    this.updateTradeSlipDOM(true);
+  },
+  confirmTrade() {
+    if (!this.tradeModal) return;
+    const { comp, viewer, maxQty } = this.getTradeBounds();
+    const qty = Math.min(maxQty, Math.max(0, Math.floor((this.tradeModal.qty || 0) / LOT_SIZE) * LOT_SIZE));
+    if (qty <= 0) return;
+
+    // Misclick Protection: Confirm when buying with >60% of current liquid cash
+    if (this.tradeModal.mode === 'buy' && viewer.cash > 0) {
+      const cost = qty * comp.price;
+      const ratio = cost / viewer.cash;
+      if (ratio > 0.6) {
+        this.misclickModal = {
+          companyId: comp.id,
+          qty,
+          cost,
+          pct: Math.round(ratio * 100),
+          cashAfter: viewer.cash - cost
+        };
+        SoundFX.playChipClack();
+        Haptics.tap();
+        this.render();
+        return;
+      }
+    }
+
+    this.dispatchHumanAction({
+      type: this.tradeModal.mode === 'buy' ? 'BUY' : 'SELL',
+      playerIdx: viewer.idx,
+      companyId: comp.id,
+      qty
+    });
+  },
+  cancelBigTrade() {
+    this.misclickModal = null;
+    Haptics.tap();
+    this.render();
+  },
+  executeConfirmedBigTrade() {
+    if (!this.misclickModal) return;
+    const mm = this.misclickModal;
+    const viewer = this.getViewer();
+    this.misclickModal = null;
+    this.dispatchHumanAction({ type: 'BUY', playerIdx: viewer.idx, companyId: mm.companyId, qty: mm.qty });
+  },
+
+  // --- M2: Auto-Save, Recap, Match Menu & Forfeit ---
+  loadEnvelopeIntoRecap(envelope) {
+    Playback.cancelAll();
+    Playback.paused = false;
+    AchievementEngine.resetSession();
+    engine.hydrate(envelope.engineState);
+    this.speed = envelope.speed || 1;
+    this.callout = envelope.callout || { text: 'Welcome back to Dalal Street.', tone: 'brass' };
+    this.gazette = envelope.gazette || null;
+    this.analyticsStockId = engine.state.activeCompanyIds[0];
+    this.tradeModal = null;
+    this.misclickModal = null;
+    this.trumpModal = null;
+    this.optionModal = null;
+    this.intelModal = null;
+    this.matchMenuOpen = false;
+    this.forfeitStage = null;
+    this.revealRivalHands = false;
+    this.undoSnapshot = null;
+    this.pendingResumePhase = envelope.phase || 'trading';
+    this.recapSavedAt = envelope.savedAt || Date.now();
+    this.screen = 'play';
+    this.phase = this.pendingResumePhase === 'gazette' ? 'gazette' : 'trading';
+    this.recapOpen = true;
+    this.render();
+  },
+  openSavedMatchRecap() {
+    const saved = StorageManager.loadActive();
+    if (!saved) return;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.loadEnvelopeIntoRecap(saved);
+  },
+  confirmResumeFromRecap() {
+    const targetPhase = this.pendingResumePhase || 'trading';
+    this.recapOpen = false;
+    this.pendingResumePhase = null;
+    SoundFX.playBell(); Haptics.trade();
+    if (targetPhase === 'showdown') this.startShowdown();
+    else if (targetPhase === 'gazette' && this.gazette) { this.phase = 'gazette'; this.render(); }
+    else this.runTurnLoop();
+  },
+  returnToLobbyFromRecap() { Playback.cancelAll(); this.recapOpen = false; this.screen = 'setup'; SoundFX.playCardFlick(); this.render(); },
+  requestDiscardSave() { this.discardSaveConfirm = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  cancelDiscardSave() { this.discardSaveConfirm = false; this.render(); },
+  confirmDiscardSave() { StorageManager.clearActive(); this.discardSaveConfirm = false; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+
+  openMatchMenu() {
+    this.matchMenuWasPaused = Playback.paused;
+    Playback.paused = true;
+    this.matchMenuOpen = true;
+    this.matchMenuConfirmRestart = false;
+    this.matchMenuStatus = '';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  closeMatchMenu() {
+    this.matchMenuOpen = false;
+    this.matchMenuConfirmRestart = false;
+    this.matchMenuStatus = '';
+    Playback.paused = this.matchMenuWasPaused;
+    this.render();
+  },
+  saveAndReturnToLobby() {
+    if (this.phase !== 'showdown') StorageManager.saveActive();
+    Playback.cancelAll();
+    this.matchMenuOpen = false;
+    this.screen = 'setup';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  requestRestartSameSetup() { this.matchMenuConfirmRestart = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  cancelRestartSameSetup() { this.matchMenuConfirmRestart = false; this.render(); },
+  confirmRestartSameSetup() {
+    const cfg = JSON.parse(JSON.stringify(engine.state.config));
+    this.startNewGame(cfg);
+  },
+  openRulesFromMenu() { this.matchMenuOpen = false; this.openedRulesFromMenu = true; this.howToPlayOpen = true; this.render(); },
+  openHallOfFameFromMenu() { this.matchMenuOpen = false; this.hofOpen = true; this.render(); },
+  exportSaveBackup() {
+    const fname = StorageManager.exportActiveJSON();
+    this.matchMenuStatus = fname ? `Saved backup file: ${fname}` : 'Could not export backup.';
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  triggerImportJSON() {
+    const inp = document.getElementById('save-import-input');
+    if (inp) { inp.value = ''; inp.click(); }
+  },
+  handleImportFile(ev) {
+    const file = ev.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const env = StorageManager.normalizeImport(parsed);
+        if (!env) {
+          this.importNotice = 'Invalid save file — please select a Stock Exchange v5.5 JSON backup.';
+          this.matchMenuStatus = this.importNotice;
+          Haptics.error();
+          this.render();
+          return;
+        }
+        localStorage.setItem(StorageManager.SAVE_KEY, JSON.stringify(env));
+        this.importNotice = '';
+        SoundFX.playBell(); Haptics.trade();
+        this.loadEnvelopeIntoRecap(env);
+      } catch (e) {
+        this.importNotice = 'Could not parse JSON save file.';
+        this.matchMenuStatus = this.importNotice;
+        Haptics.error();
+        this.render();
+      }
+    };
+    reader.readAsText(file);
+  },
+
+  openForfeitConfirm() { this.matchMenuOpen = false; this.forfeitStage = 'confirm'; this.revealRivalHands = false; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  cancelForfeit() { this.forfeitStage = null; Playback.paused = this.matchMenuWasPaused; this.render(); },
+  confirmForfeitMatch() {
+    Playback.cancelAll();
+    const s = engine.state;
+    const viewer = this.getViewer();
+    const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const vRank = ranked.findIndex(p => p.idx === viewer.idx) + 1;
+    const beatingRivals = ranked.slice(0, vRank - 1).filter(p => p.isAI).map(p => p.name);
+
+    StorageManager.recordMatchOutcome({
+      outcome: 'forfeit',
+      netWorth: engine.getPlayerNetWorth(viewer),
+      stockPnLMap: engine.getPlayerStockPnLMap(viewer),
+      beatingRivals
+    });
+    StorageManager.clearActive();
+    this.forfeitStage = 'postmortem';
+    this.revealRivalHands = false;
+    SoundFX.playGavel(); Haptics.error();
+    this.render();
+  },
+  toggleRevealRivalHands() { this.revealRivalHands = !this.revealRivalHands; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  rematchAfterForfeit() { const cfg = JSON.parse(JSON.stringify(engine.state.config)); this.forfeitStage = null; this.revealRivalHands = false; this.startNewGame(cfg); },
+  exitAfterForfeit() { this.forfeitStage = null; this.revealRivalHands = false; this.screen = 'setup'; SoundFX.playCardFlick(); this.render(); },
+
+  // --- M3: Hall of Fame & Gazette Share Handlers ---
+  openHallOfFame() { this.hofOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeHallOfFame() {
+    this.hofOpen = false;
+    if (this.screen === 'play') Playback.paused = this.matchMenuWasPaused;
+    this.render();
+  },
+  setHofTab(tab) { this.hofTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setHofFilter(key, val) { this.hofFilters[key] = val; Haptics.tap(); this.render(); },
+  async copyGazetteScorecard() {
+    const txt = ShareCardBuilder.buildText(engine.state);
+    const ok = await ShareCardBuilder.copyToClipboard(txt);
+    this.copyStatus = ok ? '✓ Copied!' : 'Copy Failed';
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+    setTimeout(() => { this.copyStatus = ''; if (this.screen === 'endgame') this.render(); }, 2200);
+  },
+  shareGazetteWhatsApp() {
+    const txt = ShareCardBuilder.buildText(engine.state);
+    SoundFX.playChipClack(); Haptics.tap();
+    ShareCardBuilder.openWhatsApp(txt);
+  },
+
+  // --- M4: PWA Install Handlers ---
+  async handleInstallApp() {
+    const res = await PWAManager.triggerInstall();
+    if (res === 'ios') {
+      this.matchMenuOpen = false;
+      this.iosInstallOpen = true;
+      this.render();
+    }
+  },
+  closeIOSInstall() { this.iosInstallOpen = false; this.render(); },
+
+  // --- Trump & Option Modal Handlers ---
+  openTrumpModal(cardUid) { this.trumpModal = { cardUid, qty: 10000 }; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeTrumpModal() { this.trumpModal = null; this.render(); },
+  setTrumpQty(q) { this.trumpModal.qty = q; Haptics.tap(); this.render(); },
+  openOptionModal(optionId) { this.optionModal = { optionId }; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeOptionModal() { this.optionModal = null; this.render(); }
+};
+
+// Wire silent auto-save to every dispatched engine action
+engine.onStateChange = function() {
+  if (UI.screen === 'play' && UI.phase !== 'showdown') {
+    StorageManager.saveActive();
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  const settings = StorageManager.loadSettings();
+  ThemeManager.apply(settings.theme);
+  SoundFX.enabled = settings.sound !== false;
+  Haptics.enabled = settings.haptics !== false;
+  PWAManager.init();
+
+  const saved = StorageManager.loadActive();
+  if (saved) {
+    UI.loadEnvelopeIntoRecap(saved);
+  } else {
+    UI.render();
+  }
+});
