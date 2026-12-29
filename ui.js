@@ -61,6 +61,7 @@ const UI = {
   hofFilters: { difficulty: 'all', boardSize: 'all', rounds: 'all', wilds: 'all' },
   undoSnapshot: null,     // Casual-only 1-step Undo serialized state
   copyStatus: '',
+  shareStatus: '',
   endgameRecordsBroken: [],
 
   // M4 State
@@ -146,6 +147,8 @@ const UI = {
 
   startDailyMarket() {
     const cfg = getDailyMarketConfig(getLocalDateKey());
+    const myName = (this.setup.names[0] || '').trim() || 'You';
+    cfg.names[0] = myName;
     this.startNewGame(cfg);
   },
 
@@ -579,37 +582,63 @@ const UI = {
         .filter(p => p.isAI)
         .map(p => p.name);
 
-      StorageManager.recordMatchOutcome({
-        outcome: won ? 'win' : 'loss',
-        netWorth: nw,
-        stockPnLMap: engine.getPlayerStockPnLMap(human),
-        beatingRivals
-      });
+      if (s.config.mode === 'passplay') {
+        ranked.forEach((pl, idx) => {
+          const pNw = engine.getPlayerNetWorth(pl);
+          const pRoi = ((pNw - pl.startingCash) / pl.startingCash) * 100;
+          StorageManager.addHallOfFameEntry({
+            playerName: pl.name,
+            netWorth: Math.round(pNw),
+            roiPct: Number(pRoi.toFixed(1)),
+            rank: idx + 1,
+            playerCount: s.players.length,
+            difficulty: 'passplay',
+            boardSize: s.activeCompanyIds.length,
+            rounds: s.config.totalPeriods,
+            wilds: !!s.config.wildPackEnabled,
+            isDaily: false,
+            dailyDate: null,
+            won: idx === 0
+          });
+        });
+        const topNw = engine.getPlayerNetWorth(ranked[0]);
+        const topRoi = ((topNw - ranked[0].startingCash) / ranked[0].startingCash) * 100;
+        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, topNw, topRoi);
+      } else {
+        StorageManager.recordMatchOutcome({
+          outcome: won ? 'win' : 'loss',
+          netWorth: nw,
+          stockPnLMap: engine.getPlayerStockPnLMap(human),
+          beatingRivals
+        });
 
-      StorageManager.addHallOfFameEntry({
-        playerName: human.name,
-        netWorth: Math.round(nw),
-        roiPct: Number(roiPct.toFixed(1)),
-        rank,
-        playerCount: s.players.length,
-        difficulty: s.config.mode === 'passplay' ? 'passplay' : s.config.difficulty,
-        boardSize: s.activeCompanyIds.length,
-        rounds: s.config.totalPeriods,
-        wilds: !!s.config.wildPackEnabled,
-        isDaily: !!s.config.isDaily,
-        dailyDate: s.config.dailyDate || null,
-        won
-      });
+        StorageManager.addHallOfFameEntry({
+          playerName: human.name,
+          netWorth: Math.round(nw),
+          roiPct: Number(roiPct.toFixed(1)),
+          rank,
+          playerCount: s.players.length,
+          difficulty: s.config.difficulty,
+          boardSize: s.activeCompanyIds.length,
+          rounds: s.config.totalPeriods,
+          wilds: !!s.config.wildPackEnabled,
+          isDaily: !!s.config.isDaily,
+          dailyDate: s.config.dailyDate || null,
+          won
+        });
 
-      this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, nw, roiPct);
+        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, nw, roiPct);
 
-      if (s.config.isDaily && s.config.dailyDate) {
-        StorageManager.recordDailyResult(s.config.dailyDate, { netWorth: nw, roiPct, rank, won });
+        if (s.config.isDaily && s.config.dailyDate) {
+          StorageManager.recordDailyResult(s.config.dailyDate, { netWorth: nw, roiPct, rank, won });
+        }
+
+        AchievementEngine.checkEndgame(s, won);
       }
 
-      AchievementEngine.checkEndgame(s, won);
       StorageManager.clearActive();
       this.copyStatus = '';
+      this.shareStatus = '';
       this.screen = 'endgame';
       SoundFX.playBell();
       Haptics.chairman();
@@ -1084,7 +1113,7 @@ const UI = {
 
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold uppercase tracking-wider">
-              v5.5 · Offline PWA
+              v5.5.1 · Auto-Update PWA
             </span>
             <div class="flex items-center gap-1.5">
               ${canInstall ? `
@@ -1166,7 +1195,24 @@ const UI = {
                   <button onclick="UI.setSetup('difficulty','${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
                 `).join('')}
               </div>
-            ` : ''}
+              <div class="pt-1.5 border-t border-white/10 flex items-center gap-2">
+                <span class="text-[10px] uppercase font-bold text-[#E2C070] shrink-0">🎩 Your Name</span>
+                <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Enter your name"
+                  oninput="UI.setPlayerName(0, this.value)"
+                  class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+              </div>
+            ` : `
+              <div class="pt-1.5 border-t border-white/10 space-y-1.5">
+                <div class="text-[9.5px] uppercase font-bold text-[#E2C070]">🎩 Player Names (Saved for High Scores)</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  ${Array.from({ length: s.playerCount }, (_, idx) => `
+                    <input type="text" maxlength="16" value="${this.escapeAttr(s.names[idx] || '')}" placeholder="Player ${idx + 1}"
+                      oninput="UI.setPlayerName(${idx}, this.value)"
+                      class="w-full px-2 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
+                  `).join('')}
+                </div>
+              </div>
+            `}
           </div>
 
           <!-- Company Roster Presets & Custom Picker -->
@@ -2079,13 +2125,18 @@ const UI = {
             </div>
           ` : ''}
 
-          <div class="mt-3 grid grid-cols-2 gap-2">
-            <button onclick="UI.copyGazetteScorecard()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-xs">
-              ${this.copyStatus || '📋 Copy Gazette'}
+          <div class="mt-3 space-y-1.5">
+            <button onclick="UI.shareGazetteImage()" class="w-full py-2.5 rounded-xl bg-[#25D366] hover:brightness-105 text-[#0B2A15] font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5">
+              ${this.shareStatus || '📸 Share Scorecard Image (WhatsApp)'}
             </button>
-            <button onclick="UI.shareGazetteWhatsApp()" class="py-2 rounded-xl bg-[#25D366] text-[#0B2A15] font-extrabold text-xs shadow">
-              💬 Share WhatsApp
-            </button>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="UI.downloadGazetteImage()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[11px]">
+                💾 Save PNG
+              </button>
+              <button onclick="UI.copyGazetteScorecard()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[11px]">
+                ${this.copyStatus || '📋 Copy Text'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -3072,6 +3123,34 @@ const UI = {
     this.render();
     setTimeout(() => { this.copyStatus = ''; if (this.screen === 'endgame') this.render(); }, 2200);
   },
+  escapeAttr(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/\x22/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  },
+  setPlayerName(idx, val) {
+    this.setup.names[idx] = val;
+    StorageManager.saveSettings({ playerNames: [...this.setup.names] });
+  },
+  async shareGazetteImage() {
+    this.shareStatus = '⏳ Rendering Scorecard…';
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+    const res = await ShareCardBuilder.shareImage(engine.state);
+    if (res === 'shared') this.shareStatus = '✓ Shared Scorecard!';
+    else if (res === 'downloaded') this.shareStatus = '✓ PNG Saved — Attach in WhatsApp!';
+    else if (res === 'cancelled') this.shareStatus = '';
+    else this.shareStatus = 'Could not create image';
+    if (this.screen === 'endgame') this.render();
+    if (this.shareStatus) {
+      setTimeout(() => { this.shareStatus = ''; if (this.screen === 'endgame') this.render(); }, 3000);
+    }
+  },
+  async downloadGazetteImage() {
+    SoundFX.playChipClack(); Haptics.tap();
+    const ok = await ShareCardBuilder.downloadImage(engine.state);
+    this.shareStatus = ok ? '✓ Saved dalal-street-gazette.png' : 'Save failed';
+    if (this.screen === 'endgame') this.render();
+    setTimeout(() => { this.shareStatus = ''; if (this.screen === 'endgame') this.render(); }, 2500);
+  },
   shareGazetteWhatsApp() {
     const txt = ShareCardBuilder.buildText(engine.state);
     SoundFX.playChipClack(); Haptics.tap();
@@ -3109,6 +3188,9 @@ window.addEventListener('DOMContentLoaded', () => {
   ThemeManager.apply(settings.theme);
   SoundFX.enabled = settings.sound !== false;
   Haptics.enabled = settings.haptics !== false;
+  if (Array.isArray(settings.playerNames) && settings.playerNames.length >= 8) {
+    UI.setup.names = [...settings.playerNames];
+  }
   PWAManager.init();
 
   const saved = StorageManager.loadActive();

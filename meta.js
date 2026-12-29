@@ -182,12 +182,18 @@ const StorageManager = {
   ACHIEVEMENTS_KEY: 'se_v55_achievements',
   DAILY_KEY:        'se_v55_daily_results',
 
-  // --- Settings (Theme, Haptics, Sound) ---
+  // --- Settings (Theme, Haptics, Sound, Custom Player Names) ---
   loadSettings() {
-    const defaults = { theme: 'emerald', haptics: true, sound: true };
+    const defaultNames = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
+    const defaults = { theme: 'emerald', haptics: true, sound: true, playerNames: defaultNames };
     try {
       const raw = localStorage.getItem(this.SETTINGS_KEY);
-      return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      const names = Array.isArray(parsed.playerNames)
+        ? defaultNames.map((d, i) => (typeof parsed.playerNames[i] === 'string' && parsed.playerNames[i].trim() ? parsed.playerNames[i] : d))
+        : defaultNames;
+      return { ...defaults, ...parsed, playerNames: names };
     } catch (e) {
       return defaults;
     }
@@ -571,17 +577,18 @@ const AchievementEngine = {
 };
 
 // ========================================================================
-// 6. ShareCardBuilder — "DALAL STREET GAZETTE" SCORECARD COPY & WHATSAPP
+// 6. ShareCardBuilder — HIGH-RES CANVAS GAZETTE SCORECARD & WHATSAPP SHARE
 // ========================================================================
 const ShareCardBuilder = {
   buildText(state) {
     const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
-    const human = state.players[0];
-    const rank = ranked.findIndex(p => p.idx === human.idx) + 1;
-    const nw = engine.getPlayerNetWorth(human);
-    const roi = ((nw - human.startingCash) / human.startingCash) * 100;
     const cfg = state.config;
-    const diffLabel = cfg.mode === 'passplay'
+    const isPassPlay = cfg.mode === 'passplay';
+    const focus = isPassPlay ? ranked[0] : state.players[0];
+    const rank = ranked.findIndex(p => p.idx === focus.idx) + 1;
+    const nw = engine.getPlayerNetWorth(focus);
+    const roi = ((nw - focus.startingCash) / focus.startingCash) * 100;
+    const diffLabel = isPassPlay
       ? 'Pass & Play'
       : cfg.difficulty === 'bigbull' ? 'Big Bull' : cfg.difficulty === 'pro' ? 'Dalal St. Pro' : 'Casual';
 
@@ -590,7 +597,7 @@ const ShareCardBuilder = {
       : `🏛️ ${cfg.activeCompanyIds.length}-Stock · ${cfg.totalPeriods} Rounds · ${diffLabel}`;
 
     const m = state.matchMetrics || {};
-    const medal = rank === 1 ? '🏆 TYCOON #1' : `📊 Rank #${rank}/${state.players.length}`;
+    const medal = rank === 1 ? `🏆 ${focus.name} (#1 TYCOON)` : `📊 ${focus.name} (#${rank}/${state.players.length})`;
     const badges = AchievementEngine.sessionUnlocked.map(id => `${ACHIEVEMENT_MAP[id].icon} ${ACHIEVEMENT_MAP[id].title}`);
 
     const lines = [
@@ -598,9 +605,12 @@ const ShareCardBuilder = {
       headerTag,
       `━━━━━━━━━━━━━━━━━━`,
       `${medal} — *${formatINR(nw, true)}* (${roi >= 0 ? '+' : ''}${roi.toFixed(1)}% ROI)`,
-      `💵 Cash: ${formatINR(human.cash, true)} | 📜 Equity: ${formatINR(engine.getPlayerEquity(human), true)}`
+      `💵 Cash: ${formatINR(focus.cash, true)} | 📜 Equity: ${formatINR(engine.getPlayerEquity(focus), true)}`
     ];
 
+    if (isPassPlay) {
+      lines.push(`🏆 Standings: ${ranked.slice(0, 4).map((p, i) => `#${i + 1} ${p.name} (${formatINR(engine.getPlayerNetWorth(p), true)})`).join(' · ')}`);
+    }
     if (m.bestMultiBagger && m.bestMultiBagger.pct > 0) {
       lines.push(`🚀 Top Pick: ${m.bestMultiBagger.companyName} (+${m.bestMultiBagger.pct}%)`);
     }
@@ -611,9 +621,357 @@ const ShareCardBuilder = {
       lines.push(`🎖️ Badges: ${badges.join(', ')}`);
     }
     if (cfg.isDaily) {
-      lines.push(`🔑 Seed: ${cfg.seedStr} — Can you beat my score on today’s exact market?`);
+      lines.push(`🔑 Seed: ${cfg.seedStr} — Can you beat this score on today’s exact market?`);
     }
     return lines.join('\n');
+  },
+
+  _roundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  },
+
+  _truncText(ctx, text, maxW) {
+    const s = String(text || '');
+    if (ctx.measureText(s).width <= maxW) return s;
+    let out = s;
+    while (out.length > 1 && ctx.measureText(out + '…').width > maxW) {
+      out = out.slice(0, -1);
+    }
+    return out + '…';
+  },
+
+  renderScorecardCanvas(state) {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const themeId = (typeof ThemeManager !== 'undefined' && ThemeManager.current) || 'emerald';
+    const palettes = {
+      emerald:  { bg1: '#22604B', bg2: '#0E2D22', walnut: '#261912', brass: '#C59B43', brassHi: '#E8C876', accent: '#194737' },
+      burgundy: { bg1: '#5E1B2F', bg2: '#280A13', walnut: '#220F11', brass: '#D4AF5A', brassHi: '#F3D78B', accent: '#4B1726' },
+      amoled:   { bg1: '#141B24', bg2: '#000000', walnut: '#0B1016', brass: '#D8B154', brassHi: '#F4D88A', accent: '#15803D' }
+    };
+    const pal = palettes[themeId] || palettes.emerald;
+
+    const bgGrad = ctx.createRadialGradient(W / 2, H * 0.28, 60, W / 2, H / 2, H * 0.78);
+    bgGrad.addColorStop(0, pal.bg1);
+    bgGrad.addColorStop(1, pal.bg2);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let y = 18; y < H; y += 26) {
+      for (let x = 18; x < W; x += 26) {
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+
+    ctx.strokeStyle = pal.brass;
+    ctx.lineWidth = 6;
+    this._roundRect(ctx, 30, 30, W - 60, H - 60, 36);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(226,192,112,0.32)';
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, 44, 44, W - 88, H - 88, 28);
+    ctx.stroke();
+
+    const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const winner = ranked[0];
+    const cfg = state.config;
+    const isPassPlay = cfg.mode === 'passplay';
+    const focus = isPassPlay ? winner : state.players[0];
+    const focusRank = ranked.findIndex(p => p.idx === focus.idx) + 1;
+    const winnerNw = engine.getPlayerNetWorth(winner);
+    const winnerRoi = ((winnerNw - winner.startingCash) / winner.startingCash) * 100;
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.brassHi;
+    ctx.font = '800 22px Inter, -apple-system, sans-serif';
+    ctx.fillText('OFFICIAL MATCH SCORECARD', W / 2, 102);
+
+    ctx.fillStyle = '#F7F2E7';
+    ctx.font = '800 62px "Playfair Display", Georgia, serif';
+    ctx.fillText('Stock Exchange', W / 2, 170);
+
+    const diffLabel = isPassPlay
+      ? 'PASS & PLAY'
+      : cfg.difficulty === 'bigbull' ? 'BIG BULL' : cfg.difficulty === 'pro' ? 'DALAL ST. PRO' : 'CASUAL';
+    const modePillText = cfg.isDaily
+      ? `DAILY MARKET  ·  ${formatDailyDateLabel(cfg.dailyDate).toUpperCase()}  ·  8-STOCK`
+      : `${cfg.activeCompanyIds.length}-STOCK FLOOR  ·  ${cfg.totalPeriods} ROUNDS  ·  ${diffLabel}${cfg.wildPackEnabled ? '  ·  WILDS ON' : ''}`;
+
+    ctx.font = '700 21px "JetBrains Mono", monospace';
+    const pillW = Math.min(W - 140, ctx.measureText(modePillText).width + 54);
+    this._roundRect(ctx, (W - pillW) / 2, 194, pillW, 44, 22);
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fill();
+    ctx.strokeStyle = pal.brass;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = pal.brassHi;
+    ctx.fillText(modePillText, W / 2, 224);
+
+    // Cream Ledger Paper Card
+    const cardX = 64, cardY = 266, cardW = W - 128, cardH = 970;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 28);
+    ctx.fillStyle = '#F7F2E7';
+    ctx.fill();
+    ctx.strokeStyle = pal.brass;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.save();
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 28);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(28,25,23,0.055)';
+    ctx.lineWidth = 1.5;
+    for (let ly = cardY + 56; ly < cardY + cardH; ly += 42) {
+      ctx.beginPath();
+      ctx.moveTo(cardX, ly);
+      ctx.lineTo(cardX + cardW, ly);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(184,58,58,0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cardX + 44, cardY);
+    ctx.lineTo(cardX + 44, cardY + cardH);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#78716C';
+    ctx.font = '800 18px Inter, sans-serif';
+    ctx.fillText('DALAL STREET GAZETTE  ·  FINAL SETTLEMENT', W / 2, cardY + 46);
+
+    ctx.strokeStyle = 'rgba(28,25,23,0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cardX + 66, cardY + 64);
+    ctx.lineTo(cardX + cardW - 44, cardY + 64);
+    ctx.stroke();
+
+    // Winner Spotlight Box
+    const heroX = cardX + 66, heroY = cardY + 84, heroW = cardW - 110, heroH = 196;
+    this._roundRect(ctx, heroX, heroY, heroW, heroH, 20);
+    ctx.fillStyle = '#FFFDF8';
+    ctx.fill();
+    ctx.strokeStyle = pal.brass;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#9A6E1C';
+    ctx.font = '800 20px Inter, sans-serif';
+    ctx.fillText('🏆  DALAL STREET TYCOON', heroX + 28, heroY + 42);
+
+    ctx.fillStyle = '#1C1917';
+    ctx.font = '800 46px "Playfair Display", Georgia, serif';
+    ctx.fillText(this._truncText(ctx, `${winner.name}`, heroW - 320), heroX + 28, heroY + 100);
+
+    ctx.fillStyle = '#57534E';
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText(`Cash ${formatINR(winner.cash, true)}  ·  Equity ${formatINR(engine.getPlayerEquity(winner), true)}`, heroX + 28, heroY + 146);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pal.accent;
+    ctx.font = '800 44px "JetBrains Mono", monospace';
+    ctx.fillText(formatINR(winnerNw, true), heroX + heroW - 28, heroY + 96);
+
+    const roiStr = `${winnerRoi >= 0 ? '+' : ''}${winnerRoi.toFixed(1)}% ROI`;
+    ctx.font = '800 22px "JetBrains Mono", monospace';
+    const roiW = ctx.measureText(roiStr).width + 28;
+    this._roundRect(ctx, heroX + heroW - 28 - roiW, heroY + 118, roiW, 38, 12);
+    ctx.fillStyle = winnerRoi >= 0 ? '#DCFCE7' : '#FFE4E6';
+    ctx.fill();
+    ctx.fillStyle = winnerRoi >= 0 ? '#166534' : '#9F1239';
+    ctx.textAlign = 'center';
+    ctx.fillText(roiStr, heroX + heroW - 28 - roiW / 2, heroY + 144);
+
+    // Standings Table
+    let curY = heroY + heroH + 38;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#57534E';
+    ctx.font = '800 18px Inter, sans-serif';
+    ctx.fillText('FINAL STANDINGS', heroX + 6, curY);
+    curY += 16;
+
+    const maxRows = Math.min(8, ranked.length);
+    const rowH = maxRows <= 5 ? 64 : maxRows <= 6 ? 56 : 48;
+    const rowGap = maxRows <= 6 ? 10 : 7;
+
+    for (let i = 0; i < maxRows; i++) {
+      const p = ranked[i];
+      const nw = engine.getPlayerNetWorth(p);
+      const roi = ((nw - p.startingCash) / p.startingCash) * 100;
+      const isWinnerRow = i === 0;
+      const isFocusRow = !isPassPlay && p.idx === 0;
+
+      this._roundRect(ctx, heroX, curY, heroW, rowH, 14);
+      ctx.fillStyle = isWinnerRow ? '#FEF7E0' : isFocusRow ? '#ECFDF5' : 'rgba(255,255,255,0.86)';
+      ctx.fill();
+      ctx.strokeStyle = isWinnerRow ? pal.brass : isFocusRow ? '#10B981' : 'rgba(28,25,23,0.12)';
+      ctx.lineWidth = isWinnerRow || isFocusRow ? 2.5 : 1.5;
+      ctx.stroke();
+
+      const midY = curY + rowH / 2 + 8;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isWinnerRow ? '#9A6E1C' : '#57534E';
+      ctx.font = '800 22px "JetBrains Mono", monospace';
+      ctx.fillText(`#${i + 1}`, heroX + 20, midY);
+
+      ctx.fillStyle = '#1C1917';
+      ctx.font = '800 24px Inter, sans-serif';
+      const roleTag = isPassPlay ? '' : (p.isAI ? ` (${p.aiTag})` : ' ★');
+      ctx.fillText(this._truncText(ctx, `${p.name}${roleTag}`, heroW - 345), heroX + 74, midY);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#194737';
+      ctx.font = '800 24px "JetBrains Mono", monospace';
+      ctx.fillText(formatINR(nw, true), heroX + heroW - 140, midY);
+
+      ctx.fillStyle = roi >= 0 ? '#15803D' : '#B83A3A';
+      ctx.font = '800 19px "JetBrains Mono", monospace';
+      ctx.fillText(`${roi >= 0 ? '+' : ''}${roi.toFixed(0)}%`, heroX + heroW - 22, midY);
+
+      curY += rowH + rowGap;
+    }
+
+    // Match Highlights Strip
+    const m = state.matchMetrics || {};
+    const statBoxY = cardY + cardH - 166;
+    const boxes = [];
+    if (!isPassPlay && focusRank > 1) {
+      const fNw = engine.getPlayerNetWorth(focus);
+      const fRoi = ((fNw - focus.startingCash) / focus.startingCash) * 100;
+      boxes.push({ label: `${focus.name.toUpperCase()} RANK`, val: `#${focusRank}/${state.players.length} (${fRoi >= 0 ? '+' : ''}${fRoi.toFixed(0)}%)` });
+    }
+    if (m.bestRoundWindfall && m.bestRoundWindfall.gain > 0) {
+      boxes.push({ label: `BEST ROUND (P${m.bestRoundWindfall.period})`, val: `+${formatINR(m.bestRoundWindfall.gain, true)}` });
+    }
+    if (m.bestMultiBagger && m.bestMultiBagger.pct > 0) {
+      boxes.push({ label: 'TOP MULTI-BAGGER', val: `${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%` });
+    }
+    if (boxes.length < 2) {
+      const topStock = [...state.activeCompanyIds]
+        .map(cid => state.companies[cid])
+        .sort((a, b) => (b.price / b.startPrice) - (a.price / a.startPrice))[0];
+      if (topStock) {
+        const gPct = Math.round(((topStock.price - topStock.startPrice) / topStock.startPrice) * 100);
+        boxes.push({ label: 'HOTTEST TICKER', val: `${topStock.name} ₹${topStock.price} (${gPct >= 0 ? '+' : ''}${gPct}%)` });
+      }
+    }
+
+    const displayBoxes = boxes.slice(0, 3);
+    if (displayBoxes.length > 0) {
+      const gap = 14;
+      const bw = (heroW - gap * (displayBoxes.length - 1)) / displayBoxes.length;
+      displayBoxes.forEach((b, idx) => {
+        const bx = heroX + idx * (bw + gap);
+        this._roundRect(ctx, bx, statBoxY, bw, 84, 14);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(28,25,23,0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#78716C';
+        ctx.font = '800 15px Inter, sans-serif';
+        ctx.fillText(this._truncText(ctx, b.label, bw - 20), bx + bw / 2, statBoxY + 30);
+
+        ctx.fillStyle = '#1C1917';
+        ctx.font = '800 22px "JetBrains Mono", monospace';
+        ctx.fillText(this._truncText(ctx, b.val, bw - 20), bx + bw / 2, statBoxY + 64);
+      });
+    }
+
+    const badges = AchievementEngine.sessionUnlocked.map(id => `${ACHIEVEMENT_MAP[id].icon} ${ACHIEVEMENT_MAP[id].title}`);
+    ctx.textAlign = 'center';
+    if (badges.length > 0) {
+      ctx.fillStyle = '#194737';
+      ctx.font = '800 20px Inter, sans-serif';
+      ctx.fillText(this._truncText(ctx, `Badges Unlocked: ${badges.join('  ·  ')}`, heroW), W / 2, cardY + cardH - 40);
+    } else if (cfg.isDaily) {
+      ctx.fillStyle = '#9A6E1C';
+      ctx.font = '700 20px "JetBrains Mono", monospace';
+      ctx.fillText(`Daily Seed: ${cfg.seedStr}  ·  Can you beat this score?`, W / 2, cardY + cardH - 40);
+    } else {
+      ctx.fillStyle = '#78716C';
+      ctx.font = '600 19px Inter, sans-serif';
+      ctx.fillText('Classic Indian Tabletop Stock Market Game  ·  ₹ Lakhs & Crores', W / 2, cardY + cardH - 40);
+    }
+
+    const hostLabel = (typeof location !== 'undefined' && location.hostname && location.hostname !== 'localhost' && !location.hostname.startsWith('127.'))
+      ? location.hostname
+      : 'Stock Exchange — Tabletop Edition';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(247,242,231,0.75)';
+    ctx.font = '700 22px "JetBrains Mono", monospace';
+    ctx.fillText(`${hostLabel}  ·  v5.5.1`, W / 2, H - 62);
+
+    return canvas;
+  },
+
+  async toBlob(state) {
+    const canvas = this.renderScorecardCanvas(state);
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
+    });
+  },
+
+  async downloadImage(state) {
+    const blob = await this.toBlob(state);
+    if (!blob) return false;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const tag = state.config.isDaily ? `daily_${state.config.dailyDate}` : `P${state.period}`;
+    a.download = `dalal-street-gazette-${tag}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return true;
+  },
+
+  async shareImage(state) {
+    const blob = await this.toBlob(state);
+    if (!blob) return 'failed';
+    const file = new File([blob], 'dalal-street-gazette.png', { type: 'image/png' });
+    const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
+    const winner = ranked[0];
+    const caption = `🏆 ${winner.name} finished #1 with ${formatINR(engine.getPlayerNetWorth(winner), true)} in Stock Exchange — Dalal Street Gazette!`;
+
+    const shareData = {
+      files: [file],
+      title: 'Dalal Street Gazette — Stock Exchange',
+      text: caption
+    };
+
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        await navigator.share(shareData);
+        return 'shared';
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return 'cancelled';
+    }
+
+    await this.downloadImage(state);
+    return 'downloaded';
   },
 
   async copyToClipboard(text) {
@@ -645,7 +1003,7 @@ const ShareCardBuilder = {
 };
 
 // ========================================================================
-// 7. PWAManager — SERVICE WORKER, INSTALL PROMPT & iOS GUIDE
+// 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
   deferredPrompt: null,
@@ -653,6 +1011,7 @@ const PWAManager = {
   isIOS: false,
   updateReady: false,
   swReg: null,
+  _reloading: false,
 
   init() {
     this.isInstalled =
@@ -673,8 +1032,37 @@ const PWAManager = {
     });
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').then((reg) => {
+      const hadController = !!navigator.serviceWorker.controller;
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || this._reloading) return;
+        if (typeof UI !== 'undefined' && UI.screen === 'play') {
+          this.updateReady = true;
+          UI.render();
+        } else {
+          this._reloading = true;
+          window.location.reload();
+        }
+      });
+
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         this.swReg = reg;
+        reg.update().catch(() => {});
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(() => {});
+          }
+        });
+        window.addEventListener('online', () => {
+          reg.update().catch(() => {});
+        });
+
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          this.updateReady = true;
+          if (typeof UI !== 'undefined') UI.render();
+        }
+
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
           if (!nw) return;
@@ -713,6 +1101,7 @@ const PWAManager = {
     if (this.swReg && this.swReg.waiting) {
       this.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
     }
+    this._reloading = true;
     window.location.reload();
   }
 };

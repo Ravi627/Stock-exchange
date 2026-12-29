@@ -1,6 +1,6 @@
-/* Stock Exchange — Tabletop Edition v5.5 Service Worker */
-const CACHE_NAME = 'stock-exchange-v5.5.0';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.5.0';
+/* Stock Exchange — Tabletop Edition v5.5.1 Service Worker */
+const CACHE_NAME = 'stock-exchange-v5.5.1';
+const RUNTIME_CACHE = 'stock-exchange-runtime-v5.5.1';
 
 const CORE_ASSETS = [
   './',
@@ -42,31 +42,58 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Network fetch with fast timeout fallback so flaky mobile data never hangs
+function fetchWithTimeout(req, ms = 2500) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => { clearTimeout(timer); resolve(res); })
+      .catch((err) => { clearTimeout(timer); reject(err); });
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
 
-  // Navigation requests: cache-first with index.html fallback
+  // 1. Navigation requests: network-first when online -> cached index.html offline
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((cached) => {
-        const netFetch = fetch(req).then((res) => {
+      fetchWithTimeout(req, 2500)
+        .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
           }
           return res;
-        }).catch(() => cached);
-        return cached || netFetch;
-      })
+        })
+        .catch(() => caches.match('./index.html'))
     );
     return;
   }
 
-  // Same-origin assets: cache-first
+  // 2. Same-origin assets
   if (url.origin === self.location.origin) {
+    const isCodeOrDoc = /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
+    if (isCodeOrDoc) {
+      // Network-first so GitHub/Cloudflare updates reach installed phones automatically
+      event.respondWith(
+        fetchWithTimeout(req, 2500)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+            }
+            return res;
+          })
+          .catch(() => caches.match(req))
+      );
+      return;
+    }
+
+    // Icons & static media: cache-first
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
@@ -82,7 +109,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // External CDN (Tailwind, Google Fonts): stale-while-revalidate for full offline visuals
+  // 3. External CDN (Tailwind, Google Fonts): stale-while-revalidate for full offline visuals
   event.respondWith(
     caches.open(RUNTIME_CACHE).then((cache) =>
       cache.match(req).then((cached) => {
