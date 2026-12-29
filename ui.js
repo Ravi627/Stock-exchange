@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6d PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.7a PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -70,6 +70,7 @@ const UI = {
   // M3 State
   hofOpen: false,
   hofTab: 'leaderboard',  // 'leaderboard' | 'records' | 'profile'
+  hofBadgeCat: 'all',     // 'all' | 'wealth' | 'boardroom' | 'risk' | 'career'
   hofFilters: { difficulty: 'all', boardSize: 'all', rounds: 'all', wilds: 'all' },
   undoSnapshot: null,     // Casual-only 1-step Undo serialized state
   copyStatus: '',
@@ -504,9 +505,23 @@ const UI = {
           if (player.isAI) {
             const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (v.role === 'chairman' || card.playerIdx === player.idx));
             const owned = player.positions[cid].shares;
+            const aiDiff = player.aiDifficulty || s.config.difficulty || 'pro';
+            const topRival = s.players
+              .filter(pl => pl.idx !== player.idx)
+              .sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a))[0];
+            const rivalOwned = topRival ? (topRival.positions[cid]?.shares || 0) : 0;
+            const vetoScore = (card) => {
+              const ownImpact = owned * (-card.delta);
+              if (aiDiff === 'dalalgod' && v.role === 'chairman' && topRival) {
+                // Dalal God optimizes the Net Worth GAP against the top rival!
+                const rivalImpact = rivalOwned * (-card.delta);
+                return ownImpact - rivalImpact * 0.85;
+              }
+              return ownImpact;
+            };
             const best = eligible
-              .filter(card => owned * (-card.delta) > 0)
-              .sort((a, b) => (owned * (-b.delta)) - (owned * (-a.delta)))[0];
+              .filter(card => vetoScore(card) > 0)
+              .sort((a, b) => vetoScore(b) - vetoScore(a))[0];
 
             if (best) {
               sd.vetoedMap[best.uid] = { byName: player.name, role: v.role };
@@ -534,6 +549,7 @@ const UI = {
               s.stats.vetoesUsed[player.idx]++;
               if (player.idx === 0 && s.matchMetrics) {
                 s.matchMetrics.vetoExecuted = true;
+                s.matchMetrics.humanVetoesCount = (s.matchMetrics.humanVetoesCount || 0) + 1;
                 AchievementEngine.checkLive(s);
               }
               sd.vetoBanner = `⚖️ You (${v.role.toUpperCase()}) VETOED ${targetCard.playerName}’s ${targetCard.delta > 0 ? '+' : ''}₹${targetCard.delta} card!`;
@@ -700,6 +716,10 @@ const UI = {
         .slice(0, rank - 1)
         .filter(p => p.isAI)
         .map(p => p.name);
+      const beatenRivals = ranked
+        .slice(rank)
+        .filter(p => p.isAI)
+        .map(p => p.name);
 
       if (s.config.mode === 'passplay' || s.config.mode === 'hybrid') {
         ranked.forEach((pl, idx) => {
@@ -723,13 +743,14 @@ const UI = {
         });
         const topNw = engine.getPlayerNetWorth(ranked[0]);
         const topRoi = ((topNw - ranked[0].startingCash) / ranked[0].startingCash) * 100;
-        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, topNw, topRoi);
+        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, topNw, topRoi, true);
       } else {
         StorageManager.recordMatchOutcome({
           outcome: won ? 'win' : 'loss',
           netWorth: nw,
           stockPnLMap: engine.getPlayerStockPnLMap(human),
-          beatingRivals
+          beatingRivals,
+          beatenRivals
         });
 
         StorageManager.addHallOfFameEntry({
@@ -747,7 +768,7 @@ const UI = {
           won
         });
 
-        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, nw, roiPct);
+        this.endgameRecordsBroken = StorageManager.updateRecordsFromMatch(s, nw, roiPct, won);
 
         if (s.config.isDaily && s.config.dailyDate) {
           StorageManager.recordDailyResult(s.config.dailyDate, { netWorth: nw, roiPct, rank, won });
@@ -1294,7 +1315,7 @@ const UI = {
           <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
-              v5.6d · Bridge PWA
+              v5.7a · 5-Tier AI & HoF
             </span>
             <div class="flex items-center gap-1.5">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
@@ -1415,10 +1436,19 @@ const UI = {
                 </div>
 
                 ${s.mode !== 'passplay' ? `
-                  <div class="grid grid-cols-3 gap-1">
-                    ${[{id:'casual',l:'Casual (Undo)'},{id:'pro',l:'Dalal St. Pro'},{id:'bigbull',l:'Big Bull 🔥'}].map(d => `
-                      <button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
-                    `).join('')}
+                  <div class="space-y-1">
+                    <div class="grid grid-cols-3 gap-1">
+                      ${['casual','pro','bigbull'].map(id => {
+                        const d = DIFFICULTY_META[id];
+                        return `<button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.label}</button>`;
+                      }).join('')}
+                    </div>
+                    <div class="grid grid-cols-2 gap-1">
+                      ${['syndicate','dalalgod'].map(id => {
+                        const d = DIFFICULTY_META[id];
+                        return `<button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold border ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917] border-[#F3D582]' : 'bg-purple-950/55 text-purple-100 border-purple-400/25'}">${d.label}</button>`;
+                      }).join('')}
+                    </div>
                   </div>
                 ` : ''}
 
@@ -1453,8 +1483,8 @@ const UI = {
                               <div class="flex-1 min-w-0">
                                 <div class="text-[10.5px] font-bold text-white truncate">${prof.name} <span class="text-[9px] text-white/55">${prof.tag}</span></div>
                               </div>
-                              <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-1 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${diff === 'bigbull' ? 'bg-rose-700 text-white' : diff === 'pro' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-emerald-700 text-white'}" title="Cycle bot difficulty">
-                                ${diff === 'bigbull' ? 'Bull' : diff === 'pro' ? 'Pro' : 'Cas'}
+                              <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-1 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${(DIFFICULTY_META[diff] || DIFFICULTY_META.pro).cls}" title="Cycle bot difficulty (5 tiers)">
+                                ${(DIFFICULTY_META[diff] || DIFFICULTY_META.pro).short}
                               </button>
                             ` : `
                               <button type="button" onclick="UI.openAvatarPicker(${idx})" title="Pick Avatar"
@@ -3300,7 +3330,7 @@ const UI = {
           <div class="mt-2.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-900/10">
             <button onclick="UI.setHofTab('leaderboard')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'leaderboard' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Top 10</button>
             <button onclick="UI.setHofTab('records')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'records' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Records</button>
-            <button onclick="UI.setHofTab('profile')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'profile' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Profile (${unlockedCount}/6)</button>
+            <button onclick="UI.setHofTab('profile')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'profile' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Profile (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</button>
           </div>
 
           ${this.hofTab === 'leaderboard' ? `
@@ -3310,7 +3340,9 @@ const UI = {
                 <option value="all" ${f.difficulty === 'all' ? 'selected' : ''}>Difficulty: All</option>
                 <option value="casual" ${f.difficulty === 'casual' ? 'selected' : ''}>Casual</option>
                 <option value="pro" ${f.difficulty === 'pro' ? 'selected' : ''}>Dalal St. Pro</option>
-                <option value="bigbull" ${f.difficulty === 'bigbull' ? 'selected' : ''}>Big Bull</option>
+                <option value="bigbull" ${f.difficulty === 'bigbull' ? 'selected' : ''}>Big Bull 🔥</option>
+                <option value="syndicate" ${f.difficulty === 'syndicate' ? 'selected' : ''}>🦈 Syndicate</option>
+                <option value="dalalgod" ${f.difficulty === 'dalalgod' ? 'selected' : ''}>👁️ Dalal God</option>
                 <option value="passplay" ${f.difficulty === 'passplay' ? 'selected' : ''}>Pass & Play</option>
                 <option value="hybrid" ${f.difficulty === 'hybrid' ? 'selected' : ''}>Hybrid Floor</option>
               </select>
@@ -3357,36 +3389,46 @@ const UI = {
               `).join('')}
             </div>
           ` : this.hofTab === 'records' ? `
-            <!-- Single-Game Record Book -->
-            <div class="mt-3 space-y-2">
+            <!-- 12-Entry Dalal Street Record Book (v5.7a) -->
+            <div class="mt-3 space-y-1.5">
+              <div class="p-2.5 rounded-xl bg-white/85 border border-[#C59B43] flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-[#9A6E1C]">🏛️ Highest Career Net Worth</div>
+                  <div class="text-[11px] text-stone-600">${recs.highestNetWorth.value > 0 ? `+${recs.highestNetWorth.roiPct}% ROI (${DIFFICULTY_META[recs.highestNetWorth.difficulty]?.badge || recs.highestNetWorth.difficulty})` : 'Not set yet'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-[#194737]">${recs.highestNetWorth.value > 0 ? formatINR(recs.highestNetWorth.value, true) : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">📈 Highest Match ROI %</div>
+                  <div class="text-[11px] text-stone-600">${recs.highestRoi.value > 0 ? `${formatINR(recs.highestRoi.netWorth, true)} (${DIFFICULTY_META[recs.highestRoi.difficulty]?.badge || recs.highestRoi.difficulty})` : 'Not set yet'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">${recs.highestRoi.value > 0 ? `+${recs.highestRoi.value}%` : '—'}</div>
+              </div>
+
               <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
                 <div>
                   <div class="text-[9px] uppercase font-extrabold text-stone-500">⚡ Biggest Single-Round Windfall</div>
-                  <div class="text-xs text-stone-600">${recs.biggestWindfall.period ? `Period ${recs.biggestWindfall.period}` : 'Not set yet'}</div>
+                  <div class="text-[11px] text-stone-600">${recs.biggestWindfall.period ? `Period ${recs.biggestWindfall.period}` : 'Not set yet'}</div>
                 </div>
-                <div class="font-mono-num text-sm font-extrabold text-emerald-700">
-                  ${recs.biggestWindfall.value > 0 ? `+${formatINR(recs.biggestWindfall.value, true)}` : '—'}
-                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">${recs.biggestWindfall.value > 0 ? `+${formatINR(recs.biggestWindfall.value, true)}` : '—'}</div>
               </div>
 
               <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
                 <div>
                   <div class="text-[9px] uppercase font-extrabold text-stone-500">🚀 Best Multi-Bagger %</div>
-                  <div class="text-xs text-stone-600">${recs.bestMultiBagger.companyName || 'Not set yet'}</div>
+                  <div class="text-[11px] text-stone-600">${recs.bestMultiBagger.companyName || 'Not set yet'}</div>
                 </div>
-                <div class="font-mono-num text-sm font-extrabold text-emerald-700">
-                  ${recs.bestMultiBagger.value > 0 ? `+${recs.bestMultiBagger.value}%` : '—'}
-                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">${recs.bestMultiBagger.value > 0 ? `+${recs.bestMultiBagger.value}%` : '—'}</div>
               </div>
 
               <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
                 <div>
-                  <div class="text-[9px] uppercase font-extrabold text-stone-500">👑 Most Simultaneous Chairman Seats</div>
-                  <div class="text-xs text-stone-600">Boardroom dominance in one match</div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">⏱️ Fastest Crorepati (₹1 Cr)</div>
+                  <div class="text-[11px] text-stone-600">Earliest Bargain Period to cross ₹1.00 Cr</div>
                 </div>
-                <div class="font-mono-num text-sm font-extrabold text-[#9A6E1C]">
-                  ${recs.mostChairmanSeats.value > 0 ? `${recs.mostChairmanSeats.value} Seats` : '—'}
-                </div>
+                <div class="font-mono-num text-sm font-extrabold text-[#9A6E1C]">${recs.fastestCrorepati.period ? `Period ${recs.fastestCrorepati.period}` : '—'}</div>
               </div>
 
               <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between gap-2">
@@ -3400,14 +3442,52 @@ const UI = {
                 </div>
               </div>
 
-              <div class="p-2.5 rounded-xl bg-white/85 border border-[#C59B43] flex items-center justify-between">
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
                 <div>
-                  <div class="text-[9px] uppercase font-extrabold text-[#9A6E1C]">🏛️ Highest Career Net Worth</div>
-                  <div class="text-xs text-stone-600">${recs.highestNetWorth.value > 0 ? `+${recs.highestNetWorth.roiPct}% ROI (${recs.highestNetWorth.difficulty})` : 'Not set yet'}</div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">👑 Most Simultaneous Chairman Seats</div>
+                  <div class="text-[11px] text-stone-600">Boardroom dominance in one match</div>
                 </div>
-                <div class="font-mono-num text-sm font-extrabold text-[#194737]">
-                  ${recs.highestNetWorth.value > 0 ? formatINR(recs.highestNetWorth.value, true) : '—'}
+                <div class="font-mono-num text-sm font-extrabold text-[#9A6E1C]">${recs.mostChairmanSeats.value > 0 ? `${recs.mostChairmanSeats.value} Seats` : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">⚖️ Most Vetoes in 1 Match</div>
+                  <div class="text-[11px] text-stone-600">Showdown cards struck down</div>
                 </div>
+                <div class="font-mono-num text-sm font-extrabold text-rose-700">${recs.mostVetoesInMatch.value > 0 ? `${recs.mostVetoesInMatch.value} Vetoes` : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">📉 Biggest Short-Sell Profit</div>
+                  <div class="text-[11px] text-stone-600">Single Short Sell Ticket windfall</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-purple-800">${recs.biggestShortProfit.value > 0 ? `+${formatINR(recs.biggestShortProfit.value, true)}` : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🥇 Biggest Gold Bullion Profit</div>
+                  <div class="text-[11px] text-stone-600">Single-match Gold net profit</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-amber-800">${recs.biggestGoldProfit.value > 0 ? `+${formatINR(recs.biggestGoldProfit.value, true)}` : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🔄 Biggest Comeback Victory</div>
+                  <div class="text-[11px] text-stone-600">Lowest mid-game rank to finish #1</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-emerald-700">${recs.biggestComeback.fromRank > 0 ? `#${recs.biggestComeback.fromRank}/${recs.biggestComeback.playerCount} → #1` : '—'}</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+                <div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">⚡ Highest 5-Round Blitz Score</div>
+                  <div class="text-[11px] text-stone-600">${recs.highestBlitzScore.value > 0 ? `+${recs.highestBlitzScore.roiPct}% ROI in 5 rounds` : 'Play 5-Rnd Blitz to set'}</div>
+                </div>
+                <div class="font-mono-num text-sm font-extrabold text-[#194737]">${recs.highestBlitzScore.value > 0 ? formatINR(recs.highestBlitzScore.value, true) : '—'}</div>
               </div>
             </div>
           ` : `
@@ -3464,10 +3544,38 @@ const UI = {
                 ${this.profileNotice ? `<div class="text-[10px] font-bold text-emerald-800">${this.profileNotice}</div>` : ''}
               </div>
 
+              <!-- ⚔️ Rival Head-to-Head Ledger (v5.7a) -->
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[9.5px] uppercase font-extrabold text-stone-600">⚔️ Rival Head-to-Head Ledger</span>
+                  <span class="text-[9px] font-mono-num text-stone-500">W – L (Solo)</span>
+                </div>
+                <div class="space-y-1">
+                  ${prof.rivalH2HList.map(r => `
+                    <div class="flex items-center justify-between text-[10.5px] px-2 py-1 rounded-lg bg-stone-900/5">
+                      <span class="font-bold text-[#1C1917] truncate">${r.icon} ${r.name} <span class="text-[9px] font-normal text-stone-500">${r.tag}</span></span>
+                      <span class="font-mono-num font-extrabold shrink-0 ${r.total === 0 ? 'text-stone-400' : r.wins >= r.losses ? 'text-emerald-700' : 'text-rose-700'}">
+                        ${r.total === 0 ? '0 – 0' : `${r.wins}W – ${r.losses}L (${r.winPct}%)`}
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- 24 Dalal Street Badges with 4 Category Filter Pills -->
               <div>
-                <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1.5">🎖️ Dalal Street Badges (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[9.5px] uppercase font-extrabold text-stone-500">🎖️ Dalal Street Badges (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</span>
+                </div>
+                <div class="flex gap-1 overflow-x-auto pb-1 mb-1.5">
+                  ${ACHIEVEMENT_CATEGORIES.map(c => `
+                    <button onclick="UI.setHofBadgeCat('${c.id}')" class="shrink-0 px-2 py-1 rounded-lg text-[9.5px] font-extrabold border ${this.hofBadgeCat === c.id ? 'bg-[#194737] text-white border-[#194737]' : 'bg-white text-stone-700 border-stone-900/15'}">
+                      ${c.label}
+                    </button>
+                  `).join('')}
+                </div>
                 <div class="grid grid-cols-2 gap-1.5">
-                  ${ACHIEVEMENT_DEFS.map(a => {
+                  ${ACHIEVEMENT_DEFS.filter(a => this.hofBadgeCat === 'all' || a.cat === this.hofBadgeCat).map(a => {
                     const got = !!unlockedMap[a.id];
                     return `
                       <div class="p-2 rounded-xl border ${got ? 'bg-amber-50 border-[#C59B43]' : 'bg-white/55 border-stone-900/10 opacity-60'}">
@@ -3538,7 +3646,7 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6d Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.7a Rules</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
@@ -3742,7 +3850,7 @@ const UI = {
     this.render();
   },
   cycleSeatDifficulty(idx) {
-    const order = ['casual', 'pro', 'bigbull'];
+    const order = ['casual', 'pro', 'bigbull', 'syndicate', 'dalalgod'];
     const cur = this.setup.seatDiffs[idx] || this.setup.difficulty;
     this.setup.seatDiffs[idx] = order[(order.indexOf(cur) + 1) % order.length];
     SoundFX.playCardFlick(); Haptics.tap();
@@ -4137,6 +4245,7 @@ const UI = {
     this.render();
   },
   setHofTab(tab) { this.hofTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setHofBadgeCat(cat) { this.hofBadgeCat = cat; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   setHofFilter(key, val) { this.hofFilters[key] = val; Haptics.tap(); this.render(); },
   async copyGazetteScorecard() {
     const txt = ShareCardBuilder.buildText(engine.state);

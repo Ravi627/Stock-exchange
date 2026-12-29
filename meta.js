@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6d PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.7a PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -49,43 +49,46 @@ const ThemeManager = {
 // ========================================================================
 // 2. DALAL STREET ACHIEVEMENTS / BADGES
 // ========================================================================
+const ACHIEVEMENT_CATEGORIES = [
+  { id: 'all',       label: 'All (24)' },
+  { id: 'wealth',    label: '💰 Wealth' },
+  { id: 'boardroom', label: '👑 Boardroom' },
+  { id: 'risk',      label: '🔥 Risk' },
+  { id: 'career',    label: '🏆 Mastery' }
+];
+
 const ACHIEVEMENT_DEFS = [
-  {
-    id: 'HOSTILE_TAKEOVER',
-    icon: '⚔️',
-    title: 'Hostile Takeover',
-    desc: 'Seize a Chairman seat directly from a rival trader.'
-  },
-  {
-    id: 'VETO_ASSASSIN',
-    icon: '⚖️',
-    title: 'Veto Assassin',
-    desc: 'Use your Director or Chairman seat to veto a Showdown card.'
-  },
-  {
-    id: 'PHOENIX',
-    icon: '🔥',
-    title: 'Phoenix',
-    desc: 'Claim a Debenture after bankruptcy, or win after dipping below starting cash.'
-  },
-  {
-    id: 'THE_BIG_SHORT',
-    icon: '📉',
-    title: 'The Big Short',
-    desc: 'Bank ₹1,00,000+ profit from a single Short Sell Ticket.'
-  },
-  {
-    id: 'CROREPATI_CLUB',
-    icon: '💰',
-    title: 'Crorepati Club',
-    desc: 'Cross ₹1.00 Cr Net Worth on the trading floor.'
-  },
-  {
-    id: 'BIG_BULL',
-    icon: '🐂',
-    title: 'Big Bull',
-    desc: 'Win a complete match on Big Bull difficulty.'
-  }
+  // --- WEALTH & EMPIRE (6) ---
+  { id: 'CROREPATI_CLUB',   cat: 'wealth',    icon: '💰', title: 'Crorepati Club',    desc: 'Cross ₹1.00 Cr Net Worth on the trading floor.' },
+  { id: 'MULTI_CROREPATI',  cat: 'wealth',    icon: '🏛️', title: 'Multi-Crorepati',   desc: 'Cross ₹2.50 Cr Net Worth in a single match.' },
+  { id: 'TEN_BAGGER',       cat: 'wealth',    icon: '🚀', title: '10-Bagger',         desc: 'Hit +900% or higher return on a single stock.' },
+  { id: 'PENNY_TO_PALACE',  cat: 'wealth',    icon: '🪙', title: 'Penny to Palace',   desc: 'Win a match starting with only ₹1,00,000 cash.' },
+  { id: 'DEBT_FREE_TYCOON', cat: 'wealth',    icon: '🧾', title: 'Debt-Free Tycoon',  desc: 'Win a Margin-ON match without borrowing a single Rupee.' },
+  { id: 'CASH_IS_KING',     cat: 'wealth',    icon: '💵', title: 'Cash is King',      desc: 'Finish #1 holding 40%+ of your final Net Worth in cash.' },
+
+  // --- BOARDROOM WARFARE (6) ---
+  { id: 'HOSTILE_TAKEOVER', cat: 'boardroom', icon: '⚔️', title: 'Hostile Takeover',  desc: 'Seize a Chairman seat directly from a rival trader.' },
+  { id: 'VETO_ASSASSIN',    cat: 'boardroom', icon: '⚖️', title: 'Veto Assassin',     desc: 'Use your Director or Chairman seat to veto a Showdown card.' },
+  { id: 'MONOPOLY',         cat: 'boardroom', icon: '👑', title: 'Monopoly',          desc: 'Hold 3 or more Chairman seats simultaneously.' },
+  { id: 'BOARDROOM_SWEEP',  cat: 'boardroom', icon: '🏢', title: 'Boardroom Sweep',   desc: 'Hold Chairman in 5+ different companies in one match.' },
+  { id: 'GAVEL_GOD',        cat: 'boardroom', icon: '🔨', title: 'Gavel God',         desc: 'Execute 5 or more Showdown vetoes in a single match.' },
+  { id: 'TAX_COLLECTOR',    cat: 'boardroom', icon: '💸', title: 'Tax Collector',     desc: 'Drain ₹2,00,000+ from rivals via Currency -10% in 1 match.' },
+
+  // --- RISK & SURVIVAL (6) ---
+  { id: 'PHOENIX',          cat: 'risk',      icon: '🔥', title: 'Phoenix',           desc: 'Claim a Debenture after bankruptcy, or win after dipping below starting cash.' },
+  { id: 'THE_BIG_SHORT',    cat: 'risk',      icon: '📉', title: 'The Big Short',     desc: 'Bank ₹1,00,000+ profit from a single Short Sell Ticket.' },
+  { id: 'CRASH_SURVIVOR',   cat: 'risk',      icon: '🛡️', title: 'Crash Survivor',    desc: 'Win the 2008 Crash Survival scenario.' },
+  { id: 'GOLD_BUG',         cat: 'risk',      icon: '🥇', title: 'Gold Bug',          desc: 'Make ₹5,00,000+ profit from Gold Bullion in a single match.' },
+  { id: 'MARGIN_MASTER',    cat: 'risk',      icon: '🏦', title: 'Margin Master',     desc: 'Borrow ₹2L+ on Margin and finish #1 with zero Margin Calls.' },
+  { id: 'ZERO_TO_HERO',     cat: 'risk',      icon: '⚡', title: 'Zero to Hero',      desc: 'Win a match after sitting in last place in Period 5 or later.' },
+
+  // --- CAREER MASTERY (6) ---
+  { id: 'BIG_BULL',         cat: 'career',    icon: '🐂', title: 'Big Bull Slayer',   desc: 'Win a complete Solo match on Big Bull difficulty or higher.' },
+  { id: 'SYNDICATE_SLAYER', cat: 'career',    icon: '🦈', title: 'Syndicate Slayer',  desc: 'Win a complete Solo match on Syndicate difficulty or higher.' },
+  { id: 'OPERATOR_SLAYER',  cat: 'career',    icon: '👁️', title: 'Operator Slayer',   desc: 'Defeat Dalal God (The Operator) in a complete Solo match.' },
+  { id: 'HAT_TRICK',        cat: 'career',    icon: '🎯', title: 'Hat-Trick',         desc: 'Achieve a 3-game Solo win streak.' },
+  { id: 'UNSTOPPABLE',      cat: 'career',    icon: '🌋', title: 'Unstoppable',       desc: 'Achieve a 5-game Solo win streak.' },
+  { id: 'DALAL_VETERAN',    cat: 'career',    icon: '🎖️', title: 'Dalal St. Veteran', desc: 'Complete 25 matches across your career.' }
 ];
 
 const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENT_DEFS.map(a => [a.id, a]));
@@ -221,7 +224,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.6d',
+        version: '5.7a',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -307,24 +310,31 @@ const StorageManager = {
       bestNetWorth: 0,
       lastPlayedAt: null,
       stockPnL: {},     // { [companyId]: cumulative ₹ PnL }
-      rivalLosses: {}   // { [aiName]: count of matches finished ahead of you }
+      rivalLosses: {},  // { [aiName]: count of matches finished ahead of you }
+      rivalH2H: {}      // { [aiName]: { wins: 0, losses: 0 } }
     };
     try {
       const raw = localStorage.getItem(this.STATS_KEY);
       if (!raw) return defaults;
       const parsed = JSON.parse(raw);
+      const rLosses = parsed.rivalLosses || {};
+      const rH2H = parsed.rivalH2H ? { ...parsed.rivalH2H } : {};
+      Object.entries(rLosses).forEach(([name, cnt]) => {
+        if (!rH2H[name]) rH2H[name] = { wins: 0, losses: cnt };
+      });
       return {
         ...defaults,
         ...parsed,
         stockPnL: parsed.stockPnL || {},
-        rivalLosses: parsed.rivalLosses || {}
+        rivalLosses: rLosses,
+        rivalH2H: rH2H
       };
     } catch (e) {
       return defaults;
     }
   },
 
-  recordMatchOutcome({ outcome, netWorth = 0, stockPnLMap = {}, beatingRivals = [], isSolo = true }) {
+  recordMatchOutcome({ outcome, netWorth = 0, stockPnLMap = {}, beatingRivals = [], beatenRivals = [], isSolo = true }) {
     const stats = this.loadStats();
     stats.gamesPlayed += 1;
     stats.lastPlayedAt = Date.now();
@@ -347,6 +357,12 @@ const StorageManager = {
     });
     (beatingRivals || []).forEach(rName => {
       stats.rivalLosses[rName] = (stats.rivalLosses[rName] || 0) + 1;
+      if (!stats.rivalH2H[rName]) stats.rivalH2H[rName] = { wins: 0, losses: 0 };
+      stats.rivalH2H[rName].losses += 1;
+    });
+    (beatenRivals || []).forEach(rName => {
+      if (!stats.rivalH2H[rName]) stats.rivalH2H[rName] = { wins: 0, losses: 0 };
+      stats.rivalH2H[rName].wins += 1;
     });
 
     try { localStorage.setItem(this.STATS_KEY, JSON.stringify(stats)); } catch (e) {}
@@ -382,7 +398,21 @@ const StorageManager = {
       nemesisRival = { name: rivalEntries[0][0], icon: rProf?.icon || '🤖', losses: rivalEntries[0][1] };
     }
 
-    return { stats, winRate, luckiestStock, nemesisStock, nemesisRival };
+    const rivalH2HList = AI_PROFILES.map(ap => {
+      const rec = stats.rivalH2H[ap.name] || { wins: 0, losses: 0 };
+      const total = rec.wins + rec.losses;
+      return {
+        name: ap.name,
+        icon: ap.icon,
+        tag: ap.tag,
+        wins: rec.wins,
+        losses: rec.losses,
+        total,
+        winPct: total > 0 ? Math.round((rec.wins / total) * 100) : null
+      };
+    });
+
+    return { stats, winRate, luckiestStock, nemesisStock, nemesisRival, rivalH2HList };
   },
 
   // --- Hall of Fame Leaderboard (Filterable Top 10) ---
@@ -430,11 +460,18 @@ const StorageManager = {
   // --- Single-Game Record Book ---
   loadRecords() {
     const defaults = {
-      biggestWindfall:   { value: 0, period: null, date: null },
-      bestMultiBagger:   { value: 0, companyName: '', date: null },
-      mostChairmanSeats: { value: 0, date: null },
-      longestWinStreak:  { value: 0, date: null },
-      highestNetWorth:   { value: 0, roiPct: 0, difficulty: '', date: null }
+      biggestWindfall:    { value: 0, period: null, date: null },
+      bestMultiBagger:    { value: 0, companyName: '', date: null },
+      mostChairmanSeats:  { value: 0, date: null },
+      longestWinStreak:   { value: 0, date: null },
+      highestNetWorth:    { value: 0, roiPct: 0, difficulty: '', date: null },
+      highestRoi:         { value: 0, netWorth: 0, difficulty: '', date: null },
+      mostVetoesInMatch:  { value: 0, date: null },
+      biggestShortProfit: { value: 0, date: null },
+      biggestGoldProfit:  { value: 0, date: null },
+      fastestCrorepati:   { period: null, date: null },
+      biggestComeback:    { fromRank: 0, playerCount: 0, date: null },
+      highestBlitzScore:  { value: 0, roiPct: 0, date: null }
     };
     try {
       const raw = localStorage.getItem(this.RECORDS_KEY);
@@ -448,7 +485,7 @@ const StorageManager = {
     try { localStorage.setItem(this.RECORDS_KEY, JSON.stringify(recs)); } catch (e) {}
   },
 
-  updateRecordsFromMatch(state, netWorth, roiPct) {
+  updateRecordsFromMatch(state, netWorth, roiPct, won = false) {
     const recs = this.loadRecords();
     const m = state.matchMetrics || {};
     const now = Date.now();
@@ -456,7 +493,7 @@ const StorageManager = {
 
     if (m.bestRoundWindfall && m.bestRoundWindfall.gain > (recs.biggestWindfall.value || 0)) {
       recs.biggestWindfall = { value: Math.round(m.bestRoundWindfall.gain), period: m.bestRoundWindfall.period, date: now };
-      broken.push('Biggest Single-Round Windfall');
+      broken.push('Biggest Round Windfall');
     }
     if (m.bestMultiBagger && m.bestMultiBagger.pct > (recs.bestMultiBagger.value || 0)) {
       recs.bestMultiBagger = { value: Math.round(m.bestMultiBagger.pct), companyName: m.bestMultiBagger.companyName, date: now };
@@ -464,11 +501,45 @@ const StorageManager = {
     }
     if ((m.maxSimultaneousChairmanships || 0) > (recs.mostChairmanSeats.value || 0)) {
       recs.mostChairmanSeats = { value: m.maxSimultaneousChairmanships, date: now };
-      broken.push('Most Simultaneous Chairman Seats');
+      broken.push('Most Chairman Seats');
     }
     if (netWorth > (recs.highestNetWorth.value || 0)) {
       recs.highestNetWorth = { value: Math.round(netWorth), roiPct: Number(roiPct.toFixed(1)), difficulty: state.config.difficulty, date: now };
       broken.push('Highest Net Worth');
+    }
+    if (roiPct > (recs.highestRoi.value || 0)) {
+      recs.highestRoi = { value: Number(roiPct.toFixed(1)), netWorth: Math.round(netWorth), difficulty: state.config.difficulty, date: now };
+      broken.push('Highest Match ROI %');
+    }
+    const vetoes = m.humanVetoesCount || (state.stats?.vetoesUsed?.[0] || 0);
+    if (vetoes > (recs.mostVetoesInMatch.value || 0)) {
+      recs.mostVetoesInMatch = { value: vetoes, date: now };
+      broken.push('Most Vetoes in 1 Match');
+    }
+    if ((m.bigShortProfit || 0) > (recs.biggestShortProfit.value || 0)) {
+      recs.biggestShortProfit = { value: Math.round(m.bigShortProfit), date: now };
+      broken.push('Biggest Short Profit');
+    }
+    const human = state.players[0];
+    if (human && state.config.goldEnabled && state.companies.GOLD) {
+      const pnlMap = engine.getPlayerStockPnLMap(human);
+      const goldPnl = pnlMap.GOLD || 0;
+      if (goldPnl > (recs.biggestGoldProfit.value || 0)) {
+        recs.biggestGoldProfit = { value: Math.round(goldPnl), date: now };
+        broken.push('Biggest Gold Profit');
+      }
+    }
+    if (m.fastestCrorepatiPeriod && (!recs.fastestCrorepati.period || m.fastestCrorepatiPeriod < recs.fastestCrorepati.period)) {
+      recs.fastestCrorepati = { period: m.fastestCrorepatiPeriod, date: now };
+      broken.push('Fastest Crorepati');
+    }
+    if (won && (m.lowestMidGameRank || 1) >= 3 && m.lowestMidGameRank > (recs.biggestComeback.fromRank || 0)) {
+      recs.biggestComeback = { fromRank: m.lowestMidGameRank, playerCount: state.players.length, date: now };
+      broken.push('Biggest Comeback');
+    }
+    if ((state.config.scenarioId === 'blitz5' || state.config.totalPeriods === 5) && netWorth > (recs.highestBlitzScore.value || 0)) {
+      recs.highestBlitzScore = { value: Math.round(netWorth), roiPct: Number(roiPct.toFixed(1)), date: now };
+      broken.push('Highest 5-Rnd Blitz');
     }
 
     this.saveRecords(recs);
@@ -581,7 +652,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.6d',
+        version: '5.7a',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -658,18 +729,57 @@ const AchievementEngine = {
     if (!human) return;
     const nw = engine.getPlayerNetWorth(human);
 
+    // Wealth & Empire (live)
+    if (nw >= 10000000 || m.hitCrorepati) this.trigger('CROREPATI_CLUB');
+    if (nw >= 25000000) this.trigger('MULTI_CROREPATI');
+    if ((m.bestMultiBagger?.pct || 0) >= 900) this.trigger('TEN_BAGGER');
+
+    // Boardroom Warfare (live)
     if (m.hostileTakeover) this.trigger('HOSTILE_TAKEOVER');
     if (m.vetoExecuted) this.trigger('VETO_ASSASSIN');
+    if ((m.maxSimultaneousChairmanships || 0) >= 3) this.trigger('MONOPOLY');
+    if ((m.chairmanCompanies?.length || 0) >= 5) this.trigger('BOARDROOM_SWEEP');
+    if ((m.humanVetoesCount || 0) >= 5) this.trigger('GAVEL_GOD');
+    if ((m.currencyMinusDrained || 0) >= 200000) this.trigger('TAX_COLLECTOR');
+
+    // Risk & Survival (live)
     if (m.claimedDebenture) this.trigger('PHOENIX');
-    if (m.bigShortProfit >= 100000) this.trigger('THE_BIG_SHORT');
-    if (nw >= 10000000 || m.hitCrorepati) this.trigger('CROREPATI_CLUB');
+    if ((m.bigShortProfit || 0) >= 100000) this.trigger('THE_BIG_SHORT');
+    if (state.config.goldEnabled && state.companies.GOLD) {
+      const goldPnl = engine.getPlayerStockPnLMap(human).GOLD || 0;
+      if (goldPnl >= 500000) this.trigger('GOLD_BUG');
+    }
   },
 
   checkEndgame(state, won) {
     this.checkLive(state);
-    if (won) {
-      if (state.matchMetrics?.dippedBelowStart) this.trigger('PHOENIX');
-      if (state.config.mode === 'ai' && state.config.difficulty === 'bigbull') this.trigger('BIG_BULL');
+    const m = state.matchMetrics || {};
+    const human = state.players[0];
+    const stats = StorageManager.loadStats();
+
+    if (stats.gamesPlayed >= 25) this.trigger('DALAL_VETERAN');
+    if (stats.bestStreak >= 3) this.trigger('HAT_TRICK');
+    if (stats.bestStreak >= 5) this.trigger('UNSTOPPABLE');
+
+    if (won && human) {
+      const nw = Math.max(1, engine.getPlayerNetWorth(human));
+      if (m.dippedBelowStart) this.trigger('PHOENIX');
+      if (human.startingCash <= 100000) this.trigger('PENNY_TO_PALACE');
+      if (state.config.marginEnabled && (m.humanMarginBorrowed || 0) === 0) this.trigger('DEBT_FREE_TYCOON');
+      if ((human.cash / nw) >= 0.4) this.trigger('CASH_IS_KING');
+      if (state.config.scenarioId === 'crash2008') this.trigger('CRASH_SURVIVOR');
+      if (state.config.marginEnabled && (m.humanMarginBorrowed || 0) >= 200000 && (m.humanMarginCalls || 0) === 0) {
+        this.trigger('MARGIN_MASTER');
+      }
+      if ((m.worstRankAfterP5 || 0) >= state.players.length && state.players.length >= 3) {
+        this.trigger('ZERO_TO_HERO');
+      }
+      if (state.config.mode === 'ai') {
+        const dRank = (DIFFICULTY_META[state.config.difficulty] && DIFFICULTY_META[state.config.difficulty].rank) || 2;
+        if (dRank >= 3) this.trigger('BIG_BULL');
+        if (dRank >= 4) this.trigger('SYNDICATE_SLAYER');
+        if (dRank >= 5) this.trigger('OPERATOR_SLAYER');
+      }
     }
   },
 
@@ -712,7 +822,7 @@ const ShareCardBuilder = {
       ? 'Hybrid Floor'
       : cfg.mode === 'passplay'
         ? 'Pass & Play'
-        : cfg.difficulty === 'bigbull' ? 'Big Bull' : cfg.difficulty === 'pro' ? 'Dalal St. Pro' : 'Casual';
+        : (DIFFICULTY_META[cfg.difficulty]?.badge || 'Dalal St. Pro');
 
     const headerTag = cfg.isDaily
       ? `📅 Daily Market (${formatDailyDateLabel(cfg.dailyDate)})`
@@ -834,7 +944,7 @@ const ShareCardBuilder = {
       ? 'HYBRID FLOOR'
       : cfg.mode === 'passplay'
         ? 'PASS & PLAY'
-        : cfg.difficulty === 'bigbull' ? 'BIG BULL' : cfg.difficulty === 'pro' ? 'DALAL ST. PRO' : 'CASUAL';
+        : (DIFFICULTY_META[cfg.difficulty]?.badge || 'DALAL ST. PRO').toUpperCase();
     const modePillText = cfg.isDaily
       ? `DAILY MARKET  ·  ${formatDailyDateLabel(cfg.dailyDate).toUpperCase()}  ·  8-STOCK`
       : `${cfg.activeCompanyIds.length}-STOCK FLOOR  ·  ${cfg.totalPeriods} ROUNDS  ·  ${diffLabel}${cfg.wildPackEnabled ? '  ·  WILDS ON' : ''}`;
@@ -1065,7 +1175,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.6d`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.7a`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1151,7 +1261,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.6.3',
+  APP_VERSION: '5.7.0',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1168,8 +1278,13 @@ const PWAManager = {
     this.isIOS = (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+    if (window.__deferredInstallPrompt) {
+      this.deferredPrompt = window.__deferredInstallPrompt;
+    }
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
+      window.__deferredInstallPrompt = e;
       this.deferredPrompt = e;
       if (typeof UI !== 'undefined') UI.render();
     });
@@ -1177,6 +1292,7 @@ const PWAManager = {
     window.addEventListener('appinstalled', () => {
       this.isInstalled = true;
       this.deferredPrompt = null;
+      window.__deferredInstallPrompt = null;
       if (typeof UI !== 'undefined') UI.render();
     });
 
@@ -1238,7 +1354,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.6d)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.7a)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
