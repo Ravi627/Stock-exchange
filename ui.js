@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6c PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -91,6 +91,11 @@ const UI = {
   showdown: null,
   gazette: null,
   humanVetoResolver: null,
+
+  iosTapticOverlay() {
+    if (!Haptics.enabled || !Haptics.isIOS()) return '';
+    return '<input type="checkbox" switch tabindex="-1" aria-hidden="true" class="ios-taptic-overlay" />';
+  },
 
   getViewer() {
     if (!engine.state) return null;
@@ -913,7 +918,7 @@ const UI = {
         </div>
         <div class="flex items-center gap-1 shrink-0">
           ${showUndo ? `<button onclick="UI.performCasualUndo()" class="px-2 py-1 rounded bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/60 text-[10px] font-extrabold text-amber-100" title="Undo last move (Casual mode)">↩ Undo</button>` : ''}
-          ${isMyTurn ? `<button onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white">Pass</button>` : ''}
+          ${isMyTurn ? `<button onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="relative overflow-hidden px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white">${this.iosTapticOverlay()}Pass</button>` : ''}
         </div>
         <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
       </div>
@@ -1288,11 +1293,12 @@ const UI = {
           <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
-              v5.6b · Complete PWA
+              v5.6c · Bridge PWA
             </span>
             <div class="flex items-center gap-1.5">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
               <button onclick="UI.openHallOfFame()" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[10px] font-extrabold">🏆 HoF</button>
+              <button onclick="UI.checkAppUpdate()" class="px-2 py-1 rounded-lg bg-white/10 text-sky-200 text-[10px] font-bold" title="Check for Updates">🔄</button>
               <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold">📥 Import</button>
               <button onclick="UI.openHowToPlay()" class="text-[10.5px] font-bold text-[#E2C070] underline underline-offset-4">Rules</button>
             </div>
@@ -1313,6 +1319,7 @@ const UI = {
 
           ${this.renderSavedMatchBanner()}
           ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
+          ${PWAManager.updateStatus ? `<div class="px-3 py-1.5 rounded-xl bg-sky-950/90 border border-sky-400/50 text-sky-100 text-[10.5px] font-semibold">${PWAManager.updateStatus}</div>` : ''}
 
           <!-- Slim Daily Market Challenge Bar -->
           <div class="rounded-xl px-2.5 py-2 bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#E2C070]/60 flex items-center justify-between gap-2">
@@ -1626,7 +1633,8 @@ const UI = {
 
         <!-- Sticky Bottom Launch Footer (Always 1-Tap Visible!) -->
         <div class="walnut-dock fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] px-3.5 py-2.5 z-30 shadow-2xl">
-          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass w-full py-3 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
+          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass relative overflow-hidden w-full py-3 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
+            ${validCount ? this.iosTapticOverlay() : ''}
             ${validCount ? `Open ${s.selectedCompanies.length}-Stock Trading Floor →` : `Select Exactly 6 or 8 Companies (${s.selectedCompanies.length})`}
           </button>
         </div>
@@ -1836,9 +1844,10 @@ const UI = {
               <div id="ts-cash-after" class="text-[9.5px] font-mono-num text-stone-600">Cash After: ${formatINR(cashAfter, true)}</div>
             </div>
             <div class="flex items-center gap-1.5">
-              ${isMyTurn ? `<button type="button" onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="px-3 py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">PASS</button>` : ''}
+              ${isMyTurn ? `<button type="button" onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="relative overflow-hidden px-3 py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">${this.iosTapticOverlay()}PASS</button>` : ''}
               <button id="ts-confirm-btn" type="button" onclick="UI.confirmTrade()" ${(!isMyTurn || qty <= 0) ? 'disabled' : ''}
-                class="px-5 py-2.5 rounded-xl font-extrabold text-xs text-white shadow-lg disabled:opacity-40 ${tm.mode === 'buy' ? 'bg-[#194737]' : 'bg-[#B83A3A]'}">
+                class="relative overflow-hidden px-5 py-2.5 rounded-xl font-extrabold text-xs text-white shadow-lg disabled:opacity-40 ${tm.mode === 'buy' ? 'bg-[#194737]' : 'bg-[#B83A3A]'}">
+                ${(isMyTurn && qty > 0) ? this.iosTapticOverlay() : ''}
                 ${!isMyTurn ? 'WAIT' : tm.mode === 'buy' ? 'BUY' : 'SELL'}
               </button>
             </div>
@@ -2628,7 +2637,7 @@ const UI = {
             ${sd.vetoBanner ? `
               <div class="mt-3 p-2.5 rounded-xl bg-[#2C1E16] border border-[#C59B43]/70 text-xs text-[#FFF3CE] font-semibold">
                 ${sd.vetoBanner}
-                ${hv ? `<button onclick="UI.submitShowdownVeto(null)" class="mt-2 w-full py-1.5 rounded bg-white/15 font-bold text-white">Keep All Cards</button>` : ''}
+                ${hv ? `<button onclick="UI.submitShowdownVeto(null)" class="relative overflow-hidden mt-2 w-full py-1.5 rounded bg-white/15 font-bold text-white">${this.iosTapticOverlay()}Keep All Cards</button>` : ''}
               </div>
             ` : ''}
           `}
@@ -2853,7 +2862,8 @@ const UI = {
             `).join('')}
           </div>
 
-          <button onclick="UI.unlockPrivacy()" class="btn-brass w-full py-3.5 rounded-xl font-extrabold text-sm uppercase tracking-wide">
+          <button onclick="UI.unlockPrivacy()" class="btn-brass relative overflow-hidden w-full py-3.5 rounded-xl font-extrabold text-sm uppercase tracking-wide">
+            ${this.iosTapticOverlay()}
             Reveal ${active.name}’s Hand →
           </button>
         </div>
@@ -3109,13 +3119,21 @@ const UI = {
               </div>
             </div>
 
-            <!-- Sound & Haptics Toggles -->
+            <!-- Sound, Haptics, Test Haptics & Check Update -->
             <div class="grid grid-cols-2 gap-2">
               <button onclick="UI.toggleAudio()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
                 ${SoundFX.enabled ? '🔊 Sound: ON' : '🔇 Sound: OFF'}
               </button>
               <button onclick="UI.toggleHaptics()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
                 ${Haptics.enabled ? '📳 Haptics: ON' : '📴 Haptics: OFF'}
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="UI.testHaptics()" class="relative overflow-hidden py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
+                ${this.iosTapticOverlay()}📳 Test Haptics
+              </button>
+              <button onclick="UI.checkAppUpdate()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">
+                🔄 Check Update
               </button>
             </div>
 
@@ -3481,7 +3499,7 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6b Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6c Rules</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
@@ -3586,6 +3604,20 @@ const UI = {
     this.coachDismissed = true;
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
+  },
+  testHaptics() {
+    const res = Haptics.test();
+    this.matchMenuStatus = res.msg;
+    SoundFX.playChipClack();
+    this.render();
+  },
+  async checkAppUpdate() {
+    SoundFX.playCardFlick(); Haptics.tap();
+    await PWAManager.checkForUpdates(false);
+    if (this.matchMenuOpen) {
+      this.matchMenuStatus = PWAManager.updateStatus;
+      this.render();
+    }
   },
   exportFullProfileBackup() {
     const fname = StorageManager.exportFullProfileJSON();

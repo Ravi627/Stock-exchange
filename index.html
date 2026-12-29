@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Stock Exchange — Tabletop Edition (v5.6b)</title>
+  <title>Stock Exchange — Tabletop Edition (v5.6c)</title>
   <meta name="description" content="Classic Indian Dalal Street stock market board game in ₹ Lakhs & Crores — offline-ready PWA." />
   <meta name="theme-color" content="#261912" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=5.6.2" />
 </head>
 <body>
   <div id="app-shell" class="felt-surface">
@@ -29,10 +29,11 @@
     <div id="fx-layer" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
     <div id="modal-root"></div>
     <input id="save-import-input" type="file" accept=".json,application/json" class="hidden" onchange="UI.handleImportFile(event)" />
+    <label id="ios-haptic-label" for="ios-haptic-switch" aria-hidden="true" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;"><input id="ios-haptic-switch" type="checkbox" switch tabindex="-1" /></label>
   </div>
 
-  <script defer src="./engine.js"></script>
-  <script defer src="./meta.js"></script>
-  <script defer src="./ui.js"></script>
+  <script defer src="./engine.js?v=5.6.2"></script>
+  <script defer src="./meta.js?v=5.6.2"></script>
+  <script defer src="./ui.js?v=5.6.2"></script>
 </body>
 </html>

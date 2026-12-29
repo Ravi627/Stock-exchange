@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6c PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -517,17 +517,72 @@ const Haptics = {
   isSupported() {
     return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
   },
-  vibrate(pattern) {
-    if (!this.enabled || !this.isSupported()) return;
-    try { navigator.vibrate(pattern); } catch (e) {}
+  isIOS() {
+    if (typeof navigator === 'undefined') return false;
+    return (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   },
-  tap()         { this.vibrate(10); },
-  trade()       { this.vibrate(18); },
-  chairman()    { this.vibrate([25, 45, 45]); },
-  veto()        { this.vibrate([35, 30, 55]); },
-  bankrupt()    { this.vibrate([70, 40, 70, 40, 110]); },
-  achievement() { this.vibrate([18, 28, 18, 28, 42]); },
-  error()       { this.vibrate([40, 25, 40]); }
+  triggerIOSTaptic() {
+    try {
+      const lbl = document.getElementById('ios-haptic-label');
+      if (lbl) lbl.click();
+    } catch (e) {}
+  },
+  shake() {
+    try {
+      const shell = document.getElementById('app-shell');
+      if (!shell) return;
+      shell.classList.remove('animate-micro-shake');
+      void shell.offsetWidth;
+      shell.classList.add('animate-micro-shake');
+      setTimeout(() => shell.classList.remove('animate-micro-shake'), 260);
+    } catch (e) {}
+  },
+  vibrate(pattern) {
+    if (!this.enabled) return false;
+    if (this.isSupported()) {
+      try { return !!navigator.vibrate(pattern); } catch (e) { return false; }
+    }
+    if (this.isIOS()) {
+      this.triggerIOSTaptic();
+      return true;
+    }
+    return false;
+  },
+  tap()         { this.vibrate(30); },
+  trade()       { this.vibrate(45); },
+  chairman()    { this.vibrate([40, 40, 65]); },
+  veto()        { this.vibrate([50, 35, 70]); this.shake(); },
+  bankrupt()    { this.vibrate([85, 45, 85, 45, 130]); this.shake(); },
+  achievement() { this.vibrate([30, 30, 30, 30, 60]); },
+  error()       { this.vibrate([55, 30, 55]); this.shake(); },
+  test() {
+    this.shake();
+    if (this.isSupported()) {
+      let ok = false;
+      try { ok = !!navigator.vibrate([40, 35, 60]); } catch (e) {}
+      return {
+        mode: 'vibrate',
+        ok,
+        msg: ok
+          ? '📳 Vibrate API returned true (40–60ms). If silent on Chrome Android, Chrome’s <1001ms bug is active — Samsung Internet works now.'
+          : '📳 Vibrate API returned false (blocked by browser or system vibration settings).'
+      };
+    }
+    if (this.isIOS()) {
+      this.triggerIOSTaptic();
+      return {
+        mode: 'ios',
+        ok: true,
+        msg: '📳 iOS Taptic fallback triggered (direct-tap switches active on main action buttons).'
+      };
+    }
+    return {
+      mode: 'visual',
+      ok: false,
+      msg: '📳 Browser has no Vibration API — visual micro-physics active.'
+    };
+  }
 };
 
 // ========================================================================

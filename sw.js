@@ -1,14 +1,15 @@
-/* Stock Exchange — Tabletop Edition v5.6.1 Service Worker */
-const CACHE_NAME = 'stock-exchange-v5.6.1';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.1';
+/* Stock Exchange — Tabletop Edition v5.6c (Bridge Mode Service Worker) */
+const APP_VERSION = '5.6.2';
+const CACHE_NAME = 'stock-exchange-v5.6.2';
+const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.2';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './engine.js',
-  './meta.js',
-  './ui.js',
+  './styles.css?v=5.6.2',
+  './engine.js?v=5.6.2',
+  './meta.js?v=5.6.2',
+  './ui.js?v=5.6.2',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -42,58 +43,37 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Network fetch with fast timeout fallback so flaky mobile data never hangs
-function fetchWithTimeout(req, ms = 2500) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), ms);
-    fetch(req, { cache: 'no-cache' })
-      .then((res) => { clearTimeout(timer); resolve(res); })
-      .catch((err) => { clearTimeout(timer); reject(err); });
-  });
-}
-
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
 
-  // 1. Navigation requests: network-first when online -> cached index.html offline
+  // 1. version.json: ALWAYS bypass cache (tiny ~60-byte launch check)
+  if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
+
+  // 2. Navigation requests: Cache-First for instant offline launch
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetchWithTimeout(req, 2500)
-        .then((res) => {
+      caches.match('./index.html').then((cached) => {
+        if (cached) return cached;
+        return fetch(req, { cache: 'no-cache' }).then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
           }
           return res;
-        })
-        .catch(() => caches.match('./index.html'))
+        });
+      })
     );
     return;
   }
 
-  // 2. Same-origin assets
+  // 3. Same-origin assets: Cache-First (Bridge Mode — zero gameplay network traffic)
   if (url.origin === self.location.origin) {
-    const isCodeOrDoc = /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
-    if (isCodeOrDoc) {
-      // Network-first so GitHub/Cloudflare updates reach installed phones automatically
-      event.respondWith(
-        fetchWithTimeout(req, 2500)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((c) => c.put(req, copy));
-            }
-            return res;
-          })
-          .catch(() => caches.match(req))
-      );
-      return;
-    }
-
-    // Icons & static media: cache-first
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
@@ -109,7 +89,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. External CDN (Tailwind, Google Fonts): stale-while-revalidate for full offline visuals
+  // 4. External CDN (Tailwind, Google Fonts): stale-while-revalidate for offline visuals
   event.respondWith(
     caches.open(RUNTIME_CACHE).then((cache) =>
       cache.match(req).then((cached) => {

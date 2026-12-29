@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6c PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -221,7 +221,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.6b',
+        version: '5.6c',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -581,7 +581,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.6b',
+        version: '5.6c',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1065,7 +1065,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.6b`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.6c`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1151,10 +1151,13 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
+  APP_VERSION: '5.6.2',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
   updateReady: false,
+  checkingUpdate: false,
+  updateStatus: '',
   swReg: null,
   _reloading: false,
 
@@ -1162,7 +1165,8 @@ const PWAManager = {
     this.isInstalled =
       window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true;
-    this.isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    this.isIOS = (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
@@ -1192,16 +1196,6 @@ const PWAManager = {
 
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         this.swReg = reg;
-        reg.update().catch(() => {});
-
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            reg.update().catch(() => {});
-          }
-        });
-        window.addEventListener('online', () => {
-          reg.update().catch(() => {});
-        });
 
         if (reg.waiting && navigator.serviceWorker.controller) {
           this.updateReady = true;
@@ -1218,7 +1212,39 @@ const PWAManager = {
             }
           });
         });
+
+        // Bridge Mode: single lightweight launch-only version.json check
+        this.checkForUpdates(true);
       }).catch(() => {});
+    }
+  },
+
+  async checkForUpdates(silent = false) {
+    if (this.checkingUpdate) return;
+    this.checkingUpdate = true;
+    if (!silent) {
+      this.updateStatus = 'Checking for updates…';
+      if (typeof UI !== 'undefined') UI.render();
+    }
+    try {
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const remoteVer = String(data?.version || '').trim();
+      if (remoteVer && remoteVer !== this.APP_VERSION) {
+        this.updateReady = true;
+        if (!silent) this.updateStatus = `✨ Update v${remoteVer} available — pulling…`;
+        if (this.swReg) {
+          await this.swReg.update().catch(() => {});
+        }
+      } else {
+        if (!silent) this.updateStatus = `✓ Up to date (v5.6c)`;
+      }
+    } catch (e) {
+      if (!silent) this.updateStatus = 'Offline — running from local cache.';
+    } finally {
+      this.checkingUpdate = false;
+      if (typeof UI !== 'undefined') UI.render();
     }
   },
 
