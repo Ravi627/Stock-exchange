@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.5 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -186,6 +186,7 @@ const StorageManager = {
   RECORDS_KEY:      'se_v55_records',
   ACHIEVEMENTS_KEY: 'se_v55_achievements',
   DAILY_KEY:        'se_v55_daily_results',
+  PRESETS_KEY:      'se_v56_house_presets',
 
   // --- Settings (Theme, Haptics, Sound, Custom Player Names & Avatars) ---
   loadSettings() {
@@ -220,7 +221,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.6a',
+        version: '5.6b',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -323,19 +324,21 @@ const StorageManager = {
     }
   },
 
-  recordMatchOutcome({ outcome, netWorth = 0, stockPnLMap = {}, beatingRivals = [] }) {
+  recordMatchOutcome({ outcome, netWorth = 0, stockPnLMap = {}, beatingRivals = [], isSolo = true }) {
     const stats = this.loadStats();
     stats.gamesPlayed += 1;
     stats.lastPlayedAt = Date.now();
     if (outcome === 'win') {
       stats.wins += 1;
-      stats.currentStreak += 1;
-      if (stats.currentStreak > stats.bestStreak) stats.bestStreak = stats.currentStreak;
+      if (isSolo) {
+        stats.currentStreak += 1;
+        if (stats.currentStreak > stats.bestStreak) stats.bestStreak = stats.currentStreak;
+      }
     } else if (outcome === 'forfeit') {
       stats.forfeits += 1;
-      stats.currentStreak = 0;
+      if (isSolo) stats.currentStreak = 0;
     } else {
-      stats.currentStreak = 0;
+      if (isSolo) stats.currentStreak = 0;
     }
     if (netWorth > stats.bestNetWorth) stats.bestNetWorth = netWorth;
 
@@ -518,6 +521,113 @@ const StorageManager = {
     };
     try { localStorage.setItem(this.DAILY_KEY, JSON.stringify(all)); } catch (e) {}
     return all[dateKey];
+  },
+  // --- v5.6b: Custom House Rules Presets ---
+  loadHousePresets() {
+    try {
+      const raw = localStorage.getItem(this.PRESETS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  },
+
+  saveHousePreset(name, setup) {
+    const clean = String(name || '').trim().slice(0, 24);
+    if (!clean) return null;
+    const list = this.loadHousePresets();
+    const snap = {
+      id: `hr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      name: clean,
+      savedAt: Date.now(),
+      config: {
+        mode: setup.mode,
+        playerCount: setup.playerCount,
+        difficulty: setup.difficulty,
+        totalPeriods: setup.totalPeriods,
+        turnsPerRound: setup.turnsPerRound || 3,
+        startingCash: setup.startingCash,
+        poolMode: setup.poolMode,
+        preset: setup.preset,
+        selectedCompanies: [...setup.selectedCompanies],
+        wildPackEnabled: !!setup.wildPackEnabled,
+        enabledWilds: [...setup.enabledWilds],
+        goldEnabled: !!setup.goldEnabled,
+        macroEnabled: !!setup.macroEnabled,
+        marginEnabled: !!setup.marginEnabled,
+        coachEnabled: !!setup.coachEnabled,
+        volatilityMult: setup.volatilityMult || 1.0,
+        bearTilt: !!setup.bearTilt,
+        seatTypes: [...setup.seatTypes],
+        seatDiffs: [...setup.seatDiffs]
+      }
+    };
+    const filtered = list.filter(p => p.name.toLowerCase() !== clean.toLowerCase());
+    filtered.unshift(snap);
+    const trimmed = filtered.slice(0, 12);
+    try { localStorage.setItem(this.PRESETS_KEY, JSON.stringify(trimmed)); } catch (e) {}
+    return snap;
+  },
+
+  deleteHousePreset(id) {
+    const list = this.loadHousePresets().filter(p => p.id !== id);
+    try { localStorage.setItem(this.PRESETS_KEY, JSON.stringify(list)); } catch (e) {}
+    return list;
+  },
+
+  // --- v5.6b: Full Career Profile Backup / Restore ---
+  exportFullProfileJSON() {
+    try {
+      const payload = {
+        type: 'SE_FULL_PROFILE_BACKUP',
+        version: '5.6b',
+        exportedAt: Date.now(),
+        data: {
+          settings: this.loadSettings(),
+          stats: this.loadStats(),
+          hallOfFame: this.loadHallOfFame(),
+          records: this.loadRecords(),
+          achievements: this.loadAchievements(),
+          dailyResults: this.loadDailyResults(),
+          housePresets: this.loadHousePresets()
+        }
+      };
+      const fname = `stock_exchange_full_profile_${getLocalDateKey()}.json`;
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+      return fname;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  isFullProfileBackup(obj) {
+    return !!(obj && typeof obj === 'object' && obj.type === 'SE_FULL_PROFILE_BACKUP' && obj.data && typeof obj.data === 'object');
+  },
+
+  importFullProfile(parsed) {
+    if (!this.isFullProfileBackup(parsed)) return false;
+    const d = parsed.data;
+    try {
+      if (d.settings && typeof d.settings === 'object') localStorage.setItem(this.SETTINGS_KEY, JSON.stringify(d.settings));
+      if (d.stats && typeof d.stats === 'object') localStorage.setItem(this.STATS_KEY, JSON.stringify(d.stats));
+      if (Array.isArray(d.hallOfFame)) localStorage.setItem(this.HOF_KEY, JSON.stringify(d.hallOfFame));
+      if (d.records && typeof d.records === 'object') localStorage.setItem(this.RECORDS_KEY, JSON.stringify(d.records));
+      if (d.achievements && typeof d.achievements === 'object') localStorage.setItem(this.ACHIEVEMENTS_KEY, JSON.stringify(d.achievements));
+      if (d.dailyResults && typeof d.dailyResults === 'object') localStorage.setItem(this.DAILY_KEY, JSON.stringify(d.dailyResults));
+      if (Array.isArray(d.housePresets)) localStorage.setItem(this.PRESETS_KEY, JSON.stringify(d.housePresets));
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 };
 
@@ -628,6 +738,10 @@ const ShareCardBuilder = {
     }
     if (m.bestRoundWindfall && m.bestRoundWindfall.gain > 0) {
       lines.push(`⚡ Best Round: +${formatINR(m.bestRoundWindfall.gain, true)} (P${m.bestRoundWindfall.period})`);
+    }
+    const awards = typeof engine.computeMatchAwards === 'function' ? engine.computeMatchAwards() : [];
+    if (awards.length > 0) {
+      lines.push(`🏅 Awards: ${awards.slice(0, 4).map(a => `${a.icon} ${a.title} (${a.playerName})`).join(' · ')}`);
     }
     if (badges.length > 0) {
       lines.push(`🎖️ Badges: ${badges.join(', ')}`);
@@ -823,8 +937,8 @@ const ShareCardBuilder = {
     curY += 16;
 
     const maxRows = Math.min(8, ranked.length);
-    const rowH = maxRows <= 5 ? 64 : maxRows <= 6 ? 56 : 48;
-    const rowGap = maxRows <= 6 ? 10 : 7;
+    const rowH = maxRows <= 4 ? 60 : maxRows <= 6 ? 52 : 44;
+    const rowGap = maxRows <= 6 ? 8 : 6;
 
     for (let i = 0; i < maxRows; i++) {
       const p = ranked[i];
@@ -863,53 +977,70 @@ const ShareCardBuilder = {
       curY += rowH + rowGap;
     }
 
-    // Match Highlights Strip
-    const m = state.matchMetrics || {};
-    const statBoxY = cardY + cardH - 166;
-    const boxes = [];
-    if (!isPassPlay && focusRank > 1) {
-      const fNw = engine.getPlayerNetWorth(focus);
-      const fRoi = ((fNw - focus.startingCash) / focus.startingCash) * 100;
-      boxes.push({ label: `${focus.name.toUpperCase()} RANK`, val: `#${focusRank}/${state.players.length} (${fRoi >= 0 ? '+' : ''}${fRoi.toFixed(0)}%)` });
-    }
-    if (m.bestRoundWindfall && m.bestRoundWindfall.gain > 0) {
-      boxes.push({ label: `BEST ROUND (P${m.bestRoundWindfall.period})`, val: `+${formatINR(m.bestRoundWindfall.gain, true)}` });
-    }
-    if (m.bestMultiBagger && m.bestMultiBagger.pct > 0) {
-      boxes.push({ label: 'TOP MULTI-BAGGER', val: `${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%` });
-    }
-    if (boxes.length < 2) {
-      const topStock = [...state.activeCompanyIds]
-        .map(cid => state.companies[cid])
-        .sort((a, b) => (b.price / b.startPrice) - (a.price / a.startPrice))[0];
-      if (topStock) {
-        const gPct = Math.round(((topStock.price - topStock.startPrice) / topStock.startPrice) * 100);
-        boxes.push({ label: 'HOTTEST TICKER', val: `${topStock.name} ₹${topStock.price} (${gPct >= 0 ? '+' : ''}${gPct}%)` });
-      }
-    }
+    // Awards Ceremony Superlatives Strip (v5.6b)
+    const awards = typeof engine.computeMatchAwards === 'function' ? engine.computeMatchAwards() : [];
+    const awardsToDraw = awards.slice(0, 3);
+    const statBoxY = cardY + cardH - 186;
+    if (awardsToDraw.length > 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#9A6E1C';
+      ctx.font = '800 16px Inter, sans-serif';
+      ctx.fillText('🏅  AWARDS CEREMONY', heroX + 6, statBoxY - 10);
 
-    const displayBoxes = boxes.slice(0, 3);
-    if (displayBoxes.length > 0) {
-      const gap = 14;
-      const bw = (heroW - gap * (displayBoxes.length - 1)) / displayBoxes.length;
-      displayBoxes.forEach((b, idx) => {
+      const gap = 12;
+      const bw = (heroW - gap * (awardsToDraw.length - 1)) / awardsToDraw.length;
+      awardsToDraw.forEach((aw, idx) => {
         const bx = heroX + idx * (bw + gap);
-        this._roundRect(ctx, bx, statBoxY, bw, 84, 14);
-        ctx.fillStyle = '#FFFFFF';
+        this._roundRect(ctx, bx, statBoxY, bw, 102, 14);
+        ctx.fillStyle = '#FFFDF8';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(28,25,23,0.14)';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = pal.brass;
+        ctx.lineWidth = 2;
         ctx.stroke();
 
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#78716C';
-        ctx.font = '800 15px Inter, sans-serif';
-        ctx.fillText(this._truncText(ctx, b.label, bw - 20), bx + bw / 2, statBoxY + 30);
+        ctx.fillStyle = '#9A6E1C';
+        ctx.font = '800 16px Inter, sans-serif';
+        ctx.fillText(this._truncText(ctx, `${aw.icon} ${aw.title.toUpperCase()}`, bw - 16), bx + bw / 2, statBoxY + 28);
 
         ctx.fillStyle = '#1C1917';
-        ctx.font = '800 22px "JetBrains Mono", monospace';
-        ctx.fillText(this._truncText(ctx, b.val, bw - 20), bx + bw / 2, statBoxY + 64);
+        ctx.font = '800 22px Inter, sans-serif';
+        ctx.fillText(this._truncText(ctx, aw.playerName, bw - 16), bx + bw / 2, statBoxY + 60);
+
+        ctx.fillStyle = '#57534E';
+        ctx.font = '700 15px "JetBrains Mono", monospace';
+        ctx.fillText(this._truncText(ctx, aw.detail, bw - 16), bx + bw / 2, statBoxY + 86);
       });
+    } else {
+      const m = state.matchMetrics || {};
+      const boxes = [];
+      if (m.bestRoundWindfall && m.bestRoundWindfall.gain > 0) {
+        boxes.push({ label: `BEST ROUND (P${m.bestRoundWindfall.period})`, val: `+${formatINR(m.bestRoundWindfall.gain, true)}` });
+      }
+      if (m.bestMultiBagger && m.bestMultiBagger.pct > 0) {
+        boxes.push({ label: 'TOP MULTI-BAGGER', val: `${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%` });
+      }
+      const displayBoxes = boxes.slice(0, 3);
+      if (displayBoxes.length > 0) {
+        const gap = 14;
+        const bw = (heroW - gap * (displayBoxes.length - 1)) / displayBoxes.length;
+        displayBoxes.forEach((b, idx) => {
+          const bx = heroX + idx * (bw + gap);
+          this._roundRect(ctx, bx, statBoxY + 12, bw, 84, 14);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(28,25,23,0.14)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#78716C';
+          ctx.font = '800 15px Inter, sans-serif';
+          ctx.fillText(this._truncText(ctx, b.label, bw - 20), bx + bw / 2, statBoxY + 42);
+          ctx.fillStyle = '#1C1917';
+          ctx.font = '800 22px "JetBrains Mono", monospace';
+          ctx.fillText(this._truncText(ctx, b.val, bw - 20), bx + bw / 2, statBoxY + 76);
+        });
+      }
     }
 
     const badges = AchievementEngine.sessionUnlocked.map(id => `${ACHIEVEMENT_MAP[id].icon} ${ACHIEVEMENT_MAP[id].title}`);
@@ -934,7 +1065,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.6a`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.6b`, W / 2, H - 62);
 
     return canvas;
   },

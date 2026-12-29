@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6a PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -30,6 +30,7 @@ const UI = {
     goldEnabled: false,
     macroEnabled: false,
     marginEnabled: false,
+    coachEnabled: false,
     volatilityMult: 1.0,
     bearTilt: false,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
@@ -75,9 +76,16 @@ const UI = {
   shareStatus: '',
   endgameRecordsBroken: [],
 
-  // M4 & v5.6a State
+  // M4 & v5.6b State
   iosInstallOpen: false,
   marginModalOpen: false,
+  setupTab: 'floor',        // 'floor' | 'rules' | 'stocks'
+  avatarPickerSeat: null,   // null | seat index (0..7)
+  presetNameInput: '',
+  presetNotice: '',
+  profileNotice: '',
+  coachStep: 0,             // 0..3 when active
+  coachDismissed: false,
 
   // Showdown & Gazette
   showdown: null,
@@ -130,6 +138,7 @@ const UI = {
       goldEnabled: !!this.setup.goldEnabled,
       macroEnabled: !!this.setup.macroEnabled,
       marginEnabled: !!this.setup.marginEnabled,
+      coachEnabled: !!this.setup.coachEnabled,
       volatilityMult: this.setup.volatilityMult || 1.0,
       bearTilt: !!this.setup.bearTilt,
       names: [...this.setup.names],
@@ -156,6 +165,9 @@ const UI = {
     this.optionModal = null;
     this.intelModal = null;
     this.marginModalOpen = false;
+    this.avatarPickerSeat = null;
+    this.coachStep = 0;
+    this.coachDismissed = !cfg.coachEnabled;
     this.peekPlayerIdx = null;
     this.shareSheetOpen = false;
     this.analyticsOpen = false;
@@ -397,6 +409,9 @@ const UI = {
       if (ch !== null) s.stats.chairmanships[ch]++;
     });
 
+    if (s.period === 1 && s.config.coachEnabled && !this.coachDismissed) {
+      this.coachStep = 3;
+    }
     this.phase = 'showdown';
     this.showdown = {
       compIdx: 0,
@@ -777,6 +792,7 @@ const UI = {
       if (this.howToPlayOpen) setupModals += this.renderHowToPlayModal();
       if (this.hofOpen) setupModals += this.renderHallOfFameModal();
       if (this.iosInstallOpen) setupModals += this.renderIOSInstallModal();
+      if (this.avatarPickerSeat !== null) setupModals += this.renderAvatarPickerModal();
       if (this.recapOpen && engine.state) setupModals += this.renderRecapModal();
       modalRoot.innerHTML = setupModals;
       return;
@@ -908,6 +924,8 @@ const UI = {
           <span class="px-1.5 py-0.5 rounded bg-[#C59B43]/30 border border-[#E2C070]/50 font-mono-num text-[9.5px] font-extrabold text-[#FFE596] shrink-0">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</span>
         </div>
       ` : ''}
+
+      ${this.renderCoachBanner()}
 
       <!-- Dynamic 6-Wedge Hexagon / 8-Wedge Octagon Trading Floor -->
       <main class="flex-1 overflow-y-auto px-2.5 py-2 pb-60 flex flex-col justify-center gap-2">
@@ -1240,7 +1258,7 @@ const UI = {
     `;
   },
 
-  // --- SETUP WIZARD (M2 SAVED BANNER + M3 DAILY MARKET + HALL OF FAME + THEMES + M4 INSTALL) ---
+  // --- v5.6b: COMPACT 3-TAB SETUP LOBBY + OBVIOUS AVATAR PICKER + HOUSE RULES PRESETS ---
   renderSetupScreen() {
     const s = this.setup;
     const validCount = s.selectedCompanies.length === 6 || s.selectedCompanies.length === 8;
@@ -1248,42 +1266,44 @@ const UI = {
     const dailyCfg = getDailyMarketConfig(todayKey);
     const dailyBest = StorageManager.getDailyResult(todayKey);
     const canInstall = PWAManager.canShowInstallButton();
+    const housePresets = StorageManager.loadHousePresets();
+    const activeExpansions = [
+      s.goldEnabled ? '🥇 Gold' : null,
+      s.macroEnabled ? '📰 Macro' : null,
+      s.marginEnabled ? '🏦 Margin' : null,
+      s.coachEnabled ? '🎓 Coach' : null,
+      s.wildPackEnabled ? `⚡ ${s.enabledWilds.length} Wilds` : null
+    ].filter(Boolean);
 
     return `
-      <div class="flex-1 px-4 py-3.5 overflow-y-auto flex flex-col justify-between animate-fade-in">
-        <div class="space-y-2.5">
+      <div class="flex-1 flex flex-col min-h-0 animate-fade-in">
+        <!-- Scrollable Body -->
+        <div class="flex-1 overflow-y-auto px-3.5 pt-3 pb-24 space-y-2.5">
           ${PWAManager.updateReady ? `
             <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold text-center shadow">
               ✨ New PWA update ready — Tap to reload
             </button>
           ` : ''}
 
+          <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
-            <span class="px-2.5 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold uppercase tracking-wider">
-              v5.6a · Scenarios & Hybrid
+            <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
+              v5.6b · Complete PWA
             </span>
             <div class="flex items-center gap-1.5">
-              ${canInstall ? `
-                <button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">
-                  📲 Install
-                </button>
-              ` : ''}
-              <button onclick="UI.openHallOfFame()" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[10px] font-extrabold">
-                🏆 Hall of Fame
-              </button>
-              <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold">
-                📥 Import
-              </button>
-              <button onclick="UI.openHowToPlay()" class="text-[11px] font-bold text-[#E2C070] underline underline-offset-4">Rules</button>
+              ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
+              <button onclick="UI.openHallOfFame()" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[10px] font-extrabold">🏆 HoF</button>
+              <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold">📥 Import</button>
+              <button onclick="UI.openHowToPlay()" class="text-[10.5px] font-bold text-[#E2C070] underline underline-offset-4">Rules</button>
             </div>
           </div>
 
-          <div class="flex items-end justify-between gap-2">
+          <!-- Brand Header + Theme Swatches -->
+          <div class="flex items-center justify-between gap-2">
             <div>
-              <h1 class="font-serif-heritage text-3xl font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
-              <p class="text-[11px] text-[#F7F2E7]/75 mt-1">15 Indian stocks, octagonal floor, Hall of Fame & Daily Market.</p>
+              <h1 class="font-serif-heritage text-[26px] font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
+              <p class="text-[10px] text-[#F7F2E7]/70 mt-0.5">Dalal Street Tabletop · ${s.selectedCompanies.length}-Stock ${s.selectedCompanies.length === 8 ? 'Octagon' : 'Hexagon'}</p>
             </div>
-            <!-- Compact Felt Theme Swatches -->
             <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/15 shrink-0" title="Table Felt Theme">
               ${Object.values(THEMES).map(th => `
                 <button onclick="UI.setTheme('${th.id}')" title="${th.name}" class="w-5 h-5 rounded-full border-2 transition-transform ${ThemeManager.current === th.id ? 'border-[#E2C070] scale-110' : 'border-white/30 opacity-75'}" style="background:${th.swatch}"></button>
@@ -1292,147 +1312,293 @@ const UI = {
           </div>
 
           ${this.renderSavedMatchBanner()}
-          ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-400/50 text-rose-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
+          ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
 
-          <!-- Seeded Daily Market Challenge Card (M3) -->
-          <div class="rounded-2xl p-2.5 bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#E2C070]/65 shadow-lg">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]">📅 Daily Market Challenge · ${formatDailyDateLabel(todayKey)}</div>
-                <div class="text-[10.5px] text-white/85 font-semibold truncate mt-0.5">
-                  Same 8 stocks & shuffle for all players · 10 Rnds · Pro · Wilds ON
-                </div>
-                <div class="text-[9.5px] font-mono-num text-emerald-200/90 mt-0.5 truncate">
-                  ${dailyBest
-                    ? `Today’s Best: <b>${formatINR(dailyBest.bestNetWorth, true)}</b> (${dailyBest.bestRoi >= 0 ? '+' : ''}${dailyBest.bestRoi}% · #${dailyBest.bestRank})`
-                    : `Floor: ${dailyCfg.activeCompanyIds.join(' · ')}`}
-                </div>
+          <!-- Slim Daily Market Challenge Bar -->
+          <div class="rounded-xl px-2.5 py-2 bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#E2C070]/60 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070] truncate">📅 Daily Market · ${formatDailyDateLabel(todayKey)}</div>
+              <div class="text-[9.5px] font-mono-num text-emerald-200/90 truncate">
+                ${dailyBest
+                  ? `Best: <b>${formatINR(dailyBest.bestNetWorth, true)}</b> (${dailyBest.bestRoi >= 0 ? '+' : ''}${dailyBest.bestRoi}% · #${dailyBest.bestRank})`
+                  : `${dailyCfg.activeCompanyIds.join(' · ')}`}
               </div>
-              <button onclick="UI.startDailyMarket()" class="btn-brass px-3 py-2 rounded-xl text-[10.5px] font-extrabold uppercase shrink-0">
-                ${dailyBest ? 'Retry →' : 'Play →'}
-              </button>
             </div>
+            <button onclick="UI.startDailyMarket()" class="btn-brass px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase shrink-0">${dailyBest ? 'Retry →' : 'Play →'}</button>
           </div>
 
-          <!-- Challenge Scenarios Strip (v5.6a) -->
-          <div class="rounded-xl bg-black/25 border border-white/10 p-2">
-            <div class="flex items-center justify-between text-[9.5px] uppercase text-[#E2C070] font-bold mb-1.5">
-              <span>🎯 Challenge Scenarios</span>
-              <span class="text-white/65 truncate max-w-[200px]">${SCENARIO_PRESETS[s.scenarioId]?.desc || ''}</span>
-            </div>
-            <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-              ${Object.values(SCENARIO_PRESETS).map(sc => `
-                <button onclick="UI.applyScenario('${sc.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold border transition-all ${s.scenarioId === sc.id ? 'bg-[#C59B43] text-[#1C1917] border-[#F3D582] shadow' : 'bg-white/10 text-white/80 border-white/10'}">
-                  ${sc.icon} ${sc.short}
+          <!-- 3-Tab Compact Setup Navigation -->
+          <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/35 border border-white/15">
+            <button onclick="UI.setSetupTab('floor')" class="py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${this.setupTab === 'floor' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">
+              🏛️ Floor
+            </button>
+            <button onclick="UI.setSetupTab('rules')" class="py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${this.setupTab === 'rules' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">
+              ⚙️ Rules (${activeExpansions.length})
+            </button>
+            <button onclick="UI.setSetupTab('stocks')" class="py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${this.setupTab === 'stocks' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">
+              🏢 Stocks (${s.selectedCompanies.length})
+            </button>
+          </div>
+
+          ${this.setupTab === 'floor' ? `
+            <!-- TAB 1: FLOOR (FITS CLEANLY IN 1 MOBILE SCREEN) -->
+            <div class="space-y-2">
+              <!-- Scenarios + Saved Custom House Rules Strip -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+                <div class="flex items-center justify-between text-[9px] uppercase text-[#E2C070] font-bold mb-1">
+                  <span>🎯 Scenarios & Saved Presets</span>
+                  <span class="text-white/60 truncate max-w-[185px]">${SCENARIO_PRESETS[s.scenarioId]?.desc || 'Custom house rules'}</span>
+                </div>
+                <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+                  ${housePresets.map(hp => `
+                    <button onclick="UI.loadHousePreset('${hp.id}')" class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border border-emerald-400/55 bg-emerald-950/75 text-emerald-100">
+                      ⭐ ${this.escapeAttr(hp.name)}
+                    </button>
+                  `).join('')}
+                  ${Object.values(SCENARIO_PRESETS).map(sc => `
+                    <button onclick="UI.applyScenario('${sc.id}')" class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all ${s.scenarioId === sc.id ? 'bg-[#C59B43] text-[#1C1917] border-[#F3D582] shadow' : 'bg-white/10 text-white/80 border-white/10'}">
+                      ${sc.icon} ${sc.short}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Table Mode: Solo / Pass & Play / Hybrid -->
+              <div class="grid grid-cols-3 gap-1.5">
+                <button onclick="UI.setTableMode('ai')" class="p-2 rounded-xl border text-left ${s.mode === 'ai' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+                  <div class="text-[11px] font-extrabold">🤖 Solo AI</div>
+                  <div class="text-[9px] opacity-80">1 Human + Bots</div>
                 </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <!-- Table Mode: Solo / Pass & Play / Hybrid -->
-          <div class="grid grid-cols-3 gap-1.5">
-            <button onclick="UI.setTableMode('ai')" class="p-2 rounded-xl border text-left ${s.mode === 'ai' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
-              <div class="text-[11px] font-extrabold">🤖 Solo AI</div>
-              <div class="text-[9px] opacity-80">1 Human + Bots</div>
-            </button>
-            <button onclick="UI.setTableMode('passplay')" class="p-2 rounded-xl border text-left ${s.mode === 'passplay' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
-              <div class="text-[11px] font-extrabold">👥 Pass & Play</div>
-              <div class="text-[9px] opacity-80">All Friends</div>
-            </button>
-            <button onclick="UI.setTableMode('hybrid')" class="p-2 rounded-xl border text-left ${s.mode === 'hybrid' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
-              <div class="text-[11px] font-extrabold">⚡ Hybrid</div>
-              <div class="text-[9px] opacity-80">Friends + Bots</div>
-            </button>
-          </div>
-
-          <!-- Players, Avatars, Mixed AI Difficulty & Hybrid Roster -->
-          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
-            <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
-              <span>Seats (${s.playerCount})</span>
-              <button onclick="UI.toggleRosterEditor()" class="text-[9.5px] font-extrabold text-emerald-300 underline">
-                ${s.showRosterEditor ? 'Hide Seat Roster ▴' : 'Mix Bots / Avatars ▾'}
-              </button>
-            </div>
-            <div class="grid grid-cols-7 gap-1">
-              ${[2,3,4,5,6,7,8].map(n => `
-                <button onclick="UI.setPlayerCount(${n})" class="py-1 rounded-lg text-xs font-extrabold font-mono-num ${s.playerCount === n ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${n}</button>
-              `).join('')}
-            </div>
-
-            ${s.mode !== 'passplay' ? `
-              <div class="grid grid-cols-3 gap-1 pt-0.5">
-                ${[{id:'casual',l:'Casual (Undo)'},{id:'pro',l:'Dalal St. Pro'},{id:'bigbull',l:'Big Bull 🔥'}].map(d => `
-                  <button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
-                `).join('')}
+                <button onclick="UI.setTableMode('passplay')" class="p-2 rounded-xl border text-left ${s.mode === 'passplay' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+                  <div class="text-[11px] font-extrabold">👥 Pass & Play</div>
+                  <div class="text-[9px] opacity-80">All Friends</div>
+                </button>
+                <button onclick="UI.setTableMode('hybrid')" class="p-2 rounded-xl border text-left ${s.mode === 'hybrid' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+                  <div class="text-[11px] font-extrabold">⚡ Hybrid</div>
+                  <div class="text-[9px] opacity-80">Friends + Bots</div>
+                </button>
               </div>
-            ` : ''}
 
-            <!-- Seat 1 Always Quick-Editable (Avatar + Name) -->
-            <div class="pt-1.5 border-t border-white/10 flex items-center gap-1.5">
-              <button type="button" onclick="UI.cyclePlayerAvatar(0)" title="Tap to change avatar"
-                class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 border border-[#E2C070]/50 text-base flex items-center justify-center shrink-0">
-                ${s.avatars[0] || '🎩'}
-              </button>
-              <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Your trader name"
-                oninput="UI.setPlayerName(0, this.value)"
-                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
-              <span class="px-1.5 py-1 rounded bg-emerald-700/50 text-emerald-100 text-[9px] font-extrabold shrink-0">SEAT 1</span>
-            </div>
+              <!-- Seats, Obvious Avatar Picker & Difficulty -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
+                <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
+                  <span>Seats (${s.playerCount})</span>
+                  <button onclick="UI.toggleRosterEditor()" class="text-[9.5px] font-extrabold text-emerald-300 underline">
+                    ${s.showRosterEditor ? 'Hide Roster ▴' : 'Customize Seats / Bots ▾'}
+                  </button>
+                </div>
+                <div class="grid grid-cols-7 gap-1">
+                  ${[2,3,4,5,6,7,8].map(n => `
+                    <button onclick="UI.setPlayerCount(${n})" class="py-1 rounded-lg text-xs font-extrabold font-mono-num ${s.playerCount === n ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${n}</button>
+                  `).join('')}
+                </div>
 
-            ${(s.showRosterEditor || s.mode !== 'ai') ? `
-              <div class="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-0.5">
-                ${(() => {
-                  let bIdx = 0;
-                  return Array.from({ length: s.playerCount - 1 }, (_, k) => {
-                    const idx = k + 1;
-                    const isAI = !!s.seatTypes[idx];
-                    const prof = isAI ? AI_PROFILES[(bIdx++) % AI_PROFILES.length] : null;
-                    const diff = s.seatDiffs[idx] || s.difficulty;
-                    return `
-                      <div class="flex items-center gap-1.5 p-1 rounded-lg bg-black/25 border border-white/10">
-                        ${isAI ? `
-                          <span class="w-7 h-7 rounded-md bg-white/10 text-sm flex items-center justify-center shrink-0">${prof.icon}</span>
-                          <div class="flex-1 min-w-0">
-                            <div class="text-[10.5px] font-bold text-white truncate">${prof.name} <span class="text-[9px] text-white/55">${prof.tag}</span></div>
+                ${s.mode !== 'passplay' ? `
+                  <div class="grid grid-cols-3 gap-1">
+                    ${[{id:'casual',l:'Casual (Undo)'},{id:'pro',l:'Dalal St. Pro'},{id:'bigbull',l:'Big Bull 🔥'}].map(d => `
+                      <button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
+                <!-- Seat 1 with Clearly Interactive Avatar Picker Button -->
+                <div class="pt-1.5 border-t border-white/10 flex items-center gap-2">
+                  <button type="button" onclick="UI.openAvatarPicker(0)" title="Change Avatar"
+                    class="relative w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border-2 border-[#E2C070] text-lg flex items-center justify-center shrink-0 shadow">
+                    <span>${s.avatars[0] || '🎩'}</span>
+                    <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#E2C070] text-[#1C1917] text-[9px] font-extrabold flex items-center justify-center shadow border border-[#261912]">✎</span>
+                  </button>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-[8.5px] uppercase tracking-wider font-bold text-[#E2C070]/90 mb-0.5">Seat 1 · Tap Icon to Pick Avatar</div>
+                    <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Your trader name"
+                      oninput="UI.setPlayerName(0, this.value)"
+                      class="w-full px-2.5 py-1 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+                  </div>
+                </div>
+
+                ${(s.showRosterEditor || s.mode !== 'ai') ? `
+                  <div class="space-y-1.5 pt-1 max-h-44 overflow-y-auto pr-0.5">
+                    ${(() => {
+                      let bIdx = 0;
+                      return Array.from({ length: s.playerCount - 1 }, (_, k) => {
+                        const idx = k + 1;
+                        const isAI = !!s.seatTypes[idx];
+                        const prof = isAI ? AI_PROFILES[(bIdx++) % AI_PROFILES.length] : null;
+                        const diff = s.seatDiffs[idx] || s.difficulty;
+                        return `
+                          <div class="flex items-center gap-1.5 p-1 rounded-lg bg-black/25 border border-white/10">
+                            ${isAI ? `
+                              <span class="w-8 h-8 rounded-lg bg-white/10 text-sm flex items-center justify-center shrink-0">${prof.icon}</span>
+                              <div class="flex-1 min-w-0">
+                                <div class="text-[10.5px] font-bold text-white truncate">${prof.name} <span class="text-[9px] text-white/55">${prof.tag}</span></div>
+                              </div>
+                              <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-1 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${diff === 'bigbull' ? 'bg-rose-700 text-white' : diff === 'pro' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-emerald-700 text-white'}" title="Cycle bot difficulty">
+                                ${diff === 'bigbull' ? 'Bull' : diff === 'pro' ? 'Pro' : 'Cas'}
+                              </button>
+                            ` : `
+                              <button type="button" onclick="UI.openAvatarPicker(${idx})" title="Pick Avatar"
+                                class="relative w-8 h-8 rounded-lg bg-white/15 border border-[#E2C070]/85 text-sm flex items-center justify-center shrink-0">
+                                <span>${s.avatars[idx] || HUMAN_AVATARS[idx % HUMAN_AVATARS.length]}</span>
+                                <span class="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#E2C070] text-[#1C1917] text-[8px] font-extrabold flex items-center justify-center">✎</span>
+                              </button>
+                              <input type="text" maxlength="16" value="${this.escapeAttr(s.names[idx] || '')}" placeholder="Player ${idx + 1}"
+                                oninput="UI.setPlayerName(${idx}, this.value)"
+                                class="flex-1 min-w-0 px-2 py-1 rounded bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
+                            `}
+                            <button type="button" onclick="UI.toggleSeatType(${idx})" class="px-2 py-1 rounded text-[9px] font-extrabold shrink-0 ${isAI ? 'bg-indigo-800/80 text-indigo-100' : 'bg-emerald-700/80 text-white'}">
+                              ${isAI ? '🤖 AI' : '👤 Human'}
+                            </button>
                           </div>
-                          <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-1 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${diff === 'bigbull' ? 'bg-rose-700 text-white' : diff === 'pro' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-emerald-700 text-white'}" title="Cycle bot difficulty">
-                            ${diff === 'bigbull' ? 'Bull' : diff === 'pro' ? 'Pro' : 'Cas'}
-                          </button>
-                        ` : `
-                          <button type="button" onclick="UI.cyclePlayerAvatar(${idx})" title="Tap to change avatar"
-                            class="w-7 h-7 rounded-md bg-white/15 border border-[#E2C070]/45 text-sm flex items-center justify-center shrink-0">
-                            ${s.avatars[idx] || HUMAN_AVATARS[idx % HUMAN_AVATARS.length]}
-                          </button>
-                          <input type="text" maxlength="16" value="${this.escapeAttr(s.names[idx] || '')}" placeholder="Player ${idx + 1}"
-                            oninput="UI.setPlayerName(${idx}, this.value)"
-                            class="flex-1 min-w-0 px-2 py-1 rounded bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
-                        `}
-                        <button type="button" onclick="UI.toggleSeatType(${idx})" class="px-2 py-1 rounded text-[9px] font-extrabold shrink-0 ${isAI ? 'bg-indigo-800/80 text-indigo-100' : 'bg-emerald-700/80 text-white'}">
-                          ${isAI ? '🤖 AI' : '👤 Human'}
-                        </button>
-                      </div>
-                    `;
-                  }).join('');
-                })()}
+                        `;
+                      }).join('');
+                    })()}
+                  </div>
+                ` : ''}
               </div>
-            ` : ''}
-          </div>
 
-          <!-- Company Roster Presets & Custom Picker -->
-          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5">
-            <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold mb-1.5">
-              <span>Companies (${s.selectedCompanies.length} Active)</span>
-              <span class="text-white/70">${s.selectedCompanies.length === 8 ? 'Octagon' : s.selectedCompanies.length === 6 ? 'Hexagon' : 'Pick 6 or 8'}</span>
-            </div>
-            <div class="grid grid-cols-4 gap-1">
-              <button onclick="UI.applyPreset('balanced8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
-              <button onclick="UI.applyPreset('classic6')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
-              <button onclick="UI.applyPreset('penny8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
-              <button onclick="UI.toggleCustomPicker()" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.showCustomPicker ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/10 text-white/80'}">Custom ▾</button>
-            </div>
+              <!-- Compact Cash · Rounds · Pool Row -->
+              <div class="grid grid-cols-3 gap-1.5">
+                <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+                  <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Start Cash</div>
+                  <div class="grid grid-cols-4 gap-0.5">
+                    ${[{v:100000,l:'1L'},{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
+                      <button onclick="UI.setSetup('startingCash',${c.v})" class="py-1 rounded text-[9px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${c.l}</button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+                  <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Rounds</div>
+                  <div class="grid grid-cols-4 gap-0.5">
+                    ${[5,8,10,12].map(r => `
+                      <button onclick="UI.setSetup('totalPeriods',${r})" class="py-1 rounded text-[9px] font-bold font-mono-num ${s.totalPeriods === r ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${r}</button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+                  <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Pool</div>
+                  <div class="grid grid-cols-2 gap-0.5">
+                    <button onclick="UI.setSetup('poolMode','classic')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'classic' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">2L</button>
+                    <button onclick="UI.setSetup('poolMode','deep')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'deep' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">5L</button>
+                  </div>
+                </div>
+              </div>
 
-            ${s.showCustomPicker ? `
-              <div class="mt-2 pt-2 border-t border-white/10 space-y-2 max-h-44 overflow-y-auto pr-1">
+              <!-- Live Active Rules Summary Strip (1-Tap Jump to Rules/Stocks) -->
+              <div class="rounded-xl bg-black/25 border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1 min-w-0">
+                  <button onclick="UI.setSetupTab('stocks')" class="px-1.5 py-0.5 rounded bg-white/10 text-[#E2C070] text-[9.5px] font-bold">🏢 ${s.selectedCompanies.length} Stocks</button>
+                  ${activeExpansions.length === 0
+                    ? `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-white/10 text-white/65 text-[9.5px] font-bold">Classic Rules Only</button>`
+                    : activeExpansions.map(tag => `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/40 text-[#FFF3CE] text-[9.5px] font-bold">${tag}</button>`).join('')}
+                </div>
+                <button onclick="UI.setSetupTab('rules')" class="text-[9.5px] font-extrabold text-emerald-300 shrink-0">Edit ▸</button>
+              </div>
+            </div>
+          ` : this.setupTab === 'rules' ? `
+            <!-- TAB 2: PER-MATCH TOGGLES + CUSTOM HOUSE RULES PRESETS -->
+            <div class="space-y-2.5">
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
+                <div class="text-[10px] uppercase text-[#E2C070] font-extrabold">⚙️ Per-Match Feature Switches</div>
+
+                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold text-[#FFE58F]">🥇 Gold Bullion Safe-Haven</div>
+                    <div class="text-[9.5px] text-white/65">₹100 base · ±15%–25% cards · Unlimited supply · ₹25 floor</div>
+                  </div>
+                  <button onclick="UI.setSetup('goldEnabled', ${!s.goldEnabled})" class="toggle-pill ${s.goldEnabled ? 'is-on' : ''}" aria-label="Toggle Gold Bullion"></button>
+                </div>
+
+                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold text-amber-200">📰 Macro Market Headlines</div>
+                    <div class="text-[9.5px] text-white/65">1 public RBI / SEBI / Budget event every round</div>
+                  </div>
+                  <button onclick="UI.setSetup('macroEnabled', ${!s.macroEnabled})" class="toggle-pill ${s.macroEnabled ? 'is-on' : ''}" aria-label="Toggle Macro Headlines"></button>
+                </div>
+
+                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold text-emerald-200">🏦 Margin Loan / Bank Overdraft</div>
+                    <div class="text-[9.5px] text-white/65">Borrow up to 50% equity · 10% interest · Margin-call risk</div>
+                  </div>
+                  <button onclick="UI.setSetup('marginEnabled', ${!s.marginEnabled})" class="toggle-pill ${s.marginEnabled ? 'is-on-emerald' : ''}" aria-label="Toggle Margin Loans"></button>
+                </div>
+
+                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold text-sky-200">🎓 Interactive First-Round Coach</div>
+                    <div class="text-[9.5px] text-white/65">Skippable 4-step Period 1 spotlight for newcomers</div>
+                  </div>
+                  <button onclick="UI.setSetup('coachEnabled', ${!s.coachEnabled})" class="toggle-pill ${s.coachEnabled ? 'is-on-emerald' : ''}" aria-label="Toggle First-Round Coach"></button>
+                </div>
+
+                <div class="pt-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-[11px] font-extrabold text-purple-300">⚡ Dalal Street Wild Cards</div>
+                      <div class="text-[9.5px] text-white/65">Classic 7 Trumps always on · Customize 6 Wild Cards</div>
+                    </div>
+                    <button onclick="UI.setSetup('wildPackEnabled', ${!s.wildPackEnabled})" class="toggle-pill ${s.wildPackEnabled ? 'is-on-purple' : ''}" aria-label="Toggle Wild Cards"></button>
+                  </div>
+                  ${s.wildPackEnabled ? `
+                    <div class="mt-2 grid grid-cols-2 gap-1">
+                      ${WILD_IDS.map(wid => {
+                        const t = TRUMP_DEFS[wid];
+                        const on = s.enabledWilds.includes(wid);
+                        return `
+                          <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9.5px] font-bold border ${on ? 'bg-purple-900/50 border-purple-400/70 text-purple-100' : 'bg-black/20 border-white/10 text-white/45'}">
+                            ${on ? '☑' : '☐'} ${t.title}
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+
+              <!-- Custom House Rules Presets Saver -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
+                <div class="text-[10px] uppercase text-[#E2C070] font-extrabold">📋 Custom House Rules Presets</div>
+                <div class="flex gap-1.5">
+                  <input type="text" maxlength="24" value="${this.escapeAttr(this.presetNameInput)}"
+                    oninput="UI.presetNameInput = this.value"
+                    placeholder="e.g. Friday Night 8-Stock"
+                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+                  <button onclick="UI.saveCurrentHousePreset()" class="px-3 py-1.5 rounded-lg bg-[#C59B43] text-[#1C1917] text-[10.5px] font-extrabold shrink-0">💾 Save</button>
+                </div>
+                ${this.presetNotice ? `<div class="text-[10px] font-bold text-emerald-300">${this.presetNotice}</div>` : ''}
+                ${housePresets.length === 0 ? `
+                  <div class="text-[10px] text-white/55">Save your favorite seats, stocks, cash, rounds & toggles for 1-tap launch.</div>
+                ` : `
+                  <div class="space-y-1">
+                    ${housePresets.map(hp => `
+                      <div class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-white/5 border border-white/10">
+                        <button onclick="UI.loadHousePreset('${hp.id}')" class="flex-1 text-left min-w-0">
+                          <div class="text-[11px] font-extrabold text-[#FFF3CE] truncate">⭐ ${this.escapeAttr(hp.name)}</div>
+                          <div class="text-[9px] font-mono-num text-white/60 truncate">
+                            ${hp.config.selectedCompanies.length}S · ${hp.config.totalPeriods}R · ${hp.config.playerCount}P${hp.config.goldEnabled ? ' · Gold' : ''}${hp.config.macroEnabled ? ' · Macro' : ''}${hp.config.marginEnabled ? ' · Margin' : ''}
+                          </div>
+                        </button>
+                        <button onclick="UI.deleteHousePreset('${hp.id}')" class="px-2 py-1 rounded bg-rose-900/50 text-rose-200 text-[10px] font-bold shrink-0" title="Delete Preset">🗑</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          ` : `
+            <!-- TAB 3: COMPANY ROSTER (6 OR 8 COMPANIES) -->
+            <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2.5">
+              <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
+                <span>Active Floor (${s.selectedCompanies.length} Selected)</span>
+                <span class="${validCount ? 'text-emerald-300' : 'text-rose-300'}">${s.selectedCompanies.length === 8 ? '✓ Octagon (8)' : s.selectedCompanies.length === 6 ? '✓ Hexagon (6)' : 'Pick 6 or 8'}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button onclick="UI.applyPreset('balanced8')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
+                <button onclick="UI.applyPreset('classic6')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
+                <button onclick="UI.applyPreset('penny8')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
+              </div>
+              <div class="space-y-2">
                 ${[
                   { tier: 'small', title: 'Small-Cap (₹20–₹35)' },
                   { tier: 'mid', title: 'Mid-Cap (₹45–₹65)' },
@@ -1444,8 +1610,8 @@ const UI = {
                       ${COMPANY_ROSTER.filter(c => c.tier === grp.tier).map(c => {
                         const sel = s.selectedCompanies.includes(c.id);
                         return `
-                          <button onclick="UI.toggleCompany('${c.id}')" class="px-2 py-1 rounded text-left text-[10px] font-bold flex items-center justify-between border ${sel ? 'theme-mat-active text-white' : 'bg-black/25 border-white/10 text-white/60'}">
-                            <span class="flex items-center gap-1 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>${c.name}</span>
+                          <button onclick="UI.toggleCompany('${c.id}')" class="px-2 py-1.5 rounded-lg text-left text-[10px] font-bold flex items-center justify-between border ${sel ? 'theme-mat-active text-white' : 'bg-black/25 border-white/10 text-white/60'}">
+                            <span class="flex items-center gap-1.5 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>${c.name}</span>
                             <span class="font-mono-num text-[9px] text-[#E2C070]">₹${c.startPrice}</span>
                           </button>
                         `;
@@ -1454,99 +1620,84 @@ const UI = {
                   </div>
                 `).join('')}
               </div>
-            ` : ''}
-          </div>
-
-          <!-- Per-Match Feature Switches (Gold Bullion, Macro Events, Margin Loans) -->
-          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5">
-            <div class="text-[10px] uppercase text-[#E2C070] font-extrabold">⚙️ Market Expansions (Per-Match Toggles)</div>
-            <div class="flex items-center justify-between py-1 border-b border-white/10">
-              <div class="min-w-0 pr-2">
-                <div class="text-[10.5px] font-extrabold text-[#FFE58F]">🥇 Gold Bullion Safe-Haven</div>
-                <div class="text-[9px] text-white/65">₹100 base · ±15%–25% cards · Unlimited supply · Floor ₹25</div>
-              </div>
-              <button onclick="UI.setSetup('goldEnabled', ${!s.goldEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.goldEnabled ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/15 text-white/60'}">
-                ${s.goldEnabled ? 'ON' : 'OFF'}
-              </button>
             </div>
-            <div class="flex items-center justify-between py-1 border-b border-white/10">
-              <div class="min-w-0 pr-2">
-                <div class="text-[10.5px] font-extrabold text-amber-200">📰 Macro Market Headlines</div>
-                <div class="text-[9px] text-white/65">1 public RBI / SEBI / Budget event every round</div>
-              </div>
-              <button onclick="UI.setSetup('macroEnabled', ${!s.macroEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.macroEnabled ? 'bg-amber-500 text-[#1C1917]' : 'bg-white/15 text-white/60'}">
-                ${s.macroEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
-            <div class="flex items-center justify-between pt-1">
-              <div class="min-w-0 pr-2">
-                <div class="text-[10.5px] font-extrabold text-emerald-200">🏦 Margin Loan / Bank Overdraft</div>
-                <div class="text-[9px] text-white/65">Borrow up to 50% equity · 10% interest · Margin-call risk</div>
-              </div>
-              <button onclick="UI.setSetup('marginEnabled', ${!s.marginEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.marginEnabled ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/15 text-white/60'}">
-                ${s.marginEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
-          </div>
-
-          <!-- Wild Cards Expansion Toggle -->
-          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5">
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="text-[10px] uppercase text-purple-300 font-extrabold">⚡ Dalal Street Wild Cards</div>
-                <div class="text-[9.5px] text-white/65">Classic 7 Trumps always on · Toggle Wild Pack</div>
-              </div>
-              <button onclick="UI.setSetup('wildPackEnabled', ${!s.wildPackEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${s.wildPackEnabled ? 'bg-purple-600 text-white' : 'bg-white/15 text-white/60'}">
-                ${s.wildPackEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
-            ${s.wildPackEnabled ? `
-              <div class="mt-2 grid grid-cols-2 gap-1">
-                ${WILD_IDS.map(wid => {
-                  const t = TRUMP_DEFS[wid];
-                  const on = s.enabledWilds.includes(wid);
-                  return `
-                    <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9.5px] font-bold border ${on ? 'bg-purple-900/50 border-purple-400/70 text-purple-100' : 'bg-black/20 border-white/10 text-white/45'}">
-                      ${on ? '☑' : '☐'} ${t.title}
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-            ` : ''}
-          </div>
-
-          <!-- Cash, Rounds, Pool -->
-          <div class="grid grid-cols-3 gap-1.5">
-            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
-              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Start Cash</div>
-              <div class="grid grid-cols-4 gap-0.5">
-                ${[{v:100000,l:'1L'},{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
-                  <button onclick="UI.setSetup('startingCash',${c.v})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${c.l}</button>
-                `).join('')}
-              </div>
-            </div>
-            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
-              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Rounds</div>
-              <div class="grid grid-cols-4 gap-0.5">
-                ${[5,8,10,12].map(r => `
-                  <button onclick="UI.setSetup('totalPeriods',${r})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.totalPeriods === r ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${r}</button>
-                `).join('')}
-              </div>
-            </div>
-            <div class="rounded-xl bg-black/25 border border-white/10 p-2">
-              <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Pool</div>
-              <div class="grid grid-cols-2 gap-0.5">
-                <button onclick="UI.setSetup('poolMode','classic')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'classic' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">2L</button>
-                <button onclick="UI.setSetup('poolMode','deep')" class="py-1 rounded text-[9px] font-bold ${s.poolMode === 'deep' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">5L</button>
-              </div>
-            </div>
-          </div>
+          `}
         </div>
 
-        <div class="mt-3.5">
-          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass w-full py-3.5 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
+        <!-- Sticky Bottom Launch Footer (Always 1-Tap Visible!) -->
+        <div class="walnut-dock fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] px-3.5 py-2.5 z-30 shadow-2xl">
+          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass w-full py-3 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
             ${validCount ? `Open ${s.selectedCompanies.length}-Stock Trading Floor →` : `Select Exactly 6 or 8 Companies (${s.selectedCompanies.length})`}
           </button>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.6b: VISUAL 4x3 AVATAR PICKER MODAL ---
+  renderAvatarPickerModal() {
+    const idx = this.avatarPickerSeat;
+    if (idx === null || idx === undefined) return '';
+    const cur = this.setup.avatars[idx] || HUMAN_AVATARS[0];
+    const pName = (this.setup.names[idx] || '').trim() || (idx === 0 ? 'Seat 1' : `Player ${idx + 1}`);
+    return `
+      <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeAvatarPicker()">
+        <div class="ledger-paper w-full max-w-[360px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9.5px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Choose Trader Avatar</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">${this.escapeAttr(pName)}</h3>
+            </div>
+            <button onclick="UI.closeAvatarPicker()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+          <div class="mt-3 grid grid-cols-4 gap-2">
+            ${HUMAN_AVATARS.map(av => `
+              <button type="button" onclick="UI.selectPlayerAvatar(${idx}, '${av}')"
+                class="h-14 rounded-xl text-2xl flex items-center justify-center border-2 transition-transform active:scale-95 ${cur === av ? 'bg-amber-100 border-[#C59B43] ring-2 ring-[#194737] scale-105 shadow' : 'bg-white/85 border-stone-900/15 hover:border-[#C59B43]'}">
+                ${av}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.6b: INTERACTIVE FIRST-ROUND COACH BANNER (PERIOD 1, SKIPPABLE) ---
+  renderCoachBanner() {
+    const s = engine.state;
+    if (!s || !s.config.coachEnabled || this.coachDismissed || s.period !== 1 || this.phase !== 'trading') return '';
+    const steps = [
+      {
+        title: '🎓 Coach 1/4 · Read Hand Signals',
+        body: 'Check the colored summary bar right above your 10 secret cards: green (+) means your hand pushes that stock UP at Showdown; red (−) pulls it DOWN.'
+      },
+      {
+        title: '🎓 Coach 2/4 · Tap Any Wedge to Trade',
+        body: `Tap any company wedge${s.config.goldEnabled ? ' or the 🥇 Gold bar' : ''} to Buy/Sell in 1K lots. Reach 50K shares to become Director or 100K (top stake) for Chairman!`
+      },
+      {
+        title: '🎓 Coach 3/4 · Trumps, Wilds & Bank',
+        body: `Tap golden Classic or purple Wild cards in your Hand to play them${s.config.marginEnabled ? ', use 🏦 Margin anytime as a free action' : ''}, or tap Pass to hold your cash.`
+      },
+      {
+        title: '🎓 Coach 4/4 · Showdown & Vetoes',
+        body: `After ${engine.getTurnsPerRound()} turns, all price cards flip! Directors veto 1 of their own cards; Chairmen veto ANY card on the board.`
+      }
+    ];
+    const st = steps[Math.min(3, Math.max(0, this.coachStep))];
+    return `
+      <div class="px-3 py-2 bg-gradient-to-r from-sky-950/95 to-emerald-950/95 border-b border-sky-300/45 flex items-start justify-between gap-2 text-[10.5px] animate-fade-in">
+        <div class="min-w-0 leading-snug">
+          <div class="font-extrabold text-sky-200">${st.title}</div>
+          <div class="text-white/90 mt-0.5">${st.body}</div>
+        </div>
+        <div class="flex flex-col gap-1 shrink-0">
+          <div class="flex gap-1">
+            ${this.coachStep > 0 ? `<button onclick="UI.prevCoachStep()" class="px-2 py-1 rounded bg-white/15 text-white text-[9.5px] font-bold">←</button>` : ''}
+            <button onclick="UI.nextCoachStep()" class="px-2 py-1 rounded bg-[#E2C070] text-[#1C1917] text-[9.5px] font-extrabold">${this.coachStep < 3 ? 'Next →' : 'Done ✓'}</button>
+          </div>
+          <button onclick="UI.skipCoach()" class="text-[9px] text-white/65 underline text-right">Skip Coach</button>
         </div>
       </div>
     `;
@@ -2025,9 +2176,10 @@ const UI = {
             <button onclick="UI.closeAnalytics()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
 
-          <div class="mt-2.5 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-900/10">
-            <button onclick="UI.setAnalyticsTab('curve')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.analyticsTab === 'curve' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Net Worth & ROI</button>
-            <button onclick="UI.setAnalyticsTab('stock')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.analyticsTab === 'stock' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Per-Stock Timeline</button>
+          <div class="mt-2.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-900/10">
+            <button onclick="UI.setAnalyticsTab('curve')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${this.analyticsTab === 'curve' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📈 Net Worth</button>
+            <button onclick="UI.setAnalyticsTab('mix')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${this.analyticsTab === 'mix' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🍩 Mix & Sim</button>
+            <button onclick="UI.setAnalyticsTab('stock')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${this.analyticsTab === 'stock' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📊 Stocks</button>
           </div>
 
           ${this.analyticsTab === 'curve' ? `
@@ -2061,9 +2213,126 @@ const UI = {
             <div class="mt-1.5 rounded-xl bg-white/90 border border-stone-900/15 p-2">
               ${this.renderNetWorthChartSVG(viewer)}
             </div>
-          ` : this.renderStockTimelineTab(viewer)}
+          ` : this.analyticsTab === 'mix' ? this.renderAllocationAndSimTab(viewer) : this.renderStockTimelineTab(viewer)}
         </div>
       </div>
+    `;
+  },
+
+
+  // --- v5.6b: PORTFOLIO ALLOCATION DONUT + "MY HAND ONLY" SIMULATOR ---
+  renderAllocationAndSimTab(viewer) {
+    const s = engine.state;
+    const segments = [];
+    if (viewer.cash > 0) {
+      segments.push({ id: 'CASH', name: 'Liquid Cash', color: '#15803D', val: viewer.cash, shares: 0 });
+    }
+    engine.getTradeableIds().forEach(cid => {
+      const comp = s.companies[cid];
+      const sh = viewer.positions[cid]?.shares || 0;
+      if (sh > 0) {
+        segments.push({ id: cid, name: comp.isGold ? '🥇 Gold Bullion' : comp.name, color: comp.color, val: sh * comp.price, shares: sh });
+      }
+    });
+    const grossAssets = segments.reduce((sum, x) => sum + x.val, 0);
+    segments.sort((a, b) => b.val - a.val);
+
+    // SVG Donut using circumference = 100 (r = 15.915494) rotated -90deg
+    let cumPct = 0;
+    const donutCircles = grossAssets > 0 ? segments.map(seg => {
+      const pct = (seg.val / grossAssets) * 100;
+      const dash = `${pct.toFixed(2)} ${(100 - pct).toFixed(2)}`;
+      const offset = (100 - cumPct).toFixed(2);
+      cumPct += pct;
+      return `<circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="${seg.color}" stroke-width="6.2" stroke-dasharray="${dash}" stroke-dashoffset="${offset}"><title>${seg.name}: ${pct.toFixed(1)}%</title></circle>`;
+    }).join('') : '';
+
+    const equityPct = grossAssets > 0 ? Math.round((engine.getPlayerEquity(viewer) / grossAssets) * 100) : 0;
+    const sim = engine.simulateHandOnly(viewer.idx);
+
+    return `
+      <!-- Portfolio Allocation Donut -->
+      <div class="mt-2.5 p-2.5 rounded-xl bg-white/85 border border-stone-900/15">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] uppercase font-extrabold text-stone-600">🍩 Portfolio Allocation</span>
+          <span class="text-[10px] font-mono-num font-bold text-stone-600">${equityPct}% Invested · ${100 - equityPct}% Cash</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="relative w-[108px] h-[108px] shrink-0">
+            <svg viewBox="0 0 42 42" class="w-full h-full -rotate-90">
+              <circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="rgba(28,25,23,0.08)" stroke-width="6.2" />
+              ${donutCircles}
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Net Worth</div>
+              <div class="text-[10.5px] font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(viewer), true)}</div>
+              ${viewer.loan > 0 ? `<div class="text-[7.5px] font-mono-num font-bold text-rose-700">−${formatINR(viewer.loan, true)}</div>` : ''}
+            </div>
+          </div>
+          <div class="flex-1 min-w-0 space-y-1 max-h-[112px] overflow-y-auto pr-0.5">
+            ${segments.length === 0 ? `<div class="text-[10.5px] text-stone-500">No assets yet.</div>` : segments.map(seg => {
+              const pct = grossAssets > 0 ? (seg.val / grossAssets) * 100 : 0;
+              return `
+                <div class="flex items-center justify-between gap-1 text-[10px] font-mono-num">
+                  <span class="flex items-center gap-1.5 truncate text-stone-800 font-bold">
+                    <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${seg.color}"></span>
+                    <span class="truncate">${seg.name}</span>
+                  </span>
+                  <span class="shrink-0 font-extrabold text-stone-900">${pct.toFixed(0)}% <span class="text-stone-500 font-semibold">(${formatINR(seg.val, true)})</span></span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- 🔮 "My Hand Only" Simulator -->
+      ${sim ? `
+        <div class="mt-2.5 p-2.5 rounded-xl bg-amber-50/90 border border-[#C59B43]/70">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase font-extrabold text-[#9A6E1C]">🔮 “My Hand Only” Simulator</span>
+            <span class="text-[9px] font-bold text-stone-500">Private cards${s.config.macroEnabled ? ' + Macro' : ''} only</span>
+          </div>
+          <div class="mt-1.5 grid grid-cols-3 gap-1.5 font-mono-num text-center">
+            <div class="p-1.5 rounded-lg bg-white border border-stone-900/10">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Now</div>
+              <div class="text-[11px] font-extrabold text-stone-800">${formatINR(sim.currentNetWorth, true)}</div>
+            </div>
+            <div class="p-1.5 rounded-lg bg-white border border-stone-900/10">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Projected</div>
+              <div class="text-[11px] font-extrabold text-[#194737]">${formatINR(sim.projNetWorth, true)}</div>
+            </div>
+            <div class="p-1.5 rounded-lg bg-white border border-stone-900/10">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Est. Delta</div>
+              <div class="text-[11px] font-extrabold ${sim.diff >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${sim.diff >= 0 ? '+' : ''}${formatINR(sim.diff, true)}</div>
+            </div>
+          </div>
+
+          ${sim.marginInterest > 0 || sim.projShortPnL !== 0 ? `
+            <div class="mt-1.5 flex flex-wrap gap-1.5 text-[9.5px] font-mono-num font-bold">
+              ${sim.projShortPnL !== 0 ? `<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900">📉 Short Est: ${sim.projShortPnL >= 0 ? '+' : ''}${formatINR(sim.projShortPnL, true)}</span>` : ''}
+              ${sim.marginInterest > 0 ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900">🏦 Interest: −${formatINR(sim.marginInterest, true)}</span>` : ''}
+            </div>
+          ` : ''}
+
+          <div class="mt-2 space-y-1 max-h-36 overflow-y-auto pr-0.5">
+            ${sim.rows.length === 0 ? `<div class="text-[10px] text-stone-500 text-center py-2">Hold shares or price cards to preview settlement impact.</div>` : sim.rows.map(r => `
+              <div class="flex items-center justify-between text-[10px] font-mono-num px-2 py-1 rounded bg-white/85 border border-stone-900/10">
+                <div class="min-w-0 truncate pr-1">
+                  <span class="font-extrabold" style="color:${r.color}">${r.isGold ? '🥇GLD' : r.id}</span>
+                  ${r.shares > 0 ? `<span class="text-stone-600">(${formatShares(r.shares)})</span>` : `<span class="text-stone-400">(0)</span>`}
+                  ${r.vetoSaved > 0 ? `<span class="text-[8.5px] text-amber-800 font-bold">⚖️−₹${r.vetoSaved}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="text-stone-600">₹${r.nowPrice}→<b class="${r.insolvent ? 'text-rose-700' : r.simPrice > r.nowPrice ? 'text-emerald-700' : r.simPrice < r.nowPrice ? 'text-rose-700' : 'text-stone-800'}">${r.insolvent ? '💥₹0' : `₹${r.simPrice}`}</b></span>
+                  ${r.shares > 0 ? `<span class="px-1 rounded text-[9px] font-extrabold ${r.valDiff >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${r.valDiff >= 0 ? '+' : ''}${formatINR(r.valDiff, true)}</span>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="mt-1.5 text-[9px] text-stone-500 italic">Does not include hidden rival cards — use this to sanity-check your own risk!</div>
+        </div>
+      ` : ''}
     `;
   },
 
@@ -2297,6 +2566,15 @@ const UI = {
             </div>
           </div>
 
+          ${(s.period === 1 && s.config.coachEnabled && !this.coachDismissed && this.coachStep === 3) ? `
+            <div class="mt-2 p-2.5 rounded-xl bg-amber-950/90 border border-[#E2C070] text-[10.5px] text-[#FFF3CE] flex items-start justify-between gap-2">
+              <div class="leading-snug">
+                <b class="text-[#FFE58F]">🎓 Coach 4/4 · Showdown & Vetoes:</b> Every player’s price cards flip here. Hold <b>50K+</b> (Director) to veto 1 of your own cards, or <b>100K+</b> top stake (Chairman) to veto <b>ANY</b> card!
+              </div>
+              <button onclick="UI.skipCoach()" class="px-2 py-1 rounded bg-[#C59B43] text-[#1C1917] text-[9.5px] font-extrabold shrink-0">Got It ✓</button>
+            </div>
+          ` : ''}
+
           <div class="mt-2.5 flex items-center justify-between">
             <div>
               <div class="text-[9.5px] font-bold uppercase tracking-widest text-[#E2C070]">${isGold ? `🥇 Safe-Haven Bullion · Step ${sd.compIdx + 1}/${totalSteps}` : `Company ${sd.compIdx + 1} of ${totalSteps}`} · ${sd.stage.toUpperCase()}</div>
@@ -2424,6 +2702,7 @@ const UI = {
     const humanRoi = ((humanNw - human.startingCash) / human.startingCash) * 100;
     const m = s.matchMetrics || {};
     const unlockedNow = AchievementEngine.sessionUnlocked.map(id => ACHIEVEMENT_MAP[id]).filter(Boolean);
+    const awards = engine.computeMatchAwards();
 
     return `
       <div class="flex-1 px-4 py-5 overflow-y-auto animate-fade-in space-y-4">
@@ -2497,6 +2776,22 @@ const UI = {
             </div>
           </div>
         </div>
+
+        ${awards.length > 0 ? `
+          <!-- v5.6b Awards Ceremony (Superlatives) -->
+          <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg">
+            <div class="text-[9.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C] mb-2">🏅 Awards Ceremony</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${awards.map(aw => `
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/12">
+                  <div class="text-[10px] font-extrabold text-[#9A6E1C] truncate">${aw.icon} ${aw.title}</div>
+                  <div class="text-xs font-extrabold text-[#1C1917] truncate mt-0.5">${aw.playerIcon} ${aw.playerName}</div>
+                  <div class="text-[9.5px] font-mono-num text-stone-600 truncate">${aw.detail}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <!-- Standings -->
         <div class="space-y-1.5">
@@ -2825,9 +3120,10 @@ const UI = {
             </div>
 
             <div class="grid grid-cols-2 gap-2">
-              <button onclick="UI.exportSaveBackup()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📤 Export JSON</button>
-              <button onclick="UI.triggerImportJSON()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📥 Import JSON</button>
+              <button onclick="UI.exportSaveBackup()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📤 Export Match</button>
+              <button onclick="UI.exportFullProfileBackup()" class="py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">💾 Backup Profile</button>
             </div>
+            <button onclick="UI.triggerImportJSON()" class="w-full py-2 px-2.5 rounded-xl bg-white/85 border border-stone-900/20 text-[#1C1917] font-bold text-[11px]">📥 Import Match Save or Career Profile JSON</button>
 
             <div class="grid grid-cols-2 gap-2">
               <button onclick="UI.openHallOfFameFromMenu()" class="py-2 px-2.5 rounded-xl bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#1C1917] font-extrabold text-[11px]">🏆 Hall of Fame</button>
@@ -3061,13 +3357,14 @@ const UI = {
                 </div>
               </div>
 
-              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between">
+              <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 flex items-center justify-between gap-2">
                 <div>
-                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🔥 Longest Win Streak</div>
-                  <div class="text-xs text-stone-600">Consecutive #1 finishes</div>
+                  <div class="text-[9px] uppercase font-extrabold text-stone-500">🔥 Solo Win Streak</div>
+                  <div class="text-[11px] text-stone-600">Active: <b class="font-mono-num text-emerald-700">${prof.stats.currentStreak || 0}</b> · Pass & Play guarded</div>
                 </div>
-                <div class="font-mono-num text-sm font-extrabold text-amber-800">
-                  ${recs.longestWinStreak.value > 0 ? `${recs.longestWinStreak.value} Wins` : '—'}
+                <div class="text-right font-mono-num shrink-0">
+                  <div class="text-[9px] uppercase font-bold text-stone-500">Best</div>
+                  <div class="text-sm font-extrabold text-amber-800">${recs.longestWinStreak.value > 0 ? `${recs.longestWinStreak.value} Wins` : '—'}</div>
                 </div>
               </div>
 
@@ -3084,18 +3381,22 @@ const UI = {
           ` : `
             <!-- Personal Trader Profile & Achievements -->
             <div class="mt-3 space-y-2.5">
-              <div class="grid grid-cols-3 gap-1.5 font-mono-num text-center">
+              <div class="grid grid-cols-4 gap-1.5 font-mono-num text-center">
                 <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
-                  <div class="text-[8.5px] uppercase font-bold text-stone-500">Win Rate</div>
-                  <div class="text-base font-extrabold text-[#194737]">${prof.winRate}%</div>
+                  <div class="text-[8px] uppercase font-bold text-stone-500">Win Rate</div>
+                  <div class="text-sm font-extrabold text-[#194737]">${prof.winRate}%</div>
                 </div>
                 <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
-                  <div class="text-[8.5px] uppercase font-bold text-stone-500">Games</div>
-                  <div class="text-base font-extrabold text-[#1C1917]">${prof.stats.gamesPlayed}</div>
+                  <div class="text-[8px] uppercase font-bold text-stone-500">Streak</div>
+                  <div class="text-sm font-extrabold text-amber-800">🔥 ${prof.stats.currentStreak || 0}</div>
                 </div>
                 <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
-                  <div class="text-[8.5px] uppercase font-bold text-stone-500">W / F</div>
-                  <div class="text-base font-extrabold text-[#9A6E1C]">${prof.stats.wins} / ${prof.stats.forfeits}</div>
+                  <div class="text-[8px] uppercase font-bold text-stone-500">Games</div>
+                  <div class="text-sm font-extrabold text-[#1C1917]">${prof.stats.gamesPlayed}</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+                  <div class="text-[8px] uppercase font-bold text-stone-500">W / F</div>
+                  <div class="text-sm font-extrabold text-[#9A6E1C]">${prof.stats.wins}/${prof.stats.forfeits}</div>
                 </div>
               </div>
 
@@ -3118,6 +3419,17 @@ const UI = {
                     ${prof.nemesisRival ? `${prof.nemesisRival.icon} ${prof.nemesisRival.name} (${prof.nemesisRival.losses}×)` : '—'}
                   </span>
                 </div>
+              </div>
+
+              <!-- Full Career Profile Backup / Restore (v5.6b) -->
+              <div class="p-2.5 rounded-xl bg-white/85 border border-[#C59B43]/60 space-y-1.5">
+                <div class="text-[9.5px] uppercase font-extrabold text-[#9A6E1C]">💾 Career Data Safety</div>
+                <div class="text-[10px] text-stone-600 leading-snug">Back up Hall of Fame, Records, Badges, Daily history, Names, Avatars & House Presets to a JSON file.</div>
+                <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                  <button onclick="UI.exportFullProfileBackup()" class="py-2 rounded-lg bg-[#194737] text-white font-extrabold text-[10.5px]">📤 Backup Profile</button>
+                  <button onclick="UI.triggerImportJSON()" class="py-2 rounded-lg bg-stone-900/12 text-[#1C1917] font-extrabold text-[10.5px]">📥 Restore Profile</button>
+                </div>
+                ${this.profileNotice ? `<div class="text-[10px] font-bold text-emerald-800">${this.profileNotice}</div>` : ''}
               </div>
 
               <div>
@@ -3169,7 +3481,7 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6a Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6b Rules</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
@@ -3186,6 +3498,103 @@ const UI = {
   // ======================================================================
   // UI HANDLERS
   // ======================================================================
+  setSetupTab(tab) {
+    this.setupTab = tab;
+    this.presetNotice = '';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  openAvatarPicker(idx) {
+    this.avatarPickerSeat = idx;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  closeAvatarPicker() {
+    this.avatarPickerSeat = null;
+    this.render();
+  },
+  selectPlayerAvatar(idx, avatar) {
+    this.setup.avatars[idx] = avatar;
+    StorageManager.saveSettings({ playerAvatars: [...this.setup.avatars] });
+    this.avatarPickerSeat = null;
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  saveCurrentHousePreset() {
+    const name = (this.presetNameInput || '').trim();
+    if (!name) {
+      this.presetNotice = 'Enter a preset name first.';
+      Haptics.error();
+      this.render();
+      return;
+    }
+    const saved = StorageManager.saveHousePreset(name, this.setup);
+    if (saved) {
+      this.presetNameInput = '';
+      this.presetNotice = `✓ Saved preset “${saved.name}” — available on Floor tab!`;
+      SoundFX.playChipClack(); Haptics.trade();
+      this.render();
+    }
+  },
+  loadHousePreset(id) {
+    const preset = StorageManager.loadHousePresets().find(p => p.id === id);
+    if (!preset || !preset.config) return;
+    const c = preset.config;
+    this.setup.scenarioId = 'classic';
+    this.setup.mode = c.mode || 'ai';
+    this.setup.playerCount = c.playerCount || 6;
+    this.setup.difficulty = c.difficulty || 'pro';
+    this.setup.totalPeriods = c.totalPeriods || 10;
+    this.setup.turnsPerRound = c.turnsPerRound || 3;
+    this.setup.startingCash = c.startingCash || 500000;
+    this.setup.poolMode = c.poolMode || 'deep';
+    this.setup.preset = c.preset || 'balanced8';
+    this.setup.selectedCompanies = Array.isArray(c.selectedCompanies) ? [...c.selectedCompanies] : [...COMPANY_PRESETS.balanced8];
+    this.setup.wildPackEnabled = !!c.wildPackEnabled;
+    this.setup.enabledWilds = Array.isArray(c.enabledWilds) ? [...c.enabledWilds] : [...WILD_IDS];
+    this.setup.goldEnabled = !!c.goldEnabled;
+    this.setup.macroEnabled = !!c.macroEnabled;
+    this.setup.marginEnabled = !!c.marginEnabled;
+    this.setup.coachEnabled = !!c.coachEnabled;
+    this.setup.volatilityMult = c.volatilityMult || 1.0;
+    this.setup.bearTilt = !!c.bearTilt;
+    if (Array.isArray(c.seatTypes) && c.seatTypes.length >= 8) this.setup.seatTypes = [...c.seatTypes];
+    if (Array.isArray(c.seatDiffs) && c.seatDiffs.length >= 8) this.setup.seatDiffs = [...c.seatDiffs];
+    this.presetNotice = `✓ Loaded “${preset.name}”`;
+    this.setupTab = 'floor';
+    SoundFX.playChipClack(); Haptics.trade();
+    this.render();
+  },
+  deleteHousePreset(id) {
+    StorageManager.deleteHousePreset(id);
+    this.presetNotice = 'Preset removed.';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  nextCoachStep() {
+    if (this.coachStep < 3) { this.coachStep++; }
+    else { this.coachDismissed = true; }
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  prevCoachStep() {
+    this.coachStep = Math.max(0, this.coachStep - 1);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  skipCoach() {
+    this.coachDismissed = true;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  exportFullProfileBackup() {
+    const fname = StorageManager.exportFullProfileJSON();
+    const msg = fname ? `✓ Exported ${fname}` : 'Could not export profile backup.';
+    this.matchMenuStatus = msg;
+    this.profileNotice = msg;
+    SoundFX.playChipClack(); Haptics.trade();
+    this.render();
+  },
   setSetup(k, v) {
     this.setup[k] = v;
     if (['totalPeriods', 'startingCash', 'goldEnabled', 'macroEnabled', 'marginEnabled', 'wildPackEnabled'].includes(k)) {
@@ -3578,10 +3987,29 @@ const UI = {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || ''));
+        if (StorageManager.isFullProfileBackup(parsed)) {
+          const ok = StorageManager.importFullProfile(parsed);
+          if (ok) {
+            const st = StorageManager.loadSettings();
+            ThemeManager.apply(st.theme);
+            SoundFX.enabled = st.sound !== false;
+            Haptics.enabled = st.haptics !== false;
+            if (Array.isArray(st.playerNames) && st.playerNames.length >= 8) this.setup.names = [...st.playerNames];
+            if (Array.isArray(st.playerAvatars) && st.playerAvatars.length >= 8) this.setup.avatars = [...st.playerAvatars];
+            const msg = '✓ Full Career Profile restored (Hall of Fame, Records, Badges & Presets)!';
+            this.importNotice = msg;
+            this.matchMenuStatus = msg;
+            this.profileNotice = msg;
+            SoundFX.playAchievement(); Haptics.achievement();
+            this.render();
+            return;
+          }
+        }
         const env = StorageManager.normalizeImport(parsed);
         if (!env) {
-          this.importNotice = 'Invalid save file — please select a Stock Exchange v5.5 JSON backup.';
+          this.importNotice = 'Invalid JSON — pick a Stock Exchange Match Save or Full Profile Backup.';
           this.matchMenuStatus = this.importNotice;
+          this.profileNotice = this.importNotice;
           Haptics.error();
           this.render();
           return;
@@ -3610,12 +4038,16 @@ const UI = {
     const vRank = ranked.findIndex(p => p.idx === viewer.idx) + 1;
     const beatingRivals = ranked.slice(0, vRank - 1).filter(p => p.isAI).map(p => p.name);
 
-    StorageManager.recordMatchOutcome({
-      outcome: 'forfeit',
-      netWorth: engine.getPlayerNetWorth(viewer),
-      stockPnLMap: engine.getPlayerStockPnLMap(viewer),
-      beatingRivals
-    });
+    const isSolo = s.config.mode === 'ai';
+    if (isSolo) {
+      StorageManager.recordMatchOutcome({
+        outcome: 'forfeit',
+        netWorth: engine.getPlayerNetWorth(viewer),
+        stockPnLMap: engine.getPlayerStockPnLMap(viewer),
+        beatingRivals,
+        isSolo: true
+      });
+    }
     StorageManager.clearActive();
     this.forfeitStage = 'postmortem';
     this.revealRivalHands = false;

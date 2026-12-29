@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6a PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6b PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -554,6 +554,7 @@ class GameEngine {
       goldEnabled = false,
       macroEnabled = false,
       marginEnabled = false,
+      coachEnabled = false,
       volatilityMult = 1.0,
       bearTilt = false,
       scenarioId = 'classic',
@@ -605,6 +606,8 @@ class GameEngine {
     const players = [];
     const chairmanships = {};
     const vetoesUsed = {};
+    const marginBorrowed = {};
+    const bankruptcyHits = {};
     let botCounter = 0;
 
     for (let i = 0; i < playerCount; i++) {
@@ -663,6 +666,8 @@ class GameEngine {
       });
       chairmanships[i] = 0;
       vetoesUsed[i] = 0;
+      marginBorrowed[i] = 0;
+      bankruptcyHits[i] = 0;
     }
 
     const humanCount = players.filter(p => !p.isAI).length;
@@ -686,6 +691,7 @@ class GameEngine {
         goldEnabled: !!goldEnabled,
         macroEnabled: !!macroEnabled,
         marginEnabled: !!marginEnabled,
+        coachEnabled: !!coachEnabled,
         volatilityMult: Number(volatilityMult) || 1.0,
         bearTilt: !!bearTilt,
         scenarioId: scenarioId || 'classic',
@@ -719,6 +725,8 @@ class GameEngine {
       stats: {
         chairmanships,
         vetoesUsed,
+        marginBorrowed,
+        bankruptcyHits,
         bestPeriodGain: { playerIdx: 0, gain: -Infinity, period: 1 }
       },
       matchMetrics: {
@@ -768,6 +776,10 @@ class GameEngine {
     if (!parsed.config.turnsPerRound) parsed.config.turnsPerRound = 3;
     if (typeof parsed.tapeSeq !== 'number') parsed.tapeSeq = (parsed.floorTape || []).length;
     if (!Array.isArray(parsed.lastMarginNotes)) parsed.lastMarginNotes = [];
+    if (parsed.stats) {
+      if (!parsed.stats.marginBorrowed) parsed.stats.marginBorrowed = {};
+      if (!parsed.stats.bankruptcyHits) parsed.stats.bankruptcyHits = {};
+    }
     (parsed.players || []).forEach(p => {
       if (typeof p.loan !== 'number') p.loan = 0;
       if (typeof p.lastSeenTapeSeq !== 'number') p.lastSeenTapeSeq = 0;
@@ -1133,6 +1145,9 @@ class GameEngine {
         if (amt <= 0) return { ok: false };
         p.cash += amt;
         p.loan = (p.loan || 0) + amt;
+        if (s.stats && s.stats.marginBorrowed) {
+          s.stats.marginBorrowed[p.idx] = (s.stats.marginBorrowed[p.idx] || 0) + amt;
+        }
         const msg = `🏦 ${p.icon} ${p.name} borrowed ${formatINR(amt, true)} Margin Loan (Total Debt: ${formatINR(p.loan, true)}).`;
         this.logTape(p, `Borrowed ${formatINR(amt, true)} Margin`, 'brass');
         return { ok: true, msg, tone: 'brass', events };
@@ -1521,6 +1536,9 @@ class GameEngine {
               pos.realizedPnL -= lostCost;
               pos.shares = 0;
               pos.totalCost = 0;
+              if (s.stats && s.stats.bankruptcyHits) {
+                s.stats.bankruptcyHits[pl.idx] = (s.stats.bankruptcyHits[pl.idx] || 0) + lostCost;
+              }
               if (pl.vault.debentures > 0 && lostCost > 0) {
                 const claim = {
                   id: `cl_${s.period}_${pl.idx}_${comp.id}`,
@@ -1616,6 +1634,246 @@ class GameEngine {
       if (traded) map[cid] = total;
     });
     return map;
+  }
+
+  // --- v5.6b: "MY HAND ONLY" SIMULATOR (ZERO RIVAL SPOILERS) ---
+  simulateHandOnly(playerIdx) {
+    const s = this.state;
+    const p = s.players[playerIdx];
+    if (!p) return null;
+    const signals = AIController.getHandSignals(this, p);
+    const currentNetWorth = this.getPlayerNetWorth(p);
+    let projEquity = 0;
+    let projShortPnL = 0;
+    const rows = [];
+
+    this.getTradeableIds().forEach(cid => {
+      const comp = s.companies[cid];
+      const pos = p.positions[cid];
+      const sig = signals[cid] || { sum: 0, count: 0, cards: [] };
+      const role = this.getPlayerRole(p.idx, cid);
+      let simClose = comp.price;
+      let deltaDisplay = 0;
+      let insolvent = false;
+      let vetoSaved = 0;
+
+      if (comp.isGold) {
+        const macroPct = s.config.macroEnabled ? getMacroGoldPct(s.currentMacro) : 0;
+        const totPct = sig.sum + macroPct;
+        const rawDelta = Math.round((comp.openPrice * totPct / 100) / 5) * 5;
+        simClose = Math.max(GOLD_DEF.minPrice, comp.openPrice + rawDelta);
+        deltaDisplay = totPct;
+      } else if (!comp.suspended) {
+        let handNet = sig.sum;
+        // If player holds Chairman/Director seat & has a negative own card, preview best own veto
+        if (role && pos.shares > 0) {
+          const neg = sig.cards.filter(d => d < 0).sort((a, b) => a - b);
+          if (neg.length > 0) {
+            vetoSaved = Math.abs(neg[0]);
+            handNet -= neg[0];
+          }
+        }
+        const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
+        let netDelta = handNet + macroDelta;
+        if (comp.circuitBreaker && Math.abs(netDelta) > 15) {
+          netDelta = Math.max(-15, Math.min(15, netDelta));
+        }
+        if (comp.price + netDelta <= 0) {
+          insolvent = true;
+          simClose = 0;
+        } else {
+          simClose = comp.price + netDelta;
+        }
+        deltaDisplay = netDelta;
+      }
+
+      const curVal = (pos?.shares || 0) * comp.price;
+      const simVal = insolvent ? 0 : (pos?.shares || 0) * simClose;
+      projEquity += simVal;
+
+      const shorts = (p.vault.shorts || []).filter(sh => sh.companyId === cid);
+      shorts.forEach(sh => {
+        projShortPnL += (sh.shortPrice - simClose) * sh.qty;
+      });
+
+      if ((pos?.shares || 0) > 0 || shorts.length > 0 || sig.count > 0) {
+        rows.push({
+          id: cid,
+          name: comp.name,
+          color: comp.color,
+          isGold: !!comp.isGold,
+          shares: pos?.shares || 0,
+          nowPrice: comp.price,
+          simPrice: insolvent ? 0 : simClose,
+          deltaDisplay,
+          valDiff: simVal - curVal,
+          insolvent,
+          suspended: !!comp.suspended,
+          vetoSaved
+        });
+      }
+    });
+
+    const marginInterest = (s.config.marginEnabled && p.loan > 0)
+      ? Math.max(1000, Math.round((p.loan * MARGIN_INTEREST_RATE) / 1000) * 1000)
+      : 0;
+
+    const projCash = Math.max(0, p.cash + projShortPnL - marginInterest);
+    const projNetWorth = projCash + projEquity - (p.loan || 0);
+    const diff = projNetWorth - currentNetWorth;
+    const diffPct = currentNetWorth > 0 ? (diff / currentNetWorth) * 100 : 0;
+
+    // Prioritize held assets first, then largest absolute impact
+    rows.sort((a, b) => ((b.shares > 0 ? 1 : 0) - (a.shares > 0 ? 1 : 0)) || (Math.abs(b.valDiff) - Math.abs(a.valDiff)));
+
+    return {
+      currentNetWorth,
+      projNetWorth,
+      diff,
+      diffPct,
+      projShortPnL,
+      marginInterest,
+      rows
+    };
+  }
+
+  // --- v5.6b: ENDGAME AWARDS CEREMONY (SUPERLATIVES) ---
+  computeMatchAwards() {
+    const s = this.state;
+    if (!s || !Array.isArray(s.players) || s.players.length === 0) return [];
+    const awards = [];
+    const players = s.players;
+
+    // 1. 👑 Boardroom Boss — Most Chairman periods
+    let bestChair = null, bestChairVal = 0;
+    players.forEach(p => {
+      const c = (s.stats.chairmanships && s.stats.chairmanships[p.idx]) || 0;
+      if (c > bestChairVal) { bestChairVal = c; bestChair = p; }
+    });
+    if (bestChair && bestChairVal >= 1) {
+      awards.push({
+        id: 'boardroom_boss', icon: '👑', title: 'Boardroom Boss',
+        playerIdx: bestChair.idx, playerName: bestChair.name, playerIcon: bestChair.icon,
+        detail: `${bestChairVal} Chairman period${bestChairVal === 1 ? '' : 's'}`
+      });
+    }
+
+    // 2. ⚖️ Veto Assassin — Most Showdown vetoes
+    let bestVeto = null, bestVetoVal = 0;
+    players.forEach(p => {
+      const v = (s.stats.vetoesUsed && s.stats.vetoesUsed[p.idx]) || 0;
+      if (v > bestVetoVal) { bestVetoVal = v; bestVeto = p; }
+    });
+    if (bestVeto && bestVetoVal >= 1) {
+      awards.push({
+        id: 'veto_assassin', icon: '⚖️', title: 'Veto Assassin',
+        playerIdx: bestVeto.idx, playerName: bestVeto.name, playerIcon: bestVeto.icon,
+        detail: `${bestVetoVal} card${bestVetoVal === 1 ? '' : 's'} vetoed`
+      });
+    }
+
+    // 3. 🚀 Multibagger Hunter — Highest single-stock % gain (held or sold)
+    let bestMB = null, bestMBPct = 24, bestMBName = '';
+    players.forEach(p => {
+      this.getTradeableIds().forEach(cid => {
+        const comp = s.companies[cid];
+        const pos = p.positions[cid];
+        if (pos && pos.shares > 0 && pos.totalCost > 0) {
+          const avg = pos.totalCost / pos.shares;
+          const pct = Math.round(((comp.price - avg) / avg) * 100);
+          if (pct > bestMBPct) { bestMBPct = pct; bestMB = p; bestMBName = comp.name; }
+        }
+      });
+      // Also inspect profitable sells vs earliest buy price
+      const buysByCid = {};
+      (p.trades || []).forEach(tr => {
+        if (tr.type === 'BUY') {
+          if (!buysByCid[tr.companyId] || tr.price < buysByCid[tr.companyId]) buysByCid[tr.companyId] = tr.price;
+        } else if (tr.type === 'SELL' && buysByCid[tr.companyId] > 0) {
+          const pct = Math.round(((tr.price - buysByCid[tr.companyId]) / buysByCid[tr.companyId]) * 100);
+          if (pct > bestMBPct) {
+            bestMBPct = pct; bestMB = p;
+            bestMBName = s.companies[tr.companyId]?.name || tr.companyId;
+          }
+        }
+      });
+    });
+    if (bestMB) {
+      awards.push({
+        id: 'multibagger_hunter', icon: '🚀', title: 'Multibagger Hunter',
+        playerIdx: bestMB.idx, playerName: bestMB.name, playerIcon: bestMB.icon,
+        detail: `${bestMBName} +${bestMBPct}%`
+      });
+    }
+
+    // 4. 💎 Diamond Hands — Highest final equity with minimal selling
+    const diamondCands = players
+      .map(p => ({
+        p,
+        equity: this.getPlayerEquity(p),
+        sells: (p.trades || []).filter(t => t.type === 'SELL').length,
+        buys: (p.trades || []).filter(t => t.type === 'BUY').length
+      }))
+      .filter(x => x.equity >= 100000 && x.buys >= 1)
+      .sort((a, b) => (a.sells - b.sells) || (b.equity - a.equity));
+    if (diamondCands.length > 0) {
+      const dh = diamondCands[0];
+      awards.push({
+        id: 'diamond_hands', icon: '💎', title: 'Diamond Hands',
+        playerIdx: dh.p.idx, playerName: dh.p.name, playerIcon: dh.p.icon,
+        detail: `${dh.sells === 0 ? '0 sells' : `${dh.sells} sell${dh.sells === 1 ? '' : 's'}`} · ${formatINR(dh.equity, true)} held`
+      });
+    }
+
+    // 5. 📉 Bag Holder — Worst single-stock loss or bankruptcy hit
+    let worstP = null, worstLoss = -20000, worstStock = '';
+    players.forEach(p => {
+      const pnlMap = this.getPlayerStockPnLMap(p);
+      Object.entries(pnlMap).forEach(([cid, val]) => {
+        if (val < worstLoss) {
+          worstLoss = val;
+          worstP = p;
+          worstStock = s.companies[cid]?.name || cid;
+        }
+      });
+    });
+    if (worstP) {
+      awards.push({
+        id: 'bag_holder', icon: '📉', title: 'Bag Holder',
+        playerIdx: worstP.idx, playerName: worstP.name, playerIcon: worstP.icon,
+        detail: `${worstStock} ${formatINR(worstLoss, true)}`
+      });
+    }
+
+    // 6. Optional bonus: 🏦 Leverage Daredevil (if Margin enabled & borrowed >= 1L)
+    if (s.config.marginEnabled && s.stats.marginBorrowed) {
+      let topLev = null, topLevAmt = 99999;
+      players.forEach(p => {
+        const amt = s.stats.marginBorrowed[p.idx] || 0;
+        if (amt > topLevAmt) { topLevAmt = amt; topLev = p; }
+      });
+      if (topLev) {
+        awards.push({
+          id: 'leverage_king', icon: '🏦', title: 'Margin Daredevil',
+          playerIdx: topLev.idx, playerName: topLev.name, playerIcon: topLev.icon,
+          detail: `Borrowed ${formatINR(topLevAmt, true)}`
+        });
+      }
+    }
+
+    // Fallback if fewer than 3 awards triggered: Cash Baron
+    if (awards.length < 3) {
+      const cashKing = [...players].sort((a, b) => b.cash - a.cash)[0];
+      if (cashKing) {
+        awards.push({
+          id: 'cash_baron', icon: '💵', title: 'Cash Baron',
+          playerIdx: cashKing.idx, playerName: cashKing.name, playerIcon: cashKing.icon,
+          detail: `${formatINR(cashKing.cash, true)} liquid cash`
+        });
+      }
+    }
+
+    return awards.slice(0, 5);
   }
 }
 

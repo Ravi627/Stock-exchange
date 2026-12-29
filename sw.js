@@ -1,6 +1,6 @@
-/* Stock Exchange — Tabletop Edition v5.6.0 Service Worker */
-const CACHE_NAME = 'stock-exchange-v5.6.0';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.0';
+/* Stock Exchange — Tabletop Edition v5.6.1 Service Worker */
+const CACHE_NAME = 'stock-exchange-v5.6.1';
+const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.1';
 
 const CORE_ASSETS = [
   './',

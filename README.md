@@ -1,16 +1,14 @@
-# Stock Exchange — Tabletop Edition (v5.6a PWA)
+# Stock Exchange — Tabletop Edition (v5.6b PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian **Zephyr Stock Exchange** board game.
 
-## What's New in v5.6a (Batch 1)
-- **Hybrid Tables & Seat Roster:** Mix Humans and AI Bots freely across 2–8 seats (*Solo AI*, *Pass & Play*, or *Hybrid*).
-- **Custom Human Avatars & Mixed AI Difficulty:** Tap any human avatar to cycle 12 icons (persisted locally), and set each AI seat independently to *Casual*, *Pro*, or *Big Bull*.
-- **Privacy Curtain Brief:** Multi-human floors show active Macro Headlines plus up to 4 rival moves made *"Since Your Last Turn"* before revealing hands.
-- **Per-Match Expansion Switches:** Toggle **🥇 Gold Bullion** (`₹100` base, `±15%–25%` volatility, unlimited supply, `₹25` floor), **📰 Macro Market Headlines** (10 RBI/SEBI/Budget/Global events), and **🏦 Margin Loans** (borrow up to 50% equity, 10% round interest, Margin Call forced liquidation).
-- **4 Challenge Scenarios:** One-tap presets for *1992 Bull Run*, *2008 Crash Survival*, *Penny Millionaire*, and *5-Round Blitz*.
-- **Cloudflare Pages `_headers` + `sw.js` (`v5.6.0`):** Prevents edge caching of `sw.js` so installed phones pick up future updates automatically.
-
-## Deploy to GitHub Pages / Cloudflare Pages
-1. Replace all files in your repository root with the contents of this archive (keep `icons/` folder and `_headers` in root).
-2. Commit & push to `main` — Cloudflare Pages will deploy automatically.
-3. Open your site once while online; `sw.js` (`stock-exchange-v5.6.0`) updates your installed PWA automatically.
+## What's New in v5.6b (Batch 2 + UX De-Clutter)
+- **Compact 3-Tab Setup Lobby (`🏛️ Floor` | `⚙️ Rules` | `🏢 Stocks`) + Pinned Launch Footer:** Eliminates multi-page pre-game scrolling while keeping every setting 1 tap away.
+- **Obvious Visual Avatar Picker:** Every human seat displays a brass-framed avatar button with a `✎` edit badge that opens a 4×3 visual Avatar Picker modal (12 saved avatars).
+- **🎓 Interactive First-Round Coach Toggle:** Skippable 4-step guided spotlight during Period 1 (*Hand Signals → Trade Slip → Trumps & Bank → Showdown Vetoes*).
+- **🍩 Portfolio Allocation Donut & 🔮 “My Hand Only” Simulator:** Inside `📈 ROI`, inspect a live SVG asset-mix donut chart and preview projected closing prices & net worth using only your own private hand + active Macro Headline (zero rival spoilers).
+- **🏅 Endgame Awards Ceremony:** Post-game superlatives (*👑 Boardroom Boss*, *⚖️ Veto Assassin*, *🚀 Multibagger Hunter*, *💎 Diamond Hands*, *📉 Bag Holder*, *🏦 Margin Daredevil*) rendered on the Endgame screen, Copy Text, and stamped directly onto the **WhatsApp PNG Scorecard**.
+- **💾 Full Career Profile Backup / Restore:** One-tap export & smart auto-detecting import for Hall of Fame, Record Book, Achievements, Daily Market history, Custom Names, Avatars, and House Rules Presets.
+- **🔥 Current Win Streak + Party Streak Guard:** Displays both Active & Best Solo Win Streaks in Hall of Fame, keeping Pass & Play and Hybrid games from altering Solo streaks.
+- **📋 Custom House Rules Presets:** Save, load, and delete your favorite custom setups with 1 tap.
+- **Auto-Update PWA (`sw.js` `v5.6.1` + Cloudflare `_headers`).**
