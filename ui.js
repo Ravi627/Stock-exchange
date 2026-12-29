@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6c PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6d PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -78,6 +78,7 @@ const UI = {
 
   // M4 & v5.6b State
   iosInstallOpen: false,
+  installBannerDismissed: false,
   marginModalOpen: false,
   setupTab: 'floor',        // 'floor' | 'rules' | 'stocks'
   avatarPickerSeat: null,   // null | seat index (0..7)
@@ -1293,7 +1294,7 @@ const UI = {
           <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
-              v5.6c · Bridge PWA
+              v5.6d · Bridge PWA
             </span>
             <div class="flex items-center gap-1.5">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
@@ -1316,6 +1317,19 @@ const UI = {
               `).join('')}
             </div>
           </div>
+
+          ${canInstall && !this.installBannerDismissed ? `
+            <div class="rounded-xl px-2.5 py-2 bg-gradient-to-r from-emerald-900/95 to-[#163D2F]/95 border border-emerald-400/70 flex items-center justify-between gap-2 shadow-lg">
+              <div class="min-w-0">
+                <div class="text-[10.5px] font-extrabold text-emerald-100 leading-tight">📲 Install Stock Exchange App</div>
+                <div class="text-[9.5px] text-emerald-200/85 truncate">${PWAManager.hasNativeInstallPrompt() ? '1-tap native install · Works offline full-screen' : 'Add to Home Screen · Instant offline play'}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="UI.handleInstallApp()" class="px-2.5 py-1.5 rounded-lg bg-emerald-400 text-[#0B2A15] text-[10px] font-extrabold uppercase shadow">Install</button>
+                <button onclick="UI.dismissInstallBanner()" class="w-6 h-6 rounded-lg bg-black/25 text-white/75 text-[10px] font-bold" title="Dismiss">✕</button>
+              </div>
+            </div>
+          ` : ''}
 
           ${this.renderSavedMatchBanner()}
           ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
@@ -3474,21 +3488,46 @@ const UI = {
     `;
   },
 
-  // --- M4: iOS ADD TO HOME SCREEN GUIDE MODAL ---
+  // --- M4/v5.6d: UNIVERSAL INSTALL GUIDE MODAL (iOS / ANDROID CHROME / SAMSUNG INTERNET) ---
   renderIOSInstallModal() {
+    const ua = navigator.userAgent || '';
+    const isIOS = PWAManager.isIOS;
+    const isSamsung = /SamsungBrowser/i.test(ua);
+    const title = isIOS
+      ? '📲 Install on iPhone / iPad'
+      : isSamsung
+        ? '📲 Install in Samsung Internet'
+        : '📲 Install on Android Chrome';
+    const stepsHtml = isIOS
+      ? `
+          <li>Tap the <b>Share</b> button (square with upward arrow) in Safari’s toolbar.</li>
+          <li>Scroll down and tap <b>“Add to Home Screen”</b>.</li>
+          <li>Tap <b>Add</b> — Stock Exchange launches full-screen offline!</li>
+        `
+      : isSamsung
+        ? `
+          <li>Tap the <b>Download / Install</b> icon in the address bar, or tap <b>☰ Menu</b> at the bottom.</li>
+          <li>Tap <b>“Add page to” → “Home screen”</b> (or <b>Apps screen</b>).</li>
+          <li>Tap <b>Install</b> — launches full-screen with haptics & offline cache!</li>
+        `
+        : `
+          <li>Tap the <b>⋮ Menu</b> (top-right corner of Chrome).</li>
+          <li>Tap <b>“Install app”</b> (or <b>“Add to Home screen” → “Install”</b>).</li>
+          <li>Tap <b>Install</b> — Stock Exchange installs as an offline full-screen app!</li>
+        `;
+
     return `
       <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeIOSInstall()">
         <div class="ledger-paper w-full max-w-[380px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
           <div class="flex items-center justify-between">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">📲 Install on iPhone / iPad</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">${title}</h3>
             <button onclick="UI.closeIOSInstall()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <ol class="mt-3 space-y-2 text-xs text-stone-800 list-decimal pl-4 leading-relaxed">
-            <li>Tap the <b>Share</b> button (square with upward arrow) in Safari’s toolbar.</li>
-            <li>Scroll down and tap <b>“Add to Home Screen”</b>.</li>
-            <li>Tap <b>Add</b> — Stock Exchange launches full-screen offline!</li>
+            ${stepsHtml}
           </ol>
-          <button onclick="UI.closeIOSInstall()" class="btn-brass mt-4 w-full py-2.5 rounded-xl font-extrabold text-xs uppercase">Got It</button>
+          <p class="mt-2.5 text-[10px] text-stone-600">Once installed, the app runs straight from your phone’s storage and only checks for updates on launch.</p>
+          <button onclick="UI.closeIOSInstall()" class="btn-brass mt-3.5 w-full py-2.5 rounded-xl font-extrabold text-xs uppercase">Got It</button>
         </div>
       </div>
     `;
@@ -3499,7 +3538,7 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6c Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6d Rules</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
@@ -4143,13 +4182,15 @@ const UI = {
 
   // --- M4: PWA Install Handlers ---
   async handleInstallApp() {
+    SoundFX.playCardFlick(); Haptics.tap();
     const res = await PWAManager.triggerInstall();
-    if (res === 'ios') {
+    if (res === 'ios' || res === 'manual') {
       this.matchMenuOpen = false;
       this.iosInstallOpen = true;
       this.render();
     }
   },
+  dismissInstallBanner() { this.installBannerDismissed = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeIOSInstall() { this.iosInstallOpen = false; this.render(); },
 
   // --- Trump & Option Modal Handlers ---

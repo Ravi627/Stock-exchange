@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.6c PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6d PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback

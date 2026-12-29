@@ -1,15 +1,16 @@
-/* Stock Exchange — Tabletop Edition v5.6c (Bridge Mode Service Worker) */
-const APP_VERSION = '5.6.2';
-const CACHE_NAME = 'stock-exchange-v5.6.2';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.2';
+/* Stock Exchange — Tabletop Edition v5.6d (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.6.3';
+const CACHE_NAME = 'stock-exchange-v5.6.3';
+const RUNTIME_CACHE = 'stock-exchange-runtime-v5.6.3';
 
+// NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
+// Pretty URLs returns a 308 redirect for '/index.html', which Chrome rejects on SW navigate.
 const CORE_ASSETS = [
   './',
-  './index.html',
-  './styles.css?v=5.6.2',
-  './engine.js?v=5.6.2',
-  './meta.js?v=5.6.2',
-  './ui.js?v=5.6.2',
+  './styles.css?v=5.6.3',
+  './engine.js?v=5.6.3',
+  './meta.js?v=5.6.3',
+  './ui.js?v=5.6.3',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -17,11 +18,30 @@ const CORE_ASSETS = [
   './icons/icon-maskable-512.png'
 ];
 
+// Strip 'redirected' flag from any Response so Chrome never throws ERR_FAILED on navigate
+async function cleanResponse(res) {
+  if (!res || !res.redirected) return res;
+  const body = await res.clone().arrayBuffer();
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.all(
+        CORE_ASSETS.map(async (asset) => {
+          const res = await fetch(asset, { cache: 'no-cache' });
+          if (res && res.ok) {
+            const cleaned = await cleanResponse(res);
+            await cache.put(asset, cleaned);
+          }
+        })
+      );
+    }).then(() => self.skipWaiting())
   );
 });
 
@@ -49,26 +69,31 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // 1. version.json: ALWAYS bypass cache (tiny ~60-byte launch check)
+  // 1. version.json: ALWAYS bypass cache (tiny ~45-byte launch check)
   if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) {
     event.respondWith(fetch(req, { cache: 'no-store' }));
     return;
   }
 
-  // 2. Navigation requests: Cache-First for instant offline launch
+  // 2. Navigation requests: Cache-First on canonical './' with redirect-safe fallback
   if (req.mode === 'navigate') {
-    event.respondWith(
-      caches.match('./index.html').then((cached) => {
-        if (cached) return cached;
-        return fetch(req, { cache: 'no-cache' }).then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
-          }
-          return res;
-        });
-      })
-    );
+    event.respondWith((async () => {
+      const cached = await caches.match('./');
+      if (cached && !cached.redirected) return cached;
+      try {
+        const netRes = await fetch('./', { cache: 'no-cache' });
+        if (netRes && netRes.ok) {
+          const cleaned = await cleanResponse(netRes);
+          const cache = await caches.open(CACHE_NAME);
+          cache.put('./', cleaned.clone());
+          return cleaned;
+        }
+        return netRes;
+      } catch (err) {
+        if (cached) return cleanResponse(cached);
+        throw err;
+      }
+    })());
     return;
   }
 
@@ -77,10 +102,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
-        return fetch(req).then((res) => {
+        return fetch(req).then(async (res) => {
           if (res && res.ok) {
-            const copy = res.clone();
+            const cleaned = await cleanResponse(res);
+            const copy = cleaned.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+            return cleaned;
           }
           return res;
         });
