@@ -127,6 +127,11 @@ const QuipEngine = {
       'Dalal Street bows to the Big Bull!',
       'Printing Lakhs while everyone else is guessing!',
       'Did you see that settlement? Pure textbook tape-reading.'
+    ],
+    margin_call: [
+      'Margin call?! The Bank just liquidated their stack!',
+      'Too much leverage on Dalal Street — ouch!',
+      'Never bet borrowed Lakhs against a bear wave!'
     ]
   },
 
@@ -182,10 +187,11 @@ const StorageManager = {
   ACHIEVEMENTS_KEY: 'se_v55_achievements',
   DAILY_KEY:        'se_v55_daily_results',
 
-  // --- Settings (Theme, Haptics, Sound, Custom Player Names) ---
+  // --- Settings (Theme, Haptics, Sound, Custom Player Names & Avatars) ---
   loadSettings() {
     const defaultNames = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
-    const defaults = { theme: 'emerald', haptics: true, sound: true, playerNames: defaultNames };
+    const defaultAvatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'];
+    const defaults = { theme: 'emerald', haptics: true, sound: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
     try {
       const raw = localStorage.getItem(this.SETTINGS_KEY);
       if (!raw) return defaults;
@@ -193,7 +199,10 @@ const StorageManager = {
       const names = Array.isArray(parsed.playerNames)
         ? defaultNames.map((d, i) => (typeof parsed.playerNames[i] === 'string' && parsed.playerNames[i].trim() ? parsed.playerNames[i] : d))
         : defaultNames;
-      return { ...defaults, ...parsed, playerNames: names };
+      const avatars = Array.isArray(parsed.playerAvatars)
+        ? defaultAvatars.map((d, i) => (typeof parsed.playerAvatars[i] === 'string' && parsed.playerAvatars[i].trim() ? parsed.playerAvatars[i] : d))
+        : defaultAvatars;
+      return { ...defaults, ...parsed, playerNames: names, playerAvatars: avatars };
     } catch (e) {
       return defaults;
     }
@@ -211,7 +220,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.5',
+        version: '5.6a',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -357,9 +366,10 @@ const StorageManager = {
     let nemesisStock = null;
     if (stockEntries.length > 0) {
       const sorted = [...stockEntries].sort((a, b) => b[1] - a[1]);
-      if (sorted[0][1] > 0) luckiestStock = { id: sorted[0][0], name: COMPANY_MAP[sorted[0][0]]?.name || sorted[0][0], pnl: sorted[0][1] };
+      const labelOf = id => (id === 'GOLD' ? 'Gold Bullion' : (COMPANY_MAP[id]?.name || id));
+      if (sorted[0][1] > 0) luckiestStock = { id: sorted[0][0], name: labelOf(sorted[0][0]), pnl: sorted[0][1] };
       const worst = sorted[sorted.length - 1];
-      if (worst[1] < 0) nemesisStock = { id: worst[0], name: COMPANY_MAP[worst[0]]?.name || worst[0], pnl: worst[1] };
+      if (worst[1] < 0) nemesisStock = { id: worst[0], name: labelOf(worst[0]), pnl: worst[1] };
     }
 
     const rivalEntries = Object.entries(stats.rivalLosses || {}).sort((a, b) => b[1] - a[1]);
@@ -583,14 +593,16 @@ const ShareCardBuilder = {
   buildText(state) {
     const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
     const cfg = state.config;
-    const isPassPlay = cfg.mode === 'passplay';
+    const isPassPlay = cfg.mode === 'passplay' || cfg.mode === 'hybrid';
     const focus = isPassPlay ? ranked[0] : state.players[0];
     const rank = ranked.findIndex(p => p.idx === focus.idx) + 1;
     const nw = engine.getPlayerNetWorth(focus);
     const roi = ((nw - focus.startingCash) / focus.startingCash) * 100;
-    const diffLabel = isPassPlay
-      ? 'Pass & Play'
-      : cfg.difficulty === 'bigbull' ? 'Big Bull' : cfg.difficulty === 'pro' ? 'Dalal St. Pro' : 'Casual';
+    const diffLabel = cfg.mode === 'hybrid'
+      ? 'Hybrid Floor'
+      : cfg.mode === 'passplay'
+        ? 'Pass & Play'
+        : cfg.difficulty === 'bigbull' ? 'Big Bull' : cfg.difficulty === 'pro' ? 'Dalal St. Pro' : 'Casual';
 
     const headerTag = cfg.isDaily
       ? `📅 Daily Market (${formatDailyDateLabel(cfg.dailyDate)})`
@@ -689,7 +701,7 @@ const ShareCardBuilder = {
     const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
     const winner = ranked[0];
     const cfg = state.config;
-    const isPassPlay = cfg.mode === 'passplay';
+    const isPassPlay = cfg.mode === 'passplay' || cfg.mode === 'hybrid';
     const focus = isPassPlay ? winner : state.players[0];
     const focusRank = ranked.findIndex(p => p.idx === focus.idx) + 1;
     const winnerNw = engine.getPlayerNetWorth(winner);
@@ -704,9 +716,11 @@ const ShareCardBuilder = {
     ctx.font = '800 62px "Playfair Display", Georgia, serif';
     ctx.fillText('Stock Exchange', W / 2, 170);
 
-    const diffLabel = isPassPlay
-      ? 'PASS & PLAY'
-      : cfg.difficulty === 'bigbull' ? 'BIG BULL' : cfg.difficulty === 'pro' ? 'DALAL ST. PRO' : 'CASUAL';
+    const diffLabel = cfg.mode === 'hybrid'
+      ? 'HYBRID FLOOR'
+      : cfg.mode === 'passplay'
+        ? 'PASS & PLAY'
+        : cfg.difficulty === 'bigbull' ? 'BIG BULL' : cfg.difficulty === 'pro' ? 'DALAL ST. PRO' : 'CASUAL';
     const modePillText = cfg.isDaily
       ? `DAILY MARKET  ·  ${formatDailyDateLabel(cfg.dailyDate).toUpperCase()}  ·  8-STOCK`
       : `${cfg.activeCompanyIds.length}-STOCK FLOOR  ·  ${cfg.totalPeriods} ROUNDS  ·  ${diffLabel}${cfg.wildPackEnabled ? '  ·  WILDS ON' : ''}`;
@@ -920,7 +934,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.5.1`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.6a`, W / 2, H - 62);
 
     return canvas;
   },

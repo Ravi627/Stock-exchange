@@ -1,11 +1,12 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.5 PWA)
- * engine.js — Core Rules, Seeded PRNG, SoundFX, Haptics, GameEngine,
- *             AIController & PlaybackController
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6a PWA)
+ * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
+ *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
+ *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
  **************************************************************************/
 
 // ========================================================================
-// 1. COMPANY_ROSTER (15 INDIAN COMPANIES) & TRUMP_DEFS (CLASSIC + WILD)
+// 1. COMPANY_ROSTER, GOLD_DEF, MACRO_EVENTS, SCENARIOS & TRUMP_DEFS
 // ========================================================================
 const COMPANY_ROSTER = [
   // Small-Cap / High Beta (₹20–₹35)
@@ -32,10 +33,99 @@ const COMPANY_ROSTER = [
 
 const COMPANY_MAP = Object.fromEntries(COMPANY_ROSTER.map(c => [c.id, c]));
 
+// Safe-Haven Bullion Asset (Minimum ±15% Volatility, Bankruptcy-Proof Floor ₹25)
+const GOLD_DEF = {
+  id: 'GOLD',
+  name: 'Gold Bullion',
+  tier: 'gold',
+  tierLabel: 'Bullion',
+  startPrice: 100,
+  minPrice: 25,
+  color: '#C59B43',
+  isGold: true,
+  pctSteps: [15, 15, 20, 20, 25]
+};
+
 const COMPANY_PRESETS = {
   balanced8: ['WOCK', 'ZOMA', 'IRFC', 'TISC', 'ONGC', 'TAMO', 'HDFC', 'RELI'],
   classic6:  ['WOCK', 'HDFC', 'TISC', 'ONGC', 'RELI', 'INFY'],
   penny8:    ['WOCK', 'SUZL', 'IDEA', 'ZOMA', 'IRFC', 'TISC', 'ONGC', 'TAMO']
+};
+
+const HUMAN_AVATARS = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯', '🔥', '😎', '🦄', '🐯'];
+
+const MACRO_EVENTS = [
+  { id: 'RBI_RATE_CUT',        icon: '🏦', title: 'RBI Cuts Repo Rate 50 bps',       stockTier: 'blue',      stockDelta: 10,  goldPct: 0,   baseText: 'Blue-Chips +₹10' },
+  { id: 'SEBI_SMALLCAP_AUDIT', icon: '🔍', title: 'SEBI Small-Cap Valuation Audit',  stockTier: 'small',     stockDelta: -10, goldPct: 0,   baseText: 'Small-Caps −₹10' },
+  { id: 'UNION_BUDGET_INFRA',  icon: '🏗️', title: 'Union Budget Infra Capex Surge',  stockTier: 'mid',       stockDelta: 10,  goldPct: 0,   baseText: 'Mid-Caps +₹10' },
+  { id: 'GLOBAL_SAFE_HAVEN',   icon: '🥇', title: 'Global Flight to Safety',         stockTier: 'all',       stockDelta: -5,  goldPct: 15,  baseText: 'All Stocks −₹5', goldText: 'Gold +15%' },
+  { id: 'FII_INFLOW_BOOM',     icon: '🌍', title: 'Record FII Inflows Hit Dalal St.',stockTier: 'all',       stockDelta: 10,  goldPct: 0,   baseText: 'All Stocks +₹10' },
+  { id: 'CRUDE_OIL_SPIKE',     icon: '🛢️', title: 'Crude Oil Surges Past $110/bbl',  stockTier: 'mid',       stockDelta: -10, goldPct: 15,  baseText: 'Mid-Caps −₹10',  goldText: 'Gold +15%' },
+  { id: 'MONSOON_BUMPER',      icon: '🌧️', title: 'Bumper Monsoon Boosts Demand',    stockTier: 'small',     stockDelta: 10,  goldPct: 0,   baseText: 'Small-Caps +₹10' },
+  { id: 'US_FED_HIKE',         icon: '🇺🇸', title: 'US Fed Surprise Rate Hike',       stockTier: 'blue',      stockDelta: -10, goldPct: 15,  baseText: 'Blue-Chips −₹10',goldText: 'Gold +15%' },
+  { id: 'RETAIL_SIP_WAVE',     icon: '📱', title: 'Record ₹30,000 Cr Monthly SIPs',  stockTier: 'small_mid', stockDelta: 5,   goldPct: 0,   baseText: 'Small & Mid +₹5' },
+  { id: 'PROFIT_BOOKING',      icon: '📉', title: 'Broad Dalal St. Profit Booking',  stockTier: 'all',       stockDelta: -5,  goldPct: -15, baseText: 'All Stocks −₹5', goldText: 'Gold −15%' }
+];
+
+function getMacroEffectSummary(macro, goldEnabled) {
+  if (!macro) return '';
+  if (goldEnabled && macro.goldText) return `${macro.baseText} · ${macro.goldText}`;
+  return macro.baseText;
+}
+
+function getMacroDeltaForStock(macro, comp) {
+  if (!macro || !comp || comp.isGold) return 0;
+  if (macro.stockTier === 'all') return macro.stockDelta;
+  if (macro.stockTier === 'small_mid') return (comp.tier === 'small' || comp.tier === 'mid') ? macro.stockDelta : 0;
+  return comp.tier === macro.stockTier ? macro.stockDelta : 0;
+}
+
+function getMacroGoldPct(macro) {
+  if (!macro) return 0;
+  return macro.goldPct || 0;
+}
+
+const SCENARIO_PRESETS = {
+  classic: {
+    id: 'classic', icon: '🏛️', title: 'Custom Floor', short: 'Custom',
+    desc: 'Standard rules with your chosen toggles'
+  },
+  bull1992: {
+    id: 'bull1992', icon: '🐂', title: '1992 Bull Run', short: '1992 Bull',
+    desc: '1.5× price swings · 8 stocks · 8 rnds · Macro + Wilds ON',
+    apply: {
+      preset: 'balanced8', totalPeriods: 8, startingCash: 500000, turnsPerRound: 3,
+      volatilityMult: 1.5, bearTilt: false, wildPackEnabled: true,
+      goldEnabled: false, macroEnabled: true, marginEnabled: false
+    }
+  },
+  crash2008: {
+    id: 'crash2008', icon: '📉', title: '2008 Crash Survival', short: '2008 Crash',
+    desc: 'Bear-heavy deck · Gold + Macro + Margin ON',
+    apply: {
+      preset: 'balanced8', totalPeriods: 8, startingCash: 500000, turnsPerRound: 3,
+      volatilityMult: 1.0, bearTilt: true, wildPackEnabled: true,
+      goldEnabled: true, macroEnabled: true, marginEnabled: true
+    }
+  },
+  penny1l: {
+    id: 'penny1l', icon: '🪙', title: 'Penny Millionaire', short: 'Penny ₹1L',
+    desc: '₹1L start · Penny 8 · 10 rnds · Margin ON',
+    apply: {
+      preset: 'penny8', totalPeriods: 10, startingCash: 100000, turnsPerRound: 3,
+      volatilityMult: 1.0, bearTilt: false, wildPackEnabled: true,
+      goldEnabled: false, macroEnabled: false, marginEnabled: true
+    }
+  },
+  blitz5: {
+    id: 'blitz5', icon: '⚡', title: '5-Round Blitz', short: '5-Rnd Blitz',
+    desc: '6 stocks · 5 rnds · 2 turns/rnd (fast 5-min game)',
+    apply: {
+      preset: 'classic6', totalPeriods: 5, startingCash: 500000, turnsPerRound: 2,
+      volatilityMult: 1.0, bearTilt: false, wildPackEnabled: true,
+      goldEnabled: false, macroEnabled: true, marginEnabled: false
+    }
+  }
 };
 
 const TRUMP_DEFS = {
@@ -140,6 +230,9 @@ const SPEED_CONFIG = {
 const DIRECTOR_THRESHOLD = 50000;
 const CHAIRMAN_THRESHOLD = 100000;
 const LOT_SIZE = 1000;
+const MARGIN_STEP = 50000;
+const MARGIN_LTV = 0.5;
+const MARGIN_INTEREST_RATE = 0.10;
 
 // ========================================================================
 // 2. UTILITIES & SEEDED DAILY MARKET PRNG (MULBERRY32)
@@ -158,6 +251,7 @@ function formatINR(amount, compact = false) {
 
 function formatShares(n) {
   if (!n) return '0';
+  if (n >= 900000000) return '∞';
   if (n >= 100000) return `${(n / 1000).toFixed(0)}K`;
   if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}K`;
   return String(n);
@@ -257,8 +351,6 @@ function getDailyMarketConfig(dateKey = getLocalDateKey()) {
   const mids   = seededShuffle(COMPANY_ROSTER.filter(c => c.tier === 'mid'), rng).slice(0, 3);
   const blues  = seededShuffle(COMPANY_ROSTER.filter(c => c.tier === 'blue'), rng).slice(0, 2);
   const activeCompanyIds = [...smalls, ...mids, ...blues].map(c => c.id);
-
-  // Deterministic 5 AI bots (6-player floor)
   const botOrder = seededShuffle(AI_PROFILES.map((_, i) => i), rng).slice(0, 5);
 
   return {
@@ -266,12 +358,20 @@ function getDailyMarketConfig(dateKey = getLocalDateKey()) {
     playerCount: 6,
     difficulty: 'pro',
     totalPeriods: 10,
+    turnsPerRound: 3,
     startingCash: 500000,
     poolMode: 'deep',
     activeCompanyIds,
     wildPackEnabled: true,
     enabledWilds: [...WILD_IDS],
+    goldEnabled: false,
+    macroEnabled: false,
+    marginEnabled: false,
+    volatilityMult: 1.0,
+    bearTilt: false,
+    scenarioId: 'daily',
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6'],
+    avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊'],
     isDaily: true,
     dailyDate: dateKey,
     seedStr,
@@ -431,7 +531,7 @@ const Haptics = {
 };
 
 // ========================================================================
-// 4. GameEngine — PURE SERIALIZABLE STATE, SEEDED RNG & TELEMETRY
+// 4. GameEngine — PURE SERIALIZABLE STATE, HYBRID SEATS, GOLD, MACRO, MARGIN
 // ========================================================================
 class GameEngine {
   constructor() {
@@ -445,12 +545,21 @@ class GameEngine {
       playerCount = 6,
       difficulty = 'pro',
       totalPeriods = 10,
+      turnsPerRound = 3,
       startingCash = 500000,
       poolMode = 'deep',
       activeCompanyIds = COMPANY_PRESETS.balanced8,
       wildPackEnabled = true,
       enabledWilds = [...WILD_IDS],
+      goldEnabled = false,
+      macroEnabled = false,
+      marginEnabled = false,
+      volatilityMult = 1.0,
+      bearTilt = false,
+      scenarioId = 'classic',
       names = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
+      avatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
+      seats = null,
       isDaily = false,
       dailyDate = null,
       seedStr = null,
@@ -477,31 +586,63 @@ class GameEngine {
       priceHistory[0][id] = def.startPrice;
     });
 
+    if (goldEnabled) {
+      companies.GOLD = {
+        ...GOLD_DEF,
+        maxShares: 999999999,
+        price: GOLD_DEF.startPrice,
+        openPrice: GOLD_DEF.startPrice,
+        availableShares: 999999999,
+        suspended: false,
+        circuitBreaker: false,
+        chairmanIdx: null,
+        bankruptThisRound: false
+      };
+      priceHistory[0].GOLD = GOLD_DEF.startPrice;
+    }
+
+    const tradeableIds = goldEnabled ? [...activeCompanyIds, 'GOLD'] : [...activeCompanyIds];
     const players = [];
     const chairmanships = {};
     const vetoesUsed = {};
+    let botCounter = 0;
 
     for (let i = 0; i < playerCount; i++) {
-      const isAI = mode === 'ai' && i > 0;
-      const profIdx = isAI
-        ? (Array.isArray(botProfileIndices) && botProfileIndices[i - 1] !== undefined
-            ? botProfileIndices[i - 1]
-            : (i - 1) % AI_PROFILES.length)
-        : null;
-      const prof = isAI ? AI_PROFILES[profIdx] : null;
+      const seatCfg = Array.isArray(seats) && seats[i] ? seats[i] : null;
+      const isAI = seatCfg ? (i === 0 ? false : !!seatCfg.isAI) : (mode === 'ai' && i > 0);
+      let prof = null;
+      let aiDiff = difficulty;
+
+      if (isAI) {
+        const pIdx = seatCfg && typeof seatCfg.aiProfileIdx === 'number'
+          ? seatCfg.aiProfileIdx % AI_PROFILES.length
+          : (Array.isArray(botProfileIndices) && botProfileIndices[botCounter] !== undefined
+              ? botProfileIndices[botCounter]
+              : botCounter % AI_PROFILES.length);
+        prof = AI_PROFILES[pIdx];
+        aiDiff = (seatCfg && seatCfg.aiDifficulty) || difficulty;
+        botCounter++;
+      }
+
       const positions = {};
-      activeCompanyIds.forEach(cid => {
+      tradeableIds.forEach(cid => {
         positions[cid] = { shares: 0, totalCost: 0, realizedPnL: 0 };
       });
 
+      const humanName = (seatCfg?.name || names[i] || '').trim() || (i === 0 ? 'You' : `Player ${i + 1}`);
+      const humanAvatar = seatCfg?.avatar || avatars[i] || HUMAN_AVATARS[i % HUMAN_AVATARS.length];
+      const diffBadge = aiDiff === 'bigbull' ? 'Big Bull' : aiDiff === 'casual' ? 'Casual' : 'Pro';
+
       players.push({
         idx: i,
-        name: isAI ? prof.name : (names[i]?.trim() || `Player ${i + 1}`),
+        name: isAI ? prof.name : humanName,
         isAI,
         aiStyle: isAI ? prof.style : null,
-        aiTag: isAI ? prof.tag : 'Human',
-        icon: isAI ? prof.icon : '🎩',
+        aiDifficulty: isAI ? aiDiff : null,
+        aiTag: isAI ? `${prof.tag} · ${diffBadge}` : 'Human',
+        icon: isAI ? prof.icon : humanAvatar,
         cash: startingCash,
+        loan: 0,
         startingCash,
         positions,
         trades: [],
@@ -514,22 +655,47 @@ class GameEngine {
           intel: []
         },
         roundHistory: [
-          { round: 0, cash: startingCash, stockValue: 0, netWorth: startingCash, investedCost: 0 }
+          { round: 0, cash: startingCash, stockValue: 0, loan: 0, netWorth: startingCash, investedCost: 0 }
         ],
         prevNetWorth: startingCash,
-        recentMoves: []
+        recentMoves: [],
+        lastSeenTapeSeq: 0
       });
       chairmanships[i] = 0;
       vetoesUsed[i] = 0;
     }
 
+    const humanCount = players.filter(p => !p.isAI).length;
+    const aiCount = players.length - humanCount;
+    const derivedMode = aiCount === 0 ? 'passplay' : humanCount > 1 ? 'hybrid' : 'ai';
+
     const rngState = seedStr ? hashStringToUint32(`${seedStr}-DECK`) : null;
 
     this.state = {
       config: {
-        mode, playerCount, difficulty, totalPeriods, startingCash, poolMode,
+        mode: derivedMode,
+        playerCount,
+        difficulty,
+        totalPeriods,
+        turnsPerRound,
+        startingCash,
+        poolMode,
         activeCompanyIds: [...activeCompanyIds],
-        wildPackEnabled, enabledWilds: [...enabledWilds],
+        wildPackEnabled,
+        enabledWilds: [...enabledWilds],
+        goldEnabled: !!goldEnabled,
+        macroEnabled: !!macroEnabled,
+        marginEnabled: !!marginEnabled,
+        volatilityMult: Number(volatilityMult) || 1.0,
+        bearTilt: !!bearTilt,
+        scenarioId: scenarioId || 'classic',
+        seats: players.map((p, i) => ({
+          isAI: p.isAI,
+          name: p.name,
+          avatar: p.icon,
+          aiDifficulty: p.aiDifficulty || difficulty,
+          aiProfileIdx: p.isAI ? Math.max(0, AI_PROFILES.findIndex(a => a.name === p.name)) : i % AI_PROFILES.length
+        })),
         isDaily: !!isDaily,
         dailyDate: dailyDate || null,
         seedStr: seedStr || null,
@@ -543,10 +709,13 @@ class GameEngine {
       activeCompanyIds: [...activeCompanyIds],
       companies,
       players,
+      currentMacro: null,
+      lastMarginNotes: [],
       periodFlow: {},
       priceHistory,
       ledgerHistory: [],
       floorTape: [],
+      tapeSeq: 0,
       stats: {
         chairmanships,
         vetoesUsed,
@@ -596,28 +765,52 @@ class GameEngine {
         hitCrorepati: false
       };
     }
+    if (!parsed.config.turnsPerRound) parsed.config.turnsPerRound = 3;
+    if (typeof parsed.tapeSeq !== 'number') parsed.tapeSeq = (parsed.floorTape || []).length;
+    if (!Array.isArray(parsed.lastMarginNotes)) parsed.lastMarginNotes = [];
+    (parsed.players || []).forEach(p => {
+      if (typeof p.loan !== 'number') p.loan = 0;
+      if (typeof p.lastSeenTapeSeq !== 'number') p.lastSeenTapeSeq = 0;
+      if (p.isAI && !p.aiDifficulty) p.aiDifficulty = parsed.config.difficulty || 'pro';
+    });
     this.state = parsed;
   }
 
   // --- Computed Helpers ---
+  getTradeableIds() {
+    if (!this.state) return [];
+    return this.state.config.goldEnabled && this.state.companies.GOLD
+      ? [...this.state.activeCompanyIds, 'GOLD']
+      : [...this.state.activeCompanyIds];
+  }
+
+  getHumanCount() {
+    if (!this.state) return 1;
+    return this.state.players.filter(p => !p.isAI).length;
+  }
+
+  getTurnsPerRound() {
+    return (this.state && this.state.config && this.state.config.turnsPerRound) || 3;
+  }
+
   getActivePlayer() {
     return this.state.players[this.state.turnOrder[this.state.turnIndex]];
   }
 
   getPlayerEquity(p) {
-    return this.state.activeCompanyIds.reduce((sum, cid) => {
+    return this.getTradeableIds().reduce((sum, cid) => {
       return sum + (p.positions[cid]?.shares || 0) * this.state.companies[cid].price;
     }, 0);
   }
 
   getPlayerInvestedCost(p) {
-    return this.state.activeCompanyIds.reduce((sum, cid) => {
+    return this.getTradeableIds().reduce((sum, cid) => {
       return sum + (p.positions[cid]?.totalCost || 0);
     }, 0);
   }
 
   getPlayerRealizedPnL(p) {
-    return this.state.activeCompanyIds.reduce((sum, cid) => {
+    return this.getTradeableIds().reduce((sum, cid) => {
       return sum + (p.positions[cid]?.realizedPnL || 0);
     }, 0);
   }
@@ -627,7 +820,18 @@ class GameEngine {
   }
 
   getPlayerNetWorth(p) {
-    return p.cash + this.getPlayerEquity(p);
+    return p.cash + this.getPlayerEquity(p) - (p.loan || 0);
+  }
+
+  getMaxMarginCredit(p) {
+    if (!this.state || !this.state.config.marginEnabled) return 0;
+    return Math.floor((this.getPlayerEquity(p) * MARGIN_LTV) / MARGIN_STEP) * MARGIN_STEP;
+  }
+
+  getMaxMarginBorrow(p) {
+    if (!this.state || !this.state.config.marginEnabled) return 0;
+    const cap = this.getMaxMarginCredit(p);
+    return Math.max(0, Math.floor((cap - (p.loan || 0)) / MARGIN_STEP) * MARGIN_STEP);
   }
 
   getPlayerRank(pIdx) {
@@ -637,7 +841,7 @@ class GameEngine {
 
   getPlayerRole(pIdx, companyId) {
     const comp = this.state.companies[companyId];
-    if (!comp) return null;
+    if (!comp || comp.isGold) return null;
     if (comp.chairmanIdx === pIdx) return 'chairman';
     if ((this.state.players[pIdx].positions[companyId]?.shares || 0) >= DIRECTOR_THRESHOLD) return 'director';
     return null;
@@ -666,7 +870,7 @@ class GameEngine {
       s.matchMetrics.maxSimultaneousChairmanships = seats;
     }
 
-    s.activeCompanyIds.forEach(cid => {
+    this.getTradeableIds().forEach(cid => {
       const comp = s.companies[cid];
       const pos = human.positions[cid];
       if (pos && pos.shares > 0 && pos.totalCost > 0) {
@@ -681,6 +885,9 @@ class GameEngine {
 
   updateGovernance(companyId, actorIdx = null) {
     const comp = this.state.companies[companyId];
+    if (!comp || comp.isGold) {
+      return { announcement: '', prevChairIdx: null, newChairIdx: null, chairmanChanged: false, seizedFromRival: false };
+    }
     const prevChairIdx = comp.chairmanIdx;
     let announcement = '';
 
@@ -723,14 +930,31 @@ class GameEngine {
   createScaledDeck() {
     const deck = [];
     let uid = 1;
+    const cfg = this.state.config;
     const cids = this.state.activeCompanyIds;
+    const volMult = cfg.volatilityMult || 1.0;
+
     cids.forEach(cid => {
       const def = COMPANY_MAP[cid];
       def.steps.forEach(step => {
-        deck.push({ uid: `p_${uid++}`, type: 'price', companyId: cid, delta: step });
-        deck.push({ uid: `p_${uid++}`, type: 'price', companyId: cid, delta: -step });
+        const sVal = Math.max(5, Math.round((step * volMult) / 5) * 5);
+        deck.push({ uid: `p_${uid++}`, type: 'price', companyId: cid, delta: sVal });
+        deck.push({ uid: `p_${uid++}`, type: 'price', companyId: cid, delta: -sVal });
       });
+      if (cfg.bearTilt) {
+        deck.push({ uid: `b_${uid++}`, type: 'price', companyId: cid, delta: -15 });
+        deck.push({ uid: `b_${uid++}`, type: 'price', companyId: cid, delta: -20 });
+      }
     });
+
+    // Gold Bullion percentage cards (minimum ±15% volatility!)
+    if (cfg.goldEnabled) {
+      GOLD_DEF.pctSteps.forEach(pct => {
+        const scaledPct = Math.max(15, Math.round((pct * volMult) / 5) * 5);
+        deck.push({ uid: `g_${uid++}`, type: 'gold', companyId: 'GOLD', pct: scaledPct });
+        deck.push({ uid: `g_${uid++}`, type: 'gold', companyId: 'GOLD', pct: -scaledPct });
+      });
+    }
 
     Object.values(TRUMP_DEFS).filter(t => t.category === 'classic').forEach(t => {
       for (let i = 0; i < t.count; i++) {
@@ -738,8 +962,8 @@ class GameEngine {
       }
     });
 
-    if (this.state.config.wildPackEnabled) {
-      this.state.config.enabledWilds.forEach(wid => {
+    if (cfg.wildPackEnabled) {
+      cfg.enabledWilds.forEach(wid => {
         const t = TRUMP_DEFS[wid];
         if (t) {
           for (let i = 0; i < t.count; i++) {
@@ -749,7 +973,6 @@ class GameEngine {
       });
     }
 
-    // Fisher-Yates shuffle using deterministic PRNG when seeded
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(this.nextRandom() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -758,7 +981,9 @@ class GameEngine {
   }
 
   logTape(player, text, tone = 'neutral') {
+    this.state.tapeSeq = (this.state.tapeSeq || 0) + 1;
     this.state.floorTape.unshift({
+      seq: this.state.tapeSeq,
       turn: this.state.turn,
       playerIdx: player.idx,
       playerName: player.name,
@@ -774,7 +999,7 @@ class GameEngine {
     const res = this._applyAction(action);
     if (res && res.ok) {
       this.updateHumanMetricsSnapshot();
-      if (action.type !== 'SETTLE_COMPANY' && typeof this.onStateChange === 'function') {
+      if (action.type !== 'SETTLE_COMPANY' && action.type !== 'SETTLE_GOLD' && typeof this.onStateChange === 'function') {
         this.onStateChange(action, res);
       }
     }
@@ -792,8 +1017,10 @@ class GameEngine {
         s.turn = 1;
         s.turnIndex = 0;
         s.floorTape = [];
+        s.tapeSeq = 0;
+        s.lastMarginNotes = [];
         s.periodFlow = {};
-        s.activeCompanyIds.forEach(cid => {
+        this.getTradeableIds().forEach(cid => {
           s.periodFlow[cid] = [];
           const c = s.companies[cid];
           c.suspended = false;
@@ -811,12 +1038,25 @@ class GameEngine {
           p.hand = deck.splice(0, 10);
           p.prevNetWorth = this.getPlayerNetWorth(p);
           p.recentMoves = [];
+          p.lastSeenTapeSeq = 0;
           p.vault.intel = [];
           p.vault.options = p.vault.options.filter(o => o.expiresRound >= periodNum);
           p.vault.pendingClaims = p.vault.pendingClaims.filter(cl => cl.expiresRound >= periodNum);
         });
 
-        return { ok: true, msg: `Bargain Period ${periodNum} Open — 10 secret cards dealt to ${n} traders.`, tone: 'brass', events };
+        // Draw public Macro Market Headline if toggle is ON
+        if (s.config.macroEnabled) {
+          const pool = s.config.goldEnabled
+            ? MACRO_EVENTS
+            : MACRO_EVENTS.filter(ev => ev.id !== 'GLOBAL_SAFE_HAVEN');
+          const picked = pool[Math.floor(this.nextRandom() * pool.length)];
+          s.currentMacro = { ...picked };
+        } else {
+          s.currentMacro = null;
+        }
+
+        const macroTag = s.currentMacro ? ` · 📰 ${s.currentMacro.title}` : '';
+        return { ok: true, msg: `Bargain Period ${periodNum} Open — 10 secret cards dealt to ${n} traders${macroTag}.`, tone: 'brass', events };
       }
 
       case 'BUY': {
@@ -825,26 +1065,28 @@ class GameEngine {
         const qty = Math.floor(action.qty / LOT_SIZE) * LOT_SIZE;
         if (!p || !comp || qty <= 0) return { ok: false };
         const cost = qty * comp.price;
-        if (qty > comp.availableShares || cost > p.cash) return { ok: false };
+        if ((!comp.isGold && qty > comp.availableShares) || cost > p.cash) return { ok: false };
 
         const pos = p.positions[comp.id];
-        const hadDir = pos.shares >= DIRECTOR_THRESHOLD;
+        const hadDir = !comp.isGold && pos.shares >= DIRECTOR_THRESHOLD;
         p.cash -= cost;
         pos.shares += qty;
         pos.totalCost += cost;
-        comp.availableShares -= qty;
+        if (!comp.isGold) comp.availableShares -= qty;
         p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty, price: comp.price });
+        if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
         s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: qty, turn: s.turn });
 
         const gov = this.updateGovernance(comp.id, p.idx);
         if (gov.chairmanChanged) {
           events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
         }
-        const govNote = gov.announcement === 'New CHAIRMAN! 👑' ? ' — New CHAIRMAN! 👑' : (!hadDir && pos.shares >= DIRECTOR_THRESHOLD ? ' — Now Director! 🏅' : '');
+        const govNote = gov.announcement === 'New CHAIRMAN! 👑' ? ' — New CHAIRMAN! 👑' : (!comp.isGold && !hadDir && pos.shares >= DIRECTOR_THRESHOLD ? ' — Now Director! 🏅' : '');
 
-        const msg = `${p.icon} ${p.name} BOUGHT ${qty.toLocaleString('en-IN')} ${comp.name} @ ₹${comp.price} (${formatINR(cost, true)})${govNote}`;
+        const label = comp.isGold ? '🥇 Gold' : comp.name;
+        const msg = `${p.icon} ${p.name} BOUGHT ${qty.toLocaleString('en-IN')} ${label} @ ₹${comp.price} (${formatINR(cost, true)})${govNote}`;
         this.logTape(p, `Bought ${formatShares(qty)} ${comp.id} @ ₹${comp.price}${govNote}`, 'buy');
-        return { ok: true, msg, tone: 'buy', events, fx: { type: 'buy', companyId: comp.id, color: comp.color, badge: `+${formatShares(qty)} BUY`, fly: `📜 +${formatShares(qty)} ${comp.id}` } };
+        return { ok: true, msg, tone: 'buy', events, fx: { type: 'buy', companyId: comp.isGold ? null : comp.id, color: comp.color, badge: `+${formatShares(qty)} ${comp.isGold ? 'GOLD' : 'BUY'}`, fly: `${comp.isGold ? '🥇' : '📜'} +${formatShares(qty)} ${comp.id}` } };
       }
 
       case 'SELL': {
@@ -869,15 +1111,99 @@ class GameEngine {
         pos.shares -= qty;
         pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
         pos.realizedPnL += pnl;
-        comp.availableShares += qty;
+        if (!comp.isGold) comp.availableShares += qty;
         p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: comp.price });
+        if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
         s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: -qty, turn: s.turn });
         this.updateGovernance(comp.id);
 
         const pnlTag = pnl >= 0 ? `+${formatINR(pnl, true)}` : formatINR(pnl, true);
-        const msg = `${p.icon} ${p.name} SOLD ${qty.toLocaleString('en-IN')} ${comp.name} @ ₹${comp.price} (${pnlTag} P&L)`;
+        const label = comp.isGold ? '🥇 Gold' : comp.name;
+        const msg = `${p.icon} ${p.name} SOLD ${qty.toLocaleString('en-IN')} ${label} @ ₹${comp.price} (${pnlTag} P&L)`;
         this.logTape(p, `Sold ${formatShares(qty)} ${comp.id} @ ₹${comp.price}`, 'sell');
-        return { ok: true, msg, tone: 'sell', events, fx: { type: 'sell', companyId: comp.id, color: '#1E776B', badge: `-${formatShares(qty)} SELL`, fly: `💵 +${formatINR(proceeds, true)}` } };
+        return { ok: true, msg, tone: 'sell', events, fx: { type: 'sell', companyId: comp.isGold ? null : comp.id, color: '#1E776B', badge: `-${formatShares(qty)} SELL`, fly: `💵 +${formatINR(proceeds, true)}` } };
+      }
+
+      case 'BORROW_MARGIN': {
+        if (!s.config.marginEnabled) return { ok: false };
+        const p = s.players[action.playerIdx];
+        if (!p) return { ok: false };
+        const maxB = this.getMaxMarginBorrow(p);
+        const amt = Math.min(maxB, Math.floor((Number(action.amount) || 0) / MARGIN_STEP) * MARGIN_STEP);
+        if (amt <= 0) return { ok: false };
+        p.cash += amt;
+        p.loan = (p.loan || 0) + amt;
+        const msg = `🏦 ${p.icon} ${p.name} borrowed ${formatINR(amt, true)} Margin Loan (Total Debt: ${formatINR(p.loan, true)}).`;
+        this.logTape(p, `Borrowed ${formatINR(amt, true)} Margin`, 'brass');
+        return { ok: true, msg, tone: 'brass', events };
+      }
+
+      case 'REPAY_MARGIN': {
+        if (!s.config.marginEnabled) return { ok: false };
+        const p = s.players[action.playerIdx];
+        if (!p || !p.loan) return { ok: false };
+        const amt = Math.min(p.cash, p.loan, Math.max(0, Math.round(Number(action.amount) || 0)));
+        if (amt <= 0) return { ok: false };
+        p.cash -= amt;
+        p.loan = Math.max(0, p.loan - amt);
+        const msg = `🏦 ${p.icon} ${p.name} repaid ${formatINR(amt, true)} Margin Loan (${p.loan > 0 ? `Debt left: ${formatINR(p.loan, true)}` : 'Debt-Free!'}).`;
+        this.logTape(p, `Repaid ${formatINR(amt, true)} Margin`, 'buy');
+        return { ok: true, msg, tone: 'buy', events };
+      }
+
+      case 'SETTLE_MARGIN_ROUND': {
+        if (!s.config.marginEnabled) return { ok: true, notes: [], events };
+        const notes = [];
+        s.players.forEach(p => {
+          if (!p.loan || p.loan <= 0) return;
+          const interest = Math.max(1000, Math.round((p.loan * MARGIN_INTEREST_RATE) / 1000) * 1000);
+          if (p.cash >= interest) {
+            p.cash -= interest;
+            notes.push(`${p.icon} ${p.name}: paid ${formatINR(interest, true)} margin interest (10%)`);
+          } else {
+            const paidCash = p.cash;
+            const rolled = interest - paidCash;
+            p.cash = 0;
+            p.loan += rolled;
+            notes.push(`${p.icon} ${p.name}: ${formatINR(rolled, true)} unpaid interest added to loan`);
+          }
+
+          // Forced Liquidation (Margin Call) if loan > total equity after settlement
+          let equity = this.getPlayerEquity(p);
+          if (p.loan > equity && equity > 0) {
+            let liquidatedVal = 0;
+            const holdings = this.getTradeableIds()
+              .filter(cid => p.positions[cid].shares > 0)
+              .sort((a, b) => (p.positions[b].shares * s.companies[b].price) - (p.positions[a].shares * s.companies[a].price));
+
+            for (const cid of holdings) {
+              if (p.loan <= this.getPlayerEquity(p)) break;
+              const comp = s.companies[cid];
+              const pos = p.positions[cid];
+              const deficit = p.loan - this.getPlayerEquity(p);
+              // Selling 1 share reduces equity by price and reduces loan by price; liquidate full block or needed lots
+              const lotsNeeded = Math.min(pos.shares, Math.ceil((deficit / Math.max(1, comp.price)) / LOT_SIZE) * LOT_SIZE);
+              const qty = Math.min(pos.shares, Math.max(LOT_SIZE, lotsNeeded));
+              const avg = pos.shares > 0 ? pos.totalCost / pos.shares : 0;
+              const proceeds = qty * comp.price;
+              pos.shares -= qty;
+              pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
+              pos.realizedPnL += (comp.price - avg) * qty;
+              if (!comp.isGold) comp.availableShares += qty;
+              this.updateGovernance(cid);
+              const applied = Math.min(p.loan, proceeds);
+              p.loan -= applied;
+              p.cash += (proceeds - applied);
+              liquidatedVal += proceeds;
+            }
+            if (liquidatedVal > 0) {
+              events.push({ type: 'MARGIN_CALL', playerIdx: p.idx, amount: liquidatedVal });
+              notes.push(`⚠️ MARGIN CALL on ${p.icon} ${p.name}: Bank liquidated ${formatINR(liquidatedVal, true)} of holdings!`);
+            }
+          }
+        });
+        s.lastMarginNotes = notes;
+        return { ok: true, notes, events };
       }
 
       case 'PASS': {
@@ -899,7 +1225,7 @@ class GameEngine {
 
         if (tid === 'RIGHTS_ISSUE') {
           const comp = s.companies[action.companyId];
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           let totalIssued = 0;
           s.players.forEach(pl => {
             const pos = pl.positions[comp.id];
@@ -922,7 +1248,7 @@ class GameEngine {
         }
         else if (tid === 'SHARE_SUSPENDED') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.suspended) return { ok: false };
+          if (!comp || comp.isGold || comp.suspended) return { ok: false };
           comp.suspended = true;
           msg = `${p.icon} ${p.name} played SHARE SUSPENDED — ${comp.name} price is ❄️ FROZEN for Period ${s.period}!`;
           fx = { type: 'windfall', companyId: comp.id, color: '#27569B', badge: `❄️ FROZEN`, fly: `❄️ ${comp.id}` };
@@ -954,7 +1280,7 @@ class GameEngine {
         }
         else if (tid === 'OPTION_CONTRACT') {
           const comp = s.companies[action.companyId];
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           p.vault.options.push({
             id: `opt_${s.period}_${s.turn}_${p.idx}_${Math.floor(this.nextRandom() * 1e6)}`,
             companyId: comp.id,
@@ -966,14 +1292,14 @@ class GameEngine {
         }
         else if (tid === 'CIRCUIT_BREAKER') {
           const comp = s.companies[action.companyId];
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           comp.circuitBreaker = true;
           msg = `${p.icon} ${p.name} triggered SEBI CIRCUIT BREAKER on ${comp.name} — movement capped at ±₹15!`;
           fx = { type: 'windfall', companyId: comp.id, color: '#9333EA', badge: `⚡ ±₹15 CAP`, fly: `⚡ ${comp.id}` };
         }
         else if (tid === 'STOCK_SPLIT') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.price < 10) return { ok: false };
+          if (!comp || comp.isGold || comp.price < 10) return { ok: false };
           const newPrice = Math.max(5, Math.round((comp.price / 2) / 5) * 5);
           comp.price = newPrice;
           comp.openPrice = newPrice;
@@ -990,7 +1316,7 @@ class GameEngine {
         }
         else if (tid === 'DIVIDEND_PAYOUT') {
           const comp = s.companies[action.companyId];
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           let totalDiv = 0;
           s.players.forEach(pl => {
             const sh = pl.positions[comp.id].shares;
@@ -1005,7 +1331,7 @@ class GameEngine {
         }
         else if (tid === 'HOSTILE_BLOCK') {
           const comp = s.companies[action.companyId];
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           let victim = null;
           if (comp.chairmanIdx !== null && comp.chairmanIdx !== p.idx) {
             victim = s.players[comp.chairmanIdx];
@@ -1054,7 +1380,7 @@ class GameEngine {
         else if (tid === 'SHORT_SELL') {
           const comp = s.companies[action.companyId];
           const qty = Math.min(20000, Math.max(LOT_SIZE, Math.floor((action.qty || 10000) / LOT_SIZE) * LOT_SIZE));
-          if (!comp) return { ok: false };
+          if (!comp || comp.isGold) return { ok: false };
           p.vault.shorts.push({
             id: `sh_${s.period}_${s.turn}_${p.idx}_${Math.floor(this.nextRandom() * 1e6)}`,
             companyId: comp.id,
@@ -1131,6 +1457,36 @@ class GameEngine {
         return { ok: true, msg, tone: 'brass', events };
       }
 
+      case 'SETTLE_GOLD': {
+        const comp = s.companies.GOLD;
+        if (!comp) return { ok: false };
+        const macroPct = s.config.macroEnabled ? getMacroGoldPct(s.currentMacro) : 0;
+        const totalPct = (action.netPct || 0) + macroPct;
+        const rawDelta = Math.round((comp.openPrice * totalPct / 100) / 5) * 5;
+        const newPrice = Math.max(GOLD_DEF.minPrice, comp.openPrice + rawDelta);
+        const actualDelta = newPrice - comp.openPrice;
+        comp.price = newPrice;
+        return {
+          ok: true,
+          events,
+          result: {
+            id: 'GOLD',
+            name: 'Gold Bullion',
+            isGold: true,
+            open: comp.openPrice,
+            close: comp.price,
+            delta: actualDelta,
+            netPct: totalPct,
+            macroPct,
+            macroDelta: 0,
+            suspended: false,
+            capped: false,
+            insolvent: false,
+            shortNotes: []
+          }
+        };
+      }
+
       case 'SETTLE_COMPANY': {
         const comp = s.companies[action.companyId];
         if (!comp) return { ok: false };
@@ -1138,11 +1494,12 @@ class GameEngine {
           return {
             ok: true,
             events,
-            result: { id: comp.id, name: comp.name, open: comp.openPrice, close: comp.price, delta: 0, suspended: true, capped: false, insolvent: false, shortNotes: [] }
+            result: { id: comp.id, name: comp.name, open: comp.openPrice, close: comp.price, delta: 0, macroDelta: 0, suspended: true, capped: false, insolvent: false, shortNotes: [] }
           };
         }
 
-        let netDelta = action.netDelta;
+        const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
+        let netDelta = action.netDelta + macroDelta;
         let capped = false;
         if (comp.circuitBreaker && Math.abs(netDelta) > 15) {
           netDelta = Math.max(-15, Math.min(15, netDelta));
@@ -1209,7 +1566,7 @@ class GameEngine {
           debentureClaimsCreated,
           result: {
             id: comp.id, name: comp.name, open: comp.openPrice, close: comp.price,
-            delta: netDelta, suspended: false, capped, insolvent, shortNotes
+            delta: netDelta, macroDelta, suspended: false, capped, insolvent, shortNotes
           }
         };
       }
@@ -1231,9 +1588,10 @@ class GameEngine {
 
     s.players.forEach(p => {
       const stockValue = this.getPlayerEquity(p);
-      const netWorth = p.cash + stockValue;
+      const loan = p.loan || 0;
+      const netWorth = p.cash + stockValue - loan;
       const investedCost = this.getPlayerInvestedCost(p);
-      p.roundHistory.push({ round: s.period, cash: p.cash, stockValue, netWorth, investedCost });
+      p.roundHistory.push({ round: s.period, cash: p.cash, stockValue, loan, netWorth, investedCost });
 
       const gain = netWorth - p.prevNetWorth;
       if (gain > s.stats.bestPeriodGain.gain) {
@@ -1249,7 +1607,7 @@ class GameEngine {
 
   getPlayerStockPnLMap(p) {
     const map = {};
-    this.state.activeCompanyIds.forEach(cid => {
+    this.getTradeableIds().forEach(cid => {
       const comp = this.state.companies[cid];
       const pos = p.positions[cid];
       const unreal = pos.shares > 0 ? pos.shares * comp.price - pos.totalCost : 0;
@@ -1262,17 +1620,21 @@ class GameEngine {
 }
 
 // ========================================================================
-// 5. AIController — 7 PERSONAS, MULTI-CRORE ROI + TAPE + TRUMP STRATEGY
+// 5. AIController — MIXED DIFFICULTY, GOLD HEDGE, MACRO & MARGIN AWARE
 // ========================================================================
 const AIController = {
   getHandSignals(engine, player) {
     const sig = {};
-    engine.state.activeCompanyIds.forEach(cid => { sig[cid] = { sum: 0, count: 0, cards: [] }; });
+    engine.getTradeableIds().forEach(cid => { sig[cid] = { sum: 0, count: 0, cards: [] }; });
     player.hand.forEach(card => {
       if (card.type === 'price' && sig[card.companyId]) {
         sig[card.companyId].sum += card.delta;
         sig[card.companyId].count++;
         sig[card.companyId].cards.push(card.delta);
+      } else if (card.type === 'gold' && sig.GOLD) {
+        sig.GOLD.sum += card.pct;
+        sig.GOLD.count++;
+        sig.GOLD.cards.push(card.pct);
       }
     });
     return sig;
@@ -1280,7 +1642,7 @@ const AIController = {
 
   evaluateMarket(engine, ai) {
     const s = engine.state;
-    const diff = s.config.difficulty;
+    const diff = ai.aiDifficulty || s.config.difficulty || 'pro';
     const signals = this.getHandSignals(engine, ai);
     const tapeWeight = diff === 'bigbull' ? 1.0 : diff === 'pro' ? 0.72 : 0.25;
     const personaTapeBoost = (ai.aiStyle === 'tapereader' || ai.aiStyle === 'operator') ? 1.25 : 1.0;
@@ -1294,6 +1656,8 @@ const AIController = {
       const negCards = signals[cid].cards.filter(d => d < 0).sort((a, b) => a - b);
       if (role && negCards.length > 0) handNet -= negCards[0];
 
+      const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
+
       let rivalNetShares = 0, rivalBuyers = 0, rivalSellers = 0;
       (s.periodFlow[cid] || []).forEach(f => {
         if (f.playerIdx !== ai.idx) {
@@ -1306,7 +1670,7 @@ const AIController = {
       rawTape = Math.max(-22, Math.min(22, rawTape));
       const tapeSignal = rawTape * tapeWeight * personaTapeBoost;
 
-      const expectedDelta = handNet + tapeSignal;
+      const expectedDelta = handNet + macroDelta + tapeSignal;
       const expectedNewPrice = comp.price + expectedDelta;
       let expectedROI = expectedDelta / Math.max(comp.price, 10);
 
@@ -1327,6 +1691,7 @@ const AIController = {
 
       evals[cid] = {
         id: cid,
+        isGold: false,
         price: comp.price,
         suspended: comp.suspended,
         available: comp.availableShares,
@@ -1338,12 +1703,47 @@ const AIController = {
         insolvencyDanger: !comp.suspended && expectedNewPrice <= 0
       };
     });
+
+    // Evaluate Gold Bullion if enabled
+    if (s.config.goldEnabled && s.companies.GOLD) {
+      const g = s.companies.GOLD;
+      const handPct = signals.GOLD ? signals.GOLD.sum : 0;
+      const macroPct = s.config.macroEnabled ? getMacroGoldPct(s.currentMacro) : 0;
+      let expectedPct = handPct + macroPct;
+      if (diff === 'casual') expectedPct += (engine.nextRandom() - 0.5) * 20;
+      const expectedROI = expectedPct / 100;
+      const expectedDelta = Math.round((g.price * expectedROI) / 5) * 5;
+      evals.GOLD = {
+        id: 'GOLD',
+        isGold: true,
+        price: g.price,
+        suspended: false,
+        available: g.availableShares,
+        held: ai.positions.GOLD.shares,
+        expectedDelta,
+        expectedNewPrice: Math.max(GOLD_DEF.minPrice, g.price + expectedDelta),
+        expectedROI,
+        buyScore: expectedROI,
+        insolvencyDanger: false
+      };
+    }
+
     return evals;
   },
 
   chooseAction(engine, ai) {
     const s = engine.state;
-    const diff = s.config.difficulty;
+    const diff = ai.aiDifficulty || s.config.difficulty || 'pro';
+    const maxTurns = engine.getTurnsPerRound();
+    const isFinalTurn = s.turn >= maxTurns;
+
+    // Free Bank Action: Repay margin debt if holding idle cash on final turn or borrow on high conviction
+    if (s.config.marginEnabled && diff !== 'casual') {
+      if (ai.loan > 0 && ai.cash >= 50000 && isFinalTurn) {
+        engine.dispatch({ type: 'REPAY_MARGIN', playerIdx: ai.idx, amount: Math.min(ai.cash, ai.loan) });
+      }
+    }
+
     const evals = this.evaluateMarket(engine, ai);
     const trumps = ai.hand.filter(c => c.type === 'trump');
     const netWorth = Math.max(1, engine.getPlayerNetWorth(ai));
@@ -1366,11 +1766,21 @@ const AIController = {
       .sort((a, b) => b.buyScore - a.buyScore);
     const bestBuy = buyCandidates[0] || null;
 
+    // Opportunistic Margin Borrowing on Pro/BigBull for >22% expected ROI
+    if (s.config.marginEnabled && diff !== 'casual' && bestBuy && bestBuy.expectedROI >= 0.22 && !isFinalTurn) {
+      const availCredit = engine.getMaxMarginBorrow(ai);
+      if (availCredit >= MARGIN_STEP && ai.loan === 0) {
+        const borrowAmt = Math.min(availCredit, 150000);
+        engine.dispatch({ type: 'BORROW_MARGIN', playerIdx: ai.idx, amount: borrowAmt });
+      }
+    }
+
     const heldList = Object.values(evals)
       .filter(e => e.held > 0 && !e.suspended)
       .sort((a, b) => a.expectedROI - b.expectedROI);
     const worstHeld = heldList[0] || null;
-
+    const stockHeldList = heldList.filter(e => !e.isGold);
+    const stockBestBuy = buyCandidates.find(e => !e.isGold) || null;
     const richestCashRival = s.players.filter(p => p.idx !== ai.idx).sort((a, b) => b.cash - a.cash)[0] || null;
 
     // --- TURN 1 ---
@@ -1402,29 +1812,29 @@ const AIController = {
       }
     }
 
-    // --- TURN 2 ---
-    if (s.turn === 2) {
+    // --- MIDDLE TURN (Turn 2 in 3-turn game) ---
+    if (s.turn === 2 && !isFinalTurn) {
       const rights = trumps.find(t => t.trumpId === 'RIGHTS_ISSUE');
       if (rights) {
-        const topHeld = heldList.filter(e => e.held >= 10000).sort((a, b) => (b.held * b.price) - (a.held * a.price))[0];
+        const topHeld = stockHeldList.filter(e => e.held >= 10000).sort((a, b) => (b.held * b.price) - (a.held * a.price))[0];
         if (topHeld) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: rights.uid, companyId: topHeld.id };
       }
 
       const divCard = trumps.find(t => t.trumpId === 'DIVIDEND_PAYOUT');
       if (divCard) {
-        const bigStake = heldList.filter(e => e.held >= 20000).sort((a, b) => b.held - a.held)[0];
+        const bigStake = stockHeldList.filter(e => e.held >= 20000).sort((a, b) => b.held - a.held)[0];
         if (bigStake) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: divCard.uid, companyId: bigStake.id };
       }
 
       const splitCard = trumps.find(t => t.trumpId === 'STOCK_SPLIT');
       if (splitCard) {
-        const splitTarget = heldList.filter(e => e.held >= 25000 && e.price >= 40).sort((a, b) => b.held - a.held)[0];
+        const splitTarget = stockHeldList.filter(e => e.held >= 25000 && e.price >= 40).sort((a, b) => b.held - a.held)[0];
         if (splitTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: splitCard.uid, companyId: splitTarget.id };
       }
 
       const shortCard = trumps.find(t => t.trumpId === 'SHORT_SELL');
       if (shortCard) {
-        const crashTarget = Object.values(evals).filter(e => !e.suspended && e.expectedDelta <= -15).sort((a, b) => a.expectedDelta - b.expectedDelta)[0];
+        const crashTarget = Object.values(evals).filter(e => !e.isGold && !e.suspended && e.expectedDelta <= -15).sort((a, b) => a.expectedDelta - b.expectedDelta)[0];
         if (crashTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: shortCard.uid, companyId: crashTarget.id, qty: 20000 };
       }
 
@@ -1439,8 +1849,8 @@ const AIController = {
       }
     }
 
-    // --- TURN 3 ---
-    if (s.turn === 3) {
+    // --- FINAL TURN (Turn 3 in normal, Turn 2 in Blitz) ---
+    if (isFinalTurn) {
       const currMinus = trumps.find(t => t.trumpId === 'CURRENCY_MINUS');
       if (currMinus && richestCashRival && richestCashRival.cash >= 100000) {
         return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: currMinus.uid, targetPlayerIdx: richestCashRival.idx };
@@ -1448,25 +1858,25 @@ const AIController = {
 
       const cb = trumps.find(t => t.trumpId === 'CIRCUIT_BREAKER');
       if (cb) {
-        const crashOwn = heldList.find(e => e.held >= 15000 && e.expectedDelta <= -20);
+        const crashOwn = stockHeldList.find(e => e.held >= 15000 && e.expectedDelta <= -20);
         if (crashOwn) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: cb.uid, companyId: crashOwn.id };
       }
 
       const susp = trumps.find(t => t.trumpId === 'SHARE_SUSPENDED');
       if (susp) {
-        const crashOwn = heldList.find(e => e.held >= 20000 && e.expectedROI < -0.12);
+        const crashOwn = stockHeldList.find(e => e.held >= 20000 && e.expectedROI < -0.12);
         if (crashOwn) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: susp.uid, companyId: crashOwn.id };
       }
 
       const optCard = trumps.find(t => t.trumpId === 'OPTION_CONTRACT');
-      if (optCard && bestBuy && bestBuy.expectedROI > 0.1) {
-        return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: optCard.uid, companyId: bestBuy.id };
+      if (optCard && stockBestBuy && stockBestBuy.expectedROI > 0.1) {
+        return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: optCard.uid, companyId: stockBestBuy.id };
       }
 
       const blockCard = trumps.find(t => t.trumpId === 'HOSTILE_BLOCK');
-      if (blockCard && bestBuy && bestBuy.expectedROI > 0.12 && ai.cash >= bestBuy.price * 10000) {
-        const hasRival = s.players.some(pl => pl.idx !== ai.idx && pl.positions[bestBuy.id].shares >= 10000);
-        if (hasRival) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: blockCard.uid, companyId: bestBuy.id };
+      if (blockCard && stockBestBuy && stockBestBuy.expectedROI > 0.12 && ai.cash >= stockBestBuy.price * 10000) {
+        const hasRival = s.players.some(pl => pl.idx !== ai.idx && pl.positions[stockBestBuy.id].shares >= 10000);
+        if (hasRival) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: blockCard.uid, companyId: stockBestBuy.id };
       }
 
       const loan = trumps.find(t => t.trumpId === 'LOAN_MATURED');

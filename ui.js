@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.5 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.6a PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -11,20 +11,31 @@ const UI = {
   callout: { text: 'Trading floor is open. Tap any company wedge to trade.', tone: 'neutral' },
   wedgeFlash: null,
 
-  // Setup State
+  // Setup State (v5.6a: Hybrid Seats, Avatars, Mixed AI, Scenarios & Toggles)
   setup: {
-    mode: 'ai',
+    mode: 'ai',             // 'ai' | 'passplay' | 'hybrid'
+    scenarioId: 'classic',  // 'classic' | 'bull1992' | 'crash2008' | 'penny1l' | 'blitz5'
     playerCount: 6,
     difficulty: 'pro',
     totalPeriods: 10,
+    turnsPerRound: 3,
     startingCash: 500000,
     poolMode: 'deep',
     preset: 'balanced8',
     selectedCompanies: [...COMPANY_PRESETS.balanced8],
     showCustomPicker: false,
+    showRosterEditor: false,
     wildPackEnabled: true,
     enabledWilds: [...WILD_IDS],
-    names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8']
+    goldEnabled: false,
+    macroEnabled: false,
+    marginEnabled: false,
+    volatilityMult: 1.0,
+    bearTilt: false,
+    names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
+    avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
+    seatTypes: [false, true, true, true, true, true, true, true],
+    seatDiffs: ['pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro']
   },
 
   // Modals & Flow State
@@ -64,8 +75,9 @@ const UI = {
   shareStatus: '',
   endgameRecordsBroken: [],
 
-  // M4 State
+  // M4 & v5.6a State
   iosInstallOpen: false,
+  marginModalOpen: false,
 
   // Showdown & Gazette
   showdown: null,
@@ -74,7 +86,7 @@ const UI = {
 
   getViewer() {
     if (!engine.state) return null;
-    if (engine.state.config.mode === 'ai') return engine.state.players[0];
+    if (engine.getHumanCount() <= 1) return engine.state.players[0];
     return engine.getActivePlayer();
   },
 
@@ -85,18 +97,44 @@ const UI = {
     return engine.state.config.difficulty === 'casual';
   },
 
+  buildSeatsFromSetup() {
+    const s = this.setup;
+    const out = [];
+    let botIdx = 0;
+    for (let i = 0; i < s.playerCount; i++) {
+      const isAI = i === 0 ? false : !!s.seatTypes[i];
+      out.push({
+        isAI,
+        name: (s.names[i] || '').trim() || (i === 0 ? 'You' : `Player ${i + 1}`),
+        avatar: s.avatars[i] || HUMAN_AVATARS[i % HUMAN_AVATARS.length],
+        aiDifficulty: s.seatDiffs[i] || s.difficulty,
+        aiProfileIdx: isAI ? (botIdx++) % AI_PROFILES.length : i % AI_PROFILES.length
+      });
+    }
+    return out;
+  },
+
   startNewGame(overrideConfig = null) {
     const cfg = overrideConfig ? { ...overrideConfig } : {
       mode: this.setup.mode,
+      scenarioId: this.setup.scenarioId,
       playerCount: this.setup.playerCount,
       difficulty: this.setup.difficulty,
       totalPeriods: this.setup.totalPeriods,
+      turnsPerRound: this.setup.turnsPerRound || 3,
       startingCash: this.setup.startingCash,
       poolMode: this.setup.poolMode,
       activeCompanyIds: [...this.setup.selectedCompanies],
       wildPackEnabled: this.setup.wildPackEnabled,
       enabledWilds: [...this.setup.enabledWilds],
+      goldEnabled: !!this.setup.goldEnabled,
+      macroEnabled: !!this.setup.macroEnabled,
+      marginEnabled: !!this.setup.marginEnabled,
+      volatilityMult: this.setup.volatilityMult || 1.0,
+      bearTilt: !!this.setup.bearTilt,
       names: [...this.setup.names],
+      avatars: [...this.setup.avatars],
+      seats: this.buildSeatsFromSetup(),
       isDaily: false,
       dailyDate: null,
       seedStr: null,
@@ -117,6 +155,7 @@ const UI = {
     this.trumpModal = null;
     this.optionModal = null;
     this.intelModal = null;
+    this.marginModalOpen = false;
     this.peekPlayerIdx = null;
     this.shareSheetOpen = false;
     this.analyticsOpen = false;
@@ -149,6 +188,7 @@ const UI = {
     const cfg = getDailyMarketConfig(getLocalDateKey());
     const myName = (this.setup.names[0] || '').trim() || 'You';
     cfg.names[0] = myName;
+    cfg.avatars[0] = this.setup.avatars[0] || '🎩';
     this.startNewGame(cfg);
   },
 
@@ -182,6 +222,10 @@ const UI = {
         if (ai) QuipEngine.show(ai, 'bankruptcy');
       } else if (ev.type === 'DEBENTURE_CLAIMED') {
         Haptics.chairman();
+      } else if (ev.type === 'MARGIN_CALL') {
+        Haptics.bankrupt();
+        const ai = s.players.find(p => p.isAI && p.idx !== ev.playerIdx);
+        if (ai) QuipEngine.show(ai, 'margin_call');
       }
     });
     AchievementEngine.checkLive(s);
@@ -223,11 +267,12 @@ const UI = {
     const active = engine.getActivePlayer();
 
     if (!active.isAI) {
-      if (engine.state.config.mode === 'passplay') {
+      const maxT = engine.getTurnsPerRound();
+      if (engine.getHumanCount() > 1) {
         this.phase = 'privacy';
       } else {
         this.phase = 'trading';
-        this.callout = { text: `Your turn (Turn ${engine.state.turn}/3) — Tap any wedge, play a Trump/Wild card, or Pass.`, tone: 'brass' };
+        this.callout = { text: `Your turn (Turn ${engine.state.turn}/${maxT}) — Tap any wedge${engine.state.config.goldEnabled ? ' or Gold' : ''}, play a card, or Pass.`, tone: 'brass' };
       }
       this.render();
       return;
@@ -260,12 +305,14 @@ const UI = {
     this.misclickModal = null;
     this.trumpModal = null;
     this.optionModal = null;
+    this.marginModalOpen = false;
     const s = engine.state;
+    const maxT = engine.getTurnsPerRound();
     s.turnIndex++;
     if (s.turnIndex >= s.turnOrder.length) {
       s.turnIndex = 0;
       s.turn++;
-      if (s.turn > 3) {
+      if (s.turn > maxT) {
         this.undoSnapshot = null;
         StorageManager.saveActive({ phase: 'showdown' });
         this.startShowdown();
@@ -316,7 +363,8 @@ const UI = {
     this.trumpModal = null;
     this.optionModal = null;
     this.intelModal = null;
-    this.callout = { text: `↩ Undone! Back to your Turn ${engine.state.turn}/3 (Casual Undo).`, tone: 'brass' };
+    this.marginModalOpen = false;
+    this.callout = { text: `↩ Undone! Back to your Turn ${engine.state.turn}/${engine.getTurnsPerRound()} (Casual Undo).`, tone: 'brass' };
     StorageManager.saveActive({ phase: 'trading' });
     SoundFX.playCardFlick();
     Haptics.tap();
@@ -500,6 +548,47 @@ const UI = {
       if (!(await Playback.wait(1500, { token: myToken, stopForStep: true }))) return;
     }
 
+    // Final Showdown Step: Gold Bullion (±15%–25% Safe-Haven)
+    if (myToken === Playback.token && s.config.goldEnabled && s.companies.GOLD) {
+      const gCards = [];
+      s.players.forEach(p => {
+        p.hand.forEach(card => {
+          if (card.type === 'gold') {
+            gCards.push({ ...card, playerIdx: p.idx, playerName: p.name, icon: p.icon });
+          }
+        });
+      });
+      sd.compIdx = cids.length;
+      sd.isGoldStep = true;
+      sd.cards = gCards;
+      sd.revealedCount = 0;
+      sd.vetoedMap = {};
+      sd.vetoBanner = '';
+      sd.activeHumanVeto = null;
+      sd.stage = 'intro';
+      this.render();
+      if (!(await Playback.wait(1000, { token: myToken, stopForStep: true }))) return;
+
+      sd.stage = 'flipping';
+      for (let k = 1; k <= gCards.length; k++) {
+        if (myToken !== Playback.token) return;
+        sd.revealedCount = k;
+        SoundFX.playCardFlick();
+        Haptics.tap();
+        this.render();
+        if (!(await Playback.wait(1150, { token: myToken, stopForStep: true }))) return;
+      }
+
+      const netPct = gCards.reduce((sum, c) => sum + c.pct, 0);
+      const gRes = engine.dispatch({ type: 'SETTLE_GOLD', netPct });
+      SoundFX.playPegSlide();
+      sd.results.push(gRes.result);
+      sd.stage = 'settled';
+      this.render();
+      if (!(await Playback.wait(1400, { token: myToken, stopForStep: true }))) return;
+      sd.isGoldStep = false;
+    }
+
     if (myToken === Playback.token) this.finishShowdown();
   },
 
@@ -543,10 +632,19 @@ const UI = {
         }
       }
     });
+    if (s.config.goldEnabled && s.companies.GOLD && !sd.results.some(r => r.id === 'GOLD')) {
+      let netPct = 0;
+      s.players.forEach(p => p.hand.forEach(c => { if (c.type === 'gold') netPct += c.pct; }));
+      sd.results.push(engine.dispatch({ type: 'SETTLE_GOLD', netPct }).result);
+    }
     this.finishShowdown();
   },
 
   finishShowdown() {
+    if (engine.state.config.marginEnabled) {
+      const mRes = engine.dispatch({ type: 'SETTLE_MARGIN_ROUND' });
+      if (mRes && mRes.events) this.handleDispatchEvents(mRes.events);
+    }
     engine.recordRoundSnapshot(this.showdown.results);
     AchievementEngine.checkLive(engine.state);
 
@@ -582,8 +680,9 @@ const UI = {
         .filter(p => p.isAI)
         .map(p => p.name);
 
-      if (s.config.mode === 'passplay') {
+      if (s.config.mode === 'passplay' || s.config.mode === 'hybrid') {
         ranked.forEach((pl, idx) => {
+          if (pl.isAI) return;
           const pNw = engine.getPlayerNetWorth(pl);
           const pRoi = ((pNw - pl.startingCash) / pl.startingCash) * 100;
           StorageManager.addHallOfFameEntry({
@@ -592,7 +691,7 @@ const UI = {
             roiPct: Number(pRoi.toFixed(1)),
             rank: idx + 1,
             playerCount: s.players.length,
-            difficulty: 'passplay',
+            difficulty: s.config.mode === 'hybrid' ? 'hybrid' : 'passplay',
             boardSize: s.activeCompanyIds.length,
             rounds: s.config.totalPeriods,
             wilds: !!s.config.wildPackEnabled,
@@ -713,11 +812,17 @@ const UI = {
         <div class="flex items-center justify-between gap-1">
           <div class="flex items-center gap-1 min-w-0">
             <span class="px-2 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold font-mono-num shrink-0">
-              P${s.period}/${s.config.totalPeriods} · T${Math.min(s.turn, 3)}/3
+              P${s.period}/${s.config.totalPeriods} · T${Math.min(s.turn, engine.getTurnsPerRound())}/${engine.getTurnsPerRound()}
             </span>
-            ${s.config.isDaily ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[8.5px] font-extrabold uppercase shrink-0">📅 Daily</span>` : ''}
+            ${s.config.isDaily ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[8.5px] font-extrabold uppercase shrink-0">📅 Daily</span>` :
+              (s.config.scenarioId && s.config.scenarioId !== 'classic' && SCENARIO_PRESETS[s.config.scenarioId]) ? `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[8.5px] font-extrabold shrink-0">${SCENARIO_PRESETS[s.config.scenarioId].icon} ${SCENARIO_PRESETS[s.config.scenarioId].short}</span>` : ''}
           </div>
           <div class="flex items-center gap-1">
+            ${s.config.marginEnabled ? `
+              <button onclick="UI.openMarginModal()" class="px-1.5 py-1 rounded text-[10px] font-extrabold shadow flex items-center gap-0.5 ${viewer.loan > 0 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-[#1C1917]'}" title="Margin Loan / Overdraft">
+                🏦${viewer.loan > 0 ? ` ${formatINR(viewer.loan, true)}` : ''}
+              </button>
+            ` : ''}
             <button onclick="UI.openAnalytics()" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-extrabold shadow flex items-center gap-0.5">
               📈 ROI
             </button>
@@ -757,7 +862,7 @@ const UI = {
         <div class="grid ${gridCols} gap-1">
           ${s.players.map(p => {
             const isAct = active.idx === p.idx && this.phase === 'trading';
-            const heldCids = s.activeCompanyIds.filter(cid => p.positions[cid].shares > 0);
+            const heldCids = engine.getTradeableIds().filter(cid => p.positions[cid]?.shares > 0);
             const nw = engine.getPlayerNetWorth(p);
             return `
               <button onclick="UI.openPeekModal(${p.idx})" class="rounded-lg p-1 text-left transition-all border ${isAct ? 'theme-mat-active spotlight-active' : 'theme-mat border-white/10 hover:border-white/25'}">
@@ -765,7 +870,7 @@ const UI = {
                   <span class="text-[9px] font-bold truncate text-[#F7F2E7]">${p.icon} ${p.name}</span>
                 </div>
                 <div class="text-[9.5px] font-mono-num font-extrabold text-[#E2C070] leading-tight mt-0.5">${formatINR(nw, true)}</div>
-                <div class="text-[8px] font-mono-num text-white/55 leading-tight">💵 ${formatINR(p.cash, true)}</div>
+                <div class="text-[8px] font-mono-num text-white/55 leading-tight">💵 ${formatINR(p.cash, true)}${p.loan > 0 ? ` <span class="text-rose-300">−${formatINR(p.loan, true)}</span>` : ''}</div>
                 <div class="mt-0.5 flex flex-wrap gap-0.5 min-h-[10px]">
                   ${heldCids.length === 0 ? `<span class="text-[7.5px] text-white/30">Cash</span>` : heldCids.slice(0, 4).map(cid => {
                     const role = engine.getPlayerRole(p.idx, cid);
@@ -797,8 +902,15 @@ const UI = {
         <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
       </div>
 
+      ${s.config.macroEnabled && s.currentMacro ? `
+        <div class="px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
+          <span class="font-extrabold text-[#FFF3CE] truncate">📰 ${s.currentMacro.icon} ${s.currentMacro.title}</span>
+          <span class="px-1.5 py-0.5 rounded bg-[#C59B43]/30 border border-[#E2C070]/50 font-mono-num text-[9.5px] font-extrabold text-[#FFE596] shrink-0">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</span>
+        </div>
+      ` : ''}
+
       <!-- Dynamic 6-Wedge Hexagon / 8-Wedge Octagon Trading Floor -->
-      <main class="flex-1 overflow-y-auto px-2.5 py-2 pb-60 flex flex-col justify-center">
+      <main class="flex-1 overflow-y-auto px-2.5 py-2 pb-60 flex flex-col justify-center gap-2">
         <div class="theme-board-frame relative rounded-2xl p-1.5 border-2 border-[#C59B43]/45 shadow-2xl">
           ${this.renderBoardSVG()}
           ${this.wedgeFlash ? `
@@ -807,6 +919,22 @@ const UI = {
               this.wedgeFlash.type === 'sell' ? 'bg-rose-700 text-white' :
               'bg-[#C59B43] text-[#1C1917]'
             }" style="--fx-dur:${this.wedgeFlash.durMs}ms">${this.wedgeFlash.badge}</div>
+          ` : ''}
+
+          ${s.config.goldEnabled && s.companies.GOLD ? `
+            <button onclick="UI.openTradeModal('GOLD')" class="mt-1.5 w-full rounded-xl px-3 py-2 bg-gradient-to-r from-[#4A3512] via-[#6B4E19] to-[#4A3512] border border-[#E2C070]/80 flex items-center justify-between text-left shadow-lg active:scale-[0.99] transition-transform">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-lg shrink-0">🥇</span>
+                <div class="min-w-0">
+                  <div class="text-[11px] font-extrabold text-[#FFF5D1] leading-tight">Gold Bullion <span class="text-[9px] text-[#E2C070] font-semibold">· ±15–25% Safe-Haven</span></div>
+                  <div class="text-[9.5px] font-mono-num text-[#F7E5AE]/85">Own: <b>${formatShares(viewer.positions.GOLD?.shares || 0)}</b> · Bank: ∞ · Floor ₹25</div>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-sm font-mono-num font-extrabold text-[#FFE58F]">₹${s.companies.GOLD.price}</div>
+                <div class="text-[9px] font-extrabold text-[#1C1917] bg-[#E2C070] px-2 py-0.5 rounded-md">Trade →</div>
+              </div>
+            </button>
           ` : ''}
         </div>
       </main>
@@ -843,6 +971,7 @@ const UI = {
     let modals = '';
     if (this.phase === 'privacy') modals += this.renderPrivacyCurtain(active);
     if (this.tradeModal) modals += this.renderTradeSlipModal();
+    if (this.marginModalOpen) modals += this.renderMarginModal();
     if (this.misclickModal) modals += this.renderMisclickGuardModal();
     if (this.trumpModal) modals += this.renderTrumpModal();
     if (this.optionModal) modals += this.renderOptionExerciseModal();
@@ -938,7 +1067,8 @@ const UI = {
   renderDockHand(viewer) {
     const s = engine.state;
     const signals = AIController.getHandSignals(engine, viewer);
-    const cols = s.activeCompanyIds.length === 8 ? 'grid-cols-8' : 'grid-cols-6';
+    const tradeIds = engine.getTradeableIds();
+    const cols = tradeIds.length === 9 ? 'grid-cols-9' : tradeIds.length === 8 ? 'grid-cols-8' : tradeIds.length === 7 ? 'grid-cols-7' : 'grid-cols-6';
     const v = viewer.vault;
     const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || v.pendingClaims.length > 0 || v.intel.length > 0;
 
@@ -963,20 +1093,21 @@ const UI = {
           `).join('')}
           ${v.intel.map(it => `
             <span class="px-2 py-0.5 rounded-full bg-indigo-900/80 border border-indigo-300/40 text-indigo-100 text-[9px] font-bold">
-              👁️ ${it.targetName}: ${it.cards.map(c => c.type === 'price' ? `${c.companyId}${c.delta > 0 ? '+' : ''}${c.delta}` : TRUMP_DEFS[c.trumpId].title).join(', ')}
+              👁️ ${it.targetName}: ${it.cards.map(c => c.type === 'price' ? `${c.companyId}${c.delta > 0 ? '+' : ''}${c.delta}` : c.type === 'gold' ? `🥇${c.pct > 0 ? '+' : ''}${c.pct}%` : TRUMP_DEFS[c.trumpId].title).join(', ')}
             </span>
           `).join('')}
         </div>
       ` : ''}
 
       <div class="grid ${cols} gap-1 mb-1.5">
-        ${s.activeCompanyIds.map(cid => {
-          const sig = signals[cid];
+        ${tradeIds.map(cid => {
+          const sig = signals[cid] || { sum: 0, count: 0 };
+          const isG = cid === 'GOLD';
           return `
-            <div class="rounded bg-black/25 px-0.5 py-0.5 text-center border border-white/10">
-              <div class="text-[7.5px] font-bold text-white/75 truncate">${cid}</div>
+            <div class="rounded px-0.5 py-0.5 text-center border ${isG ? 'bg-amber-900/50 border-[#E2C070]/60' : 'bg-black/25 border-white/10'}">
+              <div class="text-[7.5px] font-bold ${isG ? 'text-[#FFE58F]' : 'text-white/75'} truncate">${isG ? '🥇GLD' : cid}</div>
               <div class="text-[9px] font-mono-num font-bold ${sig.sum > 0 ? 'text-emerald-300' : sig.sum < 0 ? 'text-rose-300' : 'text-white/40'}">
-                ${sig.count === 0 ? '—' : (sig.sum > 0 ? `+${sig.sum}` : sig.sum)}
+                ${sig.count === 0 ? '—' : `${sig.sum > 0 ? '+' : ''}${sig.sum}${isG ? '%' : ''}`}
               </div>
             </div>
           `;
@@ -993,6 +1124,17 @@ const UI = {
                 <div class="text-[8px] font-extrabold uppercase tracking-wider ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Wild' : '★ Classic'}</div>
                 <div class="text-[10px] font-extrabold leading-tight text-[#1C1917]">${t.title}</div>
                 <div class="text-[8px] font-bold ${isWild ? 'text-purple-900 bg-purple-500/20' : 'text-[#8A641E] bg-[#C59B43]/20'} rounded px-1 py-0.5 text-center">${t.short}</div>
+              </button>
+            `;
+          } else if (card.type === 'gold') {
+            const bull = card.pct > 0;
+            return `
+              <button onclick="UI.openTradeModal('GOLD')" class="playing-card playing-card-gold shrink-0 w-[78px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
+                <div class="px-1 py-1 text-[8.5px] font-extrabold text-[#FFFDF5] text-center truncate w-full bg-[#8C661D]">🥇 GOLD</div>
+                <div class="flex-1 flex flex-col items-center justify-center w-full">
+                  <span class="text-base font-extrabold font-mono-num ${bull ? 'text-emerald-800' : 'text-rose-800'}">${bull ? '+' : ''}${card.pct}%</span>
+                  <span class="text-[7.5px] font-extrabold uppercase text-amber-950/80">Bullion</span>
+                </div>
               </button>
             `;
           } else {
@@ -1015,11 +1157,16 @@ const UI = {
 
   renderDockWallet(viewer) {
     const notes = breakIntoNotes(viewer.cash);
+    const marginOn = engine.state.config.marginEnabled;
     return `
       <div class="space-y-2">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-[#F7F2E7]/80 font-medium">Liquid Cash (₹)</span>
-          <span class="font-mono-num font-extrabold text-[#E2C070]">${formatINR(viewer.cash)}</span>
+        <div class="flex items-center justify-between text-xs gap-2">
+          <span class="text-[#F7F2E7]/80 font-medium">Cash: <b class="font-mono-num text-[#E2C070]">${formatINR(viewer.cash)}</b></span>
+          ${marginOn ? `
+            <button onclick="UI.openMarginModal()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${viewer.loan > 0 ? 'bg-rose-600 text-white' : 'bg-[#C59B43] text-[#1C1917]'}">
+              🏦 ${viewer.loan > 0 ? `Debt ${formatINR(viewer.loan, true)}` : 'Margin Loan'}
+            </button>
+          ` : ''}
         </div>
         <div class="flex gap-2 overflow-x-auto pb-1">
           ${notes.length === 0 ? `<div class="text-xs text-white/50 py-4">Fully invested — ₹0 cash in wallet!</div>` :
@@ -1040,7 +1187,7 @@ const UI = {
 
   renderDockCerts(viewer) {
     const s = engine.state;
-    const held = s.activeCompanyIds.filter(cid => viewer.positions[cid].shares > 0);
+    const held = engine.getTradeableIds().filter(cid => viewer.positions[cid]?.shares > 0);
     if (held.length === 0) {
       return `<div class="text-center text-xs text-white/60 py-6">No Share Certificates yet. Tap any company wedge to buy.</div>`;
     }
@@ -1113,7 +1260,7 @@ const UI = {
 
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold uppercase tracking-wider">
-              v5.5.1 · Auto-Update PWA
+              v5.6a · Scenarios & Hybrid
             </span>
             <div class="flex items-center gap-1.5">
               ${canInstall ? `
@@ -1167,52 +1314,108 @@ const UI = {
             </div>
           </div>
 
-          <!-- Mode -->
-          <div class="grid grid-cols-2 gap-2">
-            <button onclick="UI.setSetup('mode','ai')" class="p-2 rounded-xl border text-left ${s.mode === 'ai' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
-              <div class="text-xs font-bold">🤖 Solo vs AI</div>
-              <div class="text-[10px] opacity-80">1 to 7 AI Personas</div>
+          <!-- Challenge Scenarios Strip (v5.6a) -->
+          <div class="rounded-xl bg-black/25 border border-white/10 p-2">
+            <div class="flex items-center justify-between text-[9.5px] uppercase text-[#E2C070] font-bold mb-1.5">
+              <span>🎯 Challenge Scenarios</span>
+              <span class="text-white/65 truncate max-w-[200px]">${SCENARIO_PRESETS[s.scenarioId]?.desc || ''}</span>
+            </div>
+            <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+              ${Object.values(SCENARIO_PRESETS).map(sc => `
+                <button onclick="UI.applyScenario('${sc.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold border transition-all ${s.scenarioId === sc.id ? 'bg-[#C59B43] text-[#1C1917] border-[#F3D582] shadow' : 'bg-white/10 text-white/80 border-white/10'}">
+                  ${sc.icon} ${sc.short}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Table Mode: Solo / Pass & Play / Hybrid -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="UI.setTableMode('ai')" class="p-2 rounded-xl border text-left ${s.mode === 'ai' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+              <div class="text-[11px] font-extrabold">🤖 Solo AI</div>
+              <div class="text-[9px] opacity-80">1 Human + Bots</div>
             </button>
-            <button onclick="UI.setSetup('mode','passplay')" class="p-2 rounded-xl border text-left ${s.mode === 'passplay' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
-              <div class="text-xs font-bold">👥 Pass & Play</div>
-              <div class="text-[10px] opacity-80">2 to 8 Friends</div>
+            <button onclick="UI.setTableMode('passplay')" class="p-2 rounded-xl border text-left ${s.mode === 'passplay' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+              <div class="text-[11px] font-extrabold">👥 Pass & Play</div>
+              <div class="text-[9px] opacity-80">All Friends</div>
+            </button>
+            <button onclick="UI.setTableMode('hybrid')" class="p-2 rounded-xl border text-left ${s.mode === 'hybrid' ? 'theme-mat-active text-white' : 'bg-black/20 border-white/15 text-white/65'}">
+              <div class="text-[11px] font-extrabold">⚡ Hybrid</div>
+              <div class="text-[9px] opacity-80">Friends + Bots</div>
             </button>
           </div>
 
-          <!-- Players & Difficulty -->
+          <!-- Players, Avatars, Mixed AI Difficulty & Hybrid Roster -->
           <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
             <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
-              <span>Players</span><span class="font-mono-num">${s.playerCount} Seats</span>
+              <span>Seats (${s.playerCount})</span>
+              <button onclick="UI.toggleRosterEditor()" class="text-[9.5px] font-extrabold text-emerald-300 underline">
+                ${s.showRosterEditor ? 'Hide Seat Roster ▴' : 'Mix Bots / Avatars ▾'}
+              </button>
             </div>
             <div class="grid grid-cols-7 gap-1">
               ${[2,3,4,5,6,7,8].map(n => `
                 <button onclick="UI.setPlayerCount(${n})" class="py-1 rounded-lg text-xs font-extrabold font-mono-num ${s.playerCount === n ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${n}</button>
               `).join('')}
             </div>
-            ${s.mode === 'ai' ? `
-              <div class="grid grid-cols-3 gap-1 pt-1">
+
+            ${s.mode !== 'passplay' ? `
+              <div class="grid grid-cols-3 gap-1 pt-0.5">
                 ${[{id:'casual',l:'Casual (Undo)'},{id:'pro',l:'Dalal St. Pro'},{id:'bigbull',l:'Big Bull 🔥'}].map(d => `
-                  <button onclick="UI.setSetup('difficulty','${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
+                  <button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[10px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.l}</button>
                 `).join('')}
               </div>
-              <div class="pt-1.5 border-t border-white/10 flex items-center gap-2">
-                <span class="text-[10px] uppercase font-bold text-[#E2C070] shrink-0">🎩 Your Name</span>
-                <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Enter your name"
-                  oninput="UI.setPlayerName(0, this.value)"
-                  class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+            ` : ''}
+
+            <!-- Seat 1 Always Quick-Editable (Avatar + Name) -->
+            <div class="pt-1.5 border-t border-white/10 flex items-center gap-1.5">
+              <button type="button" onclick="UI.cyclePlayerAvatar(0)" title="Tap to change avatar"
+                class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 border border-[#E2C070]/50 text-base flex items-center justify-center shrink-0">
+                ${s.avatars[0] || '🎩'}
+              </button>
+              <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Your trader name"
+                oninput="UI.setPlayerName(0, this.value)"
+                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+              <span class="px-1.5 py-1 rounded bg-emerald-700/50 text-emerald-100 text-[9px] font-extrabold shrink-0">SEAT 1</span>
+            </div>
+
+            ${(s.showRosterEditor || s.mode !== 'ai') ? `
+              <div class="space-y-1.5 pt-1 max-h-48 overflow-y-auto pr-0.5">
+                ${(() => {
+                  let bIdx = 0;
+                  return Array.from({ length: s.playerCount - 1 }, (_, k) => {
+                    const idx = k + 1;
+                    const isAI = !!s.seatTypes[idx];
+                    const prof = isAI ? AI_PROFILES[(bIdx++) % AI_PROFILES.length] : null;
+                    const diff = s.seatDiffs[idx] || s.difficulty;
+                    return `
+                      <div class="flex items-center gap-1.5 p-1 rounded-lg bg-black/25 border border-white/10">
+                        ${isAI ? `
+                          <span class="w-7 h-7 rounded-md bg-white/10 text-sm flex items-center justify-center shrink-0">${prof.icon}</span>
+                          <div class="flex-1 min-w-0">
+                            <div class="text-[10.5px] font-bold text-white truncate">${prof.name} <span class="text-[9px] text-white/55">${prof.tag}</span></div>
+                          </div>
+                          <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-1 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${diff === 'bigbull' ? 'bg-rose-700 text-white' : diff === 'pro' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-emerald-700 text-white'}" title="Cycle bot difficulty">
+                            ${diff === 'bigbull' ? 'Bull' : diff === 'pro' ? 'Pro' : 'Cas'}
+                          </button>
+                        ` : `
+                          <button type="button" onclick="UI.cyclePlayerAvatar(${idx})" title="Tap to change avatar"
+                            class="w-7 h-7 rounded-md bg-white/15 border border-[#E2C070]/45 text-sm flex items-center justify-center shrink-0">
+                            ${s.avatars[idx] || HUMAN_AVATARS[idx % HUMAN_AVATARS.length]}
+                          </button>
+                          <input type="text" maxlength="16" value="${this.escapeAttr(s.names[idx] || '')}" placeholder="Player ${idx + 1}"
+                            oninput="UI.setPlayerName(${idx}, this.value)"
+                            class="flex-1 min-w-0 px-2 py-1 rounded bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
+                        `}
+                        <button type="button" onclick="UI.toggleSeatType(${idx})" class="px-2 py-1 rounded text-[9px] font-extrabold shrink-0 ${isAI ? 'bg-indigo-800/80 text-indigo-100' : 'bg-emerald-700/80 text-white'}">
+                          ${isAI ? '🤖 AI' : '👤 Human'}
+                        </button>
+                      </div>
+                    `;
+                  }).join('');
+                })()}
               </div>
-            ` : `
-              <div class="pt-1.5 border-t border-white/10 space-y-1.5">
-                <div class="text-[9.5px] uppercase font-bold text-[#E2C070]">🎩 Player Names (Saved for High Scores)</div>
-                <div class="grid grid-cols-2 gap-1.5">
-                  ${Array.from({ length: s.playerCount }, (_, idx) => `
-                    <input type="text" maxlength="16" value="${this.escapeAttr(s.names[idx] || '')}" placeholder="Player ${idx + 1}"
-                      oninput="UI.setPlayerName(${idx}, this.value)"
-                      class="w-full px-2 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
-                  `).join('')}
-                </div>
-              </div>
-            `}
+            ` : ''}
           </div>
 
           <!-- Company Roster Presets & Custom Picker -->
@@ -1254,6 +1457,38 @@ const UI = {
             ` : ''}
           </div>
 
+          <!-- Per-Match Feature Switches (Gold Bullion, Macro Events, Margin Loans) -->
+          <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5">
+            <div class="text-[10px] uppercase text-[#E2C070] font-extrabold">⚙️ Market Expansions (Per-Match Toggles)</div>
+            <div class="flex items-center justify-between py-1 border-b border-white/10">
+              <div class="min-w-0 pr-2">
+                <div class="text-[10.5px] font-extrabold text-[#FFE58F]">🥇 Gold Bullion Safe-Haven</div>
+                <div class="text-[9px] text-white/65">₹100 base · ±15%–25% cards · Unlimited supply · Floor ₹25</div>
+              </div>
+              <button onclick="UI.setSetup('goldEnabled', ${!s.goldEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.goldEnabled ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/15 text-white/60'}">
+                ${s.goldEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <div class="flex items-center justify-between py-1 border-b border-white/10">
+              <div class="min-w-0 pr-2">
+                <div class="text-[10.5px] font-extrabold text-amber-200">📰 Macro Market Headlines</div>
+                <div class="text-[9px] text-white/65">1 public RBI / SEBI / Budget event every round</div>
+              </div>
+              <button onclick="UI.setSetup('macroEnabled', ${!s.macroEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.macroEnabled ? 'bg-amber-500 text-[#1C1917]' : 'bg-white/15 text-white/60'}">
+                ${s.macroEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <div class="min-w-0 pr-2">
+                <div class="text-[10.5px] font-extrabold text-emerald-200">🏦 Margin Loan / Bank Overdraft</div>
+                <div class="text-[9px] text-white/65">Borrow up to 50% equity · 10% interest · Margin-call risk</div>
+              </div>
+              <button onclick="UI.setSetup('marginEnabled', ${!s.marginEnabled})" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${s.marginEnabled ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/15 text-white/60'}">
+                ${s.marginEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
           <!-- Wild Cards Expansion Toggle -->
           <div class="rounded-xl bg-black/25 border border-white/10 p-2.5">
             <div class="flex items-center justify-between">
@@ -1284,8 +1519,8 @@ const UI = {
           <div class="grid grid-cols-3 gap-1.5">
             <div class="rounded-xl bg-black/25 border border-white/10 p-2">
               <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Start Cash</div>
-              <div class="grid grid-cols-3 gap-0.5">
-                ${[{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
+              <div class="grid grid-cols-4 gap-0.5">
+                ${[{v:100000,l:'1L'},{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
                   <button onclick="UI.setSetup('startingCash',${c.v})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${c.l}</button>
                 `).join('')}
               </div>
@@ -1293,7 +1528,7 @@ const UI = {
             <div class="rounded-xl bg-black/25 border border-white/10 p-2">
               <div class="text-[9px] uppercase text-[#E2C070] font-bold mb-1">Rounds</div>
               <div class="grid grid-cols-4 gap-0.5">
-                ${[6,8,10,12].map(r => `
+                ${[5,8,10,12].map(r => `
                   <button onclick="UI.setSetup('totalPeriods',${r})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.totalPeriods === r ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${r}</button>
                 `).join('')}
               </div>
@@ -1354,11 +1589,11 @@ const UI = {
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="text-[9px] uppercase tracking-widest font-extrabold" style="color:${comp.color}">${comp.tierLabel}-Cap · Trade Slip</span>
+                <span class="text-[9px] uppercase tracking-widest font-extrabold" style="color:${comp.color}">${comp.isGold ? '🥇 Safe-Haven Bullion · ±15–25%' : `${comp.tierLabel}-Cap · Trade Slip`}</span>
                 <span class="text-[9px] font-mono-num text-stone-500">· Cash ${formatINR(viewer.cash, true)}</span>
               </div>
               <div class="flex items-baseline gap-2">
-                <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917] truncate">${comp.name}</h3>
+                <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917] truncate">${comp.isGold ? '🥇 ' : ''}${comp.name}</h3>
                 <span class="font-mono-num text-sm font-extrabold" style="color:${comp.color}">₹${comp.price}</span>
                 <span class="text-[10px] font-mono-num text-stone-600">Bank ${formatShares(comp.availableShares)} · Own ${formatShares(maxSell)}</span>
               </div>
@@ -1436,7 +1671,7 @@ const UI = {
             </button>
           </div>
 
-          ${tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
+          ${!comp.isGold && tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
             <div class="mt-1.5 flex gap-1.5">
               ${needDir > 0 && needDir <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needDir})" class="flex-1 py-1.5 rounded-lg bg-amber-600/20 border border-amber-700/40 text-[10px] font-extrabold text-amber-950">🏅 Hit Director (+${formatShares(needDir)})</button>` : ''}
               ${needChair > 0 && needChair <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needChair})" class="flex-1 py-1.5 rounded-lg bg-amber-600/25 border border-amber-700/50 text-[10px] font-extrabold text-amber-950">👑 Hit Chairman (+${formatShares(needChair)})</button>` : ''}
@@ -1524,6 +1759,99 @@ const UI = {
           <div class="mt-4 grid grid-cols-2 gap-2">
             <button onclick="UI.cancelBigTrade()" class="py-2.5 rounded-xl bg-stone-900/15 font-extrabold text-xs text-stone-800">Edit Order</button>
             <button onclick="UI.executeConfirmedBigTrade()" class="py-2.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs shadow-lg">Confirm Buy →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+
+  // --- v5.6a: MARGIN LOAN / BANK OVERDRAFT MODAL (FREE ACTION) ---
+  renderMarginModal() {
+    const viewer = this.getViewer();
+    const active = engine.getActivePlayer();
+    const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
+    const equity = engine.getPlayerEquity(viewer);
+    const loan = viewer.loan || 0;
+    const maxCredit = engine.getMaxMarginCredit(viewer);
+    const maxBorrow = engine.getMaxMarginBorrow(viewer);
+    const nextInterest = loan > 0 ? Math.max(1000, Math.round((loan * MARGIN_INTEREST_RATE) / 1000) * 1000) : 0;
+    const utilPct = equity > 0 ? Math.min(100, Math.round((loan / Math.max(1, equity * MARGIN_LTV)) * 100)) : 0;
+    const maxRepay = Math.min(viewer.cash, loan);
+
+    return `
+      <div class="fixed inset-0 z-50 bg-black/78 backdrop-blur-xs flex items-end justify-center" onclick="if(event.target===this) UI.closeMarginModal()">
+        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl px-4 pt-4 pb-5 pl-7 border-t-4 border-[#C59B43] shadow-2xl animate-slide-up">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">🏦 Dalal Street Bank · Free Action</div>
+              <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">Margin Loan / Overdraft</h3>
+              <div class="text-[10px] font-mono-num text-stone-600">50% Equity Collateral · 10% Interest / Round</div>
+            </div>
+            <button onclick="UI.closeMarginModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+
+          <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-center font-mono-num">
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Holdings Equity</div>
+              <div class="text-xs font-extrabold text-[#194737]">${formatINR(equity, true)}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Current Debt</div>
+              <div class="text-xs font-extrabold ${loan > 0 ? 'text-rose-700' : 'text-stone-700'}">${formatINR(loan, true)}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
+              <div class="text-[8px] uppercase font-bold text-stone-500">Credit Left</div>
+              <div class="text-xs font-extrabold text-[#9A6E1C]">${formatINR(maxBorrow, true)}</div>
+            </div>
+          </div>
+
+          <div class="mt-2">
+            <div class="flex items-center justify-between text-[9.5px] font-mono-num font-bold text-stone-600 mb-1">
+              <span>Credit Line Used (${formatINR(loan, true)} / ${formatINR(maxCredit, true)})</span>
+              <span>${loan > 0 ? `Next Interest: ${formatINR(nextInterest, true)}` : 'No Interest Due'}</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-stone-900/15 overflow-hidden">
+              <div class="h-full transition-all ${utilPct >= 85 ? 'bg-rose-600' : utilPct >= 50 ? 'bg-amber-600' : 'bg-emerald-600'}" style="width:${utilPct}%"></div>
+            </div>
+          </div>
+
+          <div class="mt-3 p-2.5 rounded-xl bg-white/80 border border-stone-900/15">
+            <div class="text-[9.5px] uppercase font-extrabold text-[#194737] mb-1.5">Borrow Cash (Does Not End Turn)</div>
+            ${maxBorrow <= 0 ? `
+              <div class="text-[11px] text-stone-600">${equity <= 0 ? 'Buy shares or Gold first to unlock 50% margin collateral.' : 'Credit limit reached (50% of current holdings equity).'}</div>
+            ` : `
+              <div class="grid grid-cols-4 gap-1.5">
+                ${[50000, 100000, 200000, maxBorrow].map((amt, i) => {
+                  const val = Math.min(amt, maxBorrow);
+                  const disabled = !isMyTurn || val < MARGIN_STEP;
+                  return `
+                    <button type="button" onclick="UI.borrowMargin(${val})" ${disabled ? 'disabled' : ''}
+                      class="py-2 rounded-lg bg-[#194737] text-white font-mono-num text-[10.5px] font-extrabold disabled:opacity-35">
+                      ${i === 3 ? `Max (${formatINR(maxBorrow, true)})` : `+${formatINR(val, true)}`}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+
+          ${loan > 0 ? `
+            <div class="mt-2 p-2.5 rounded-xl bg-white/80 border border-stone-900/15">
+              <div class="text-[9.5px] uppercase font-extrabold text-rose-800 mb-1.5">Repay Debt (Cash: ${formatINR(viewer.cash, true)})</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button type="button" onclick="UI.repayMargin(${Math.min(50000, maxRepay)})" ${(!isMyTurn || maxRepay <= 0) ? 'disabled' : ''}
+                  class="py-2 rounded-lg bg-stone-900/15 text-stone-900 font-mono-num text-[10.5px] font-extrabold disabled:opacity-35">−₹50K</button>
+                <button type="button" onclick="UI.repayMargin(${Math.min(Math.floor(loan / 2), maxRepay)})" ${(!isMyTurn || maxRepay <= 0) ? 'disabled' : ''}
+                  class="py-2 rounded-lg bg-stone-900/15 text-stone-900 font-mono-num text-[10.5px] font-extrabold disabled:opacity-35">Repay 50%</button>
+                <button type="button" onclick="UI.repayMargin(${maxRepay})" ${(!isMyTurn || maxRepay <= 0) ? 'disabled' : ''}
+                  class="py-2 rounded-lg bg-rose-700 text-white font-mono-num text-[10.5px] font-extrabold disabled:opacity-35">Pay Max (${formatINR(maxRepay, true)})</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="mt-2.5 text-[10px] text-stone-600 leading-snug">
+            ⚠️ If your debt exceeds total share + gold value after Showdown, the Bank triggers a <b>Margin Call</b> and liquidates holdings at closing prices.
           </div>
         </div>
       </div>
@@ -1665,6 +1993,9 @@ const UI = {
                 const t = TRUMP_DEFS[c.trumpId];
                 return `<div class="p-3 rounded-xl bg-amber-100 border border-amber-500 text-center"><div class="text-xs font-extrabold">${t.title}</div><div class="text-[10px] text-amber-900 mt-1">${t.short}</div></div>`;
               }
+              if (c.type === 'gold') {
+                return `<div class="p-3 rounded-xl bg-amber-50 border-t-4 border-[#C59B43] text-center shadow"><div class="text-xs font-extrabold text-[#8A641E]">🥇 Gold Bullion</div><div class="text-lg font-mono-num font-extrabold ${c.pct > 0 ? 'text-emerald-700' : 'text-rose-700'}">${c.pct > 0 ? '+' : ''}${c.pct}%</div></div>`;
+              }
               const comp = engine.state.companies[c.companyId];
               return `<div class="p-3 rounded-xl bg-white border-t-4 text-center shadow" style="border-top-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name}</div><div class="text-lg font-mono-num font-extrabold ${c.delta > 0 ? 'text-emerald-700' : 'text-rose-700'}">${c.delta > 0 ? '+' : ''}₹${c.delta}</div></div>`;
             }).join('')}
@@ -1804,8 +2135,8 @@ const UI = {
 
     return `
       <div class="mt-2.5 flex flex-wrap gap-1">
-        ${s.activeCompanyIds.map(id => `
-          <button onclick="UI.setAnalyticsStock('${id}')" class="px-2 py-1 rounded-lg text-[9.5px] font-extrabold text-white ${cid === id ? 'ring-2 ring-stone-900 scale-105' : 'opacity-65'}" style="background:${s.companies[id].color}">${id}</button>
+        ${engine.getTradeableIds().map(id => `
+          <button onclick="UI.setAnalyticsStock('${id}')" class="px-2 py-1 rounded-lg text-[9.5px] font-extrabold text-white ${cid === id ? 'ring-2 ring-stone-900 scale-105' : 'opacity-65'}" style="background:${s.companies[id].color}">${id === 'GOLD' ? '🥇GOLD' : id}</button>
         `).join('')}
       </div>
 
@@ -1865,7 +2196,7 @@ const UI = {
 
   renderPeekModal(p) {
     const s = engine.state;
-    const held = s.activeCompanyIds.filter(cid => p.positions[cid].shares > 0);
+    const held = engine.getTradeableIds().filter(cid => p.positions[cid]?.shares > 0);
     return `
       <div class="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closePeekModal()">
         <div class="ledger-paper w-full max-w-[400px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
@@ -1876,8 +2207,9 @@ const UI = {
             </div>
             <button onclick="UI.closePeekModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
-          <div class="mt-2.5 grid grid-cols-2 gap-2 text-xs font-mono-num">
+          <div class="mt-2.5 grid ${p.loan > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs font-mono-num">
             <div class="p-2 rounded bg-white/75 border border-stone-900/10"><div class="text-[9px] uppercase text-stone-500 font-bold">Cash</div><div class="font-extrabold text-[#194737]">${formatINR(p.cash, true)}</div></div>
+            ${p.loan > 0 ? `<div class="p-2 rounded bg-rose-50 border border-rose-300"><div class="text-[9px] uppercase text-rose-700 font-bold">Debt</div><div class="font-extrabold text-rose-700">−${formatINR(p.loan, true)}</div></div>` : ''}
             <div class="p-2 rounded bg-white/75 border border-stone-900/10"><div class="text-[9px] uppercase text-stone-500 font-bold">Net Worth</div><div class="font-extrabold text-[#1C1917]">${formatINR(engine.getPlayerNetWorth(p), true)}</div></div>
           </div>
           <div class="mt-3">
@@ -1914,10 +2246,10 @@ const UI = {
           </div>
           <div class="mt-3 overflow-x-auto">
             <table class="w-full text-[9.5px] font-mono-num border-collapse">
-              <thead><tr class="border-b border-stone-900/25 text-stone-600"><th class="text-left py-1">Per</th>${s.activeCompanyIds.map(cid => `<th class="text-right py-1" style="color:${s.companies[cid].color}">${cid}</th>`).join('')}</tr></thead>
+              <thead><tr class="border-b border-stone-900/25 text-stone-600"><th class="text-left py-1">Per</th>${engine.getTradeableIds().map(cid => `<th class="text-right py-1" style="color:${s.companies[cid].color}">${cid === 'GOLD' ? '🥇GLD' : cid}</th>`).join('')}</tr></thead>
               <tbody>
-                <tr class="border-b border-stone-900/10"><td class="py-1 font-bold">IPO</td>${s.activeCompanyIds.map(cid => `<td class="text-right py-1">₹${s.companies[cid].startPrice}</td>`).join('')}</tr>
-                ${s.ledgerHistory.map(row => `<tr class="border-b border-stone-900/10"><td class="py-1 font-bold">P${row.period}</td>${s.activeCompanyIds.map(cid => { const r = row.prices[cid]; return `<td class="text-right py-1 font-bold ${r.delta > 0 ? 'text-emerald-800' : r.delta < 0 ? 'text-rose-800' : ''}">₹${r.close}</td>`; }).join('')}</tr>`).join('')}
+                <tr class="border-b border-stone-900/10"><td class="py-1 font-bold">IPO</td>${engine.getTradeableIds().map(cid => `<td class="text-right py-1">₹${s.companies[cid].startPrice}</td>`).join('')}</tr>
+                ${s.ledgerHistory.map(row => `<tr class="border-b border-stone-900/10"><td class="py-1 font-bold">P${row.period}</td>${engine.getTradeableIds().map(cid => { const r = row.prices[cid] || { close: s.companies[cid].price, delta: 0 }; return `<td class="text-right py-1 font-bold ${r.delta > 0 ? 'text-emerald-800' : r.delta < 0 ? 'text-rose-800' : ''}">₹${r.close}</td>`; }).join('')}</tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -1926,7 +2258,7 @@ const UI = {
             ${ranked.map((p, idx) => `
               <div class="p-2 rounded-lg bg-white/75 border border-stone-900/15">
                 <div class="flex items-center justify-between text-xs"><span class="font-extrabold">#${idx + 1} ${p.icon} ${p.name}</span><span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p))}</span></div>
-                <div class="text-[10px] font-mono-num text-stone-600">Cash: ${formatINR(p.cash, true)} · Shares: ${formatINR(engine.getPlayerEquity(p), true)}</div>
+                <div class="text-[10px] font-mono-num text-stone-600">Cash: ${formatINR(p.cash, true)} · Equity: ${formatINR(engine.getPlayerEquity(p), true)}${p.loan > 0 ? ` · <span class="text-rose-700 font-bold">Debt: −${formatINR(p.loan, true)}</span>` : ''}</div>
               </div>
             `).join('')}
           </div>
@@ -1938,10 +2270,17 @@ const UI = {
   renderShowdownOverlay() {
     const sd = this.showdown;
     const s = engine.state;
-    const cid = s.activeCompanyIds[sd.compIdx];
+    const isGold = !!sd.isGoldStep;
+    const cid = isGold ? 'GOLD' : s.activeCompanyIds[sd.compIdx];
     const comp = s.companies[cid];
+    const totalSteps = s.activeCompanyIds.length + (s.config.goldEnabled ? 1 : 0);
     const revealed = sd.cards.slice(0, sd.revealedCount);
-    const runningNet = revealed.filter(x => !sd.vetoedMap[x.uid]).reduce((sum, x) => sum + x.delta, 0);
+    const runningNet = isGold
+      ? revealed.reduce((sum, x) => sum + x.pct, 0)
+      : revealed.filter(x => !sd.vetoedMap[x.uid]).reduce((sum, x) => sum + x.delta, 0);
+    const macroAdj = s.config.macroEnabled && s.currentMacro
+      ? (isGold ? getMacroGoldPct(s.currentMacro) : getMacroDeltaForStock(s.currentMacro, comp))
+      : 0;
     const hv = sd.activeHumanVeto;
     const settledRes = sd.stage === 'settled' ? sd.results.find(r => r.id === cid) : null;
 
@@ -1960,40 +2299,48 @@ const UI = {
 
           <div class="mt-2.5 flex items-center justify-between">
             <div>
-              <div class="text-[9.5px] font-bold uppercase tracking-widest text-[#E2C070]">Company ${sd.compIdx + 1} of ${s.activeCompanyIds.length} · ${sd.stage.toUpperCase()}</div>
+              <div class="text-[9.5px] font-bold uppercase tracking-widest text-[#E2C070]">${isGold ? `🥇 Safe-Haven Bullion · Step ${sd.compIdx + 1}/${totalSteps}` : `Company ${sd.compIdx + 1} of ${totalSteps}`} · ${sd.stage.toUpperCase()}</div>
               <div class="flex items-center gap-2 mt-0.5">
                 <span class="w-3.5 h-3.5 rounded-full border border-white/40" style="background:${comp.color}"></span>
-                <h3 class="font-serif-heritage text-xl font-extrabold text-[#F7F2E7]">${comp.name}</h3>
+                <h3 class="font-serif-heritage text-xl font-extrabold text-[#F7F2E7]">${isGold ? '🥇 ' : ''}${comp.name}</h3>
               </div>
             </div>
             <div class="text-right font-mono-num">
               <div class="text-xs text-white/75">Open: ₹${comp.openPrice}</div>
-              <div class="text-base font-extrabold ${runningNet > 0 ? 'text-emerald-300' : runningNet < 0 ? 'text-rose-300' : 'text-white/80'}">
-                ${comp.suspended ? '❄️ FROZEN' : `Net: ${runningNet >= 0 ? '+' : ''}₹${runningNet}`}
+              <div class="text-base font-extrabold ${(runningNet + macroAdj) > 0 ? 'text-emerald-300' : (runningNet + macroAdj) < 0 ? 'text-rose-300' : 'text-white/80'}">
+                ${comp.suspended ? '❄️ FROZEN' : isGold ? `Net: ${runningNet + macroAdj >= 0 ? '+' : ''}${runningNet + macroAdj}%` : `Net: ${runningNet + macroAdj >= 0 ? '+' : ''}₹${runningNet + macroAdj}`}
               </div>
             </div>
           </div>
+
+          ${macroAdj !== 0 && !comp.suspended ? `
+            <div class="mt-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-300/45 text-[10px] font-bold text-[#FFE596] flex items-center justify-between">
+              <span>📰 ${s.currentMacro.title}</span>
+              <span class="font-mono-num">${macroAdj > 0 ? '+' : ''}${isGold ? `${macroAdj}%` : `₹${macroAdj}`}</span>
+            </div>
+          ` : ''}
 
           ${sd.stage === 'intro' ? `
             <div class="my-8 text-center animate-fade-in">
               <div class="text-xs uppercase tracking-widest text-white/60">Preparing Reveal</div>
               <div class="mt-1 font-mono-num text-2xl font-extrabold text-[#E2C070]">Opening ₹${comp.openPrice}</div>
-              <div class="mt-1 text-xs text-white/75">${sd.cards.length} price card${sd.cards.length === 1 ? '' : 's'} in play ${comp.circuitBreaker ? '· ⚡ ±₹15 CAP' : ''}</div>
+              <div class="mt-1 text-xs text-white/75">${sd.cards.length} ${isGold ? 'bullion' : 'price'} card${sd.cards.length === 1 ? '' : 's'} in play ${comp.circuitBreaker ? '· ⚡ ±₹15 CAP' : ''}</div>
             </div>
           ` : comp.suspended ? `
             <div class="my-6 text-center"><div class="inline-block px-4 py-1.5 rounded border-2 border-[#E2C070] bg-[#B83A3A] text-white font-extrabold text-sm animate-stamp">❄️ PRICE FROZEN</div></div>
           ` : `
             <div class="mt-3 grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-0.5">
-              ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-5">No price cards held for ${comp.name}.</div>` :
+              ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-5">No ${isGold ? 'bullion' : 'price'} cards held for ${comp.name}.</div>` :
                 revealed.map((card, idx) => {
                   const vetoInfo = sd.vetoedMap[card.uid];
-                  const canHumanVeto = !!hv && !vetoInfo && (hv.role === 'chairman' || card.playerIdx === hv.playerIdx);
+                  const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || card.playerIdx === hv.playerIdx);
                   const isNewest = idx === revealed.length - 1 && sd.stage === 'flipping';
+                  const val = isGold ? card.pct : card.delta;
                   return `
                     <button onclick="${canHumanVeto ? `UI.submitShowdownVeto('${card.uid}')` : ''}" ${!canHumanVeto ? 'disabled' : ''}
-                      class="playing-card relative rounded-xl p-2.5 text-left ${isNewest ? 'animate-card-flip ring-2 ring-[#E2C070]' : ''} ${canHumanVeto ? 'ring-2 ring-amber-400 cursor-pointer' : ''}">
-                      <div class="text-[10px] font-bold text-stone-600 truncate">${card.icon} ${card.playerName}</div>
-                      <div class="text-lg font-extrabold font-mono-num ${card.delta > 0 ? 'text-emerald-700' : 'text-rose-700'}">${card.delta > 0 ? '+' : ''}₹${card.delta}</div>
+                      class="playing-card ${isGold ? 'playing-card-gold' : ''} relative rounded-xl p-2.5 text-left ${isNewest ? 'animate-card-flip ring-2 ring-[#E2C070]' : ''} ${canHumanVeto ? 'ring-2 ring-amber-400 cursor-pointer' : ''}">
+                      <div class="text-[10px] font-bold text-stone-700 truncate">${card.icon} ${card.playerName}</div>
+                      <div class="text-lg font-extrabold font-mono-num ${val > 0 ? 'text-emerald-800' : 'text-rose-800'}">${val > 0 ? '+' : ''}${isGold ? `${val}%` : `₹${val}`}</div>
                       ${vetoInfo ? `<div class="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center p-1"><span class="px-2 py-0.5 bg-[#B83A3A] border border-white/60 text-white text-[8.5px] font-extrabold rounded text-center animate-stamp">VETOED (${vetoInfo.role.toUpperCase()})</span></div>` : ''}
                     </button>
                   `;
@@ -2035,14 +2382,25 @@ const UI = {
             <div class="text-[9px] uppercase tracking-[0.25em] font-bold text-stone-600">End of Bargain Period ${s.period}</div>
             <h2 class="font-serif-heritage text-2xl font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
           </div>
-          <div class="mt-3 space-y-1">
+          ${s.config.macroEnabled && s.currentMacro ? `
+            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-100/90 border border-amber-500/50 text-[10.5px] font-bold text-amber-950">
+              📰 ${s.currentMacro.icon} ${s.currentMacro.title} (${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)})
+            </div>
+          ` : ''}
+          <div class="mt-2.5 space-y-1">
             ${results.map(r => `
               <div class="flex items-center justify-between text-xs font-mono-num py-1 border-b border-stone-900/10">
-                <span class="font-bold">${r.name} ${r.suspended ? '<span class="text-[9px] text-amber-700">[FROZEN]</span>' : r.insolvent ? '<span class="text-[9px] text-rose-700">[BANKRUPT]</span>' : r.capped ? '<span class="text-[9px] text-purple-700">[±15 CAP]</span>' : ''}</span>
+                <span class="font-bold">${r.isGold ? '🥇 ' : ''}${r.name} ${r.suspended ? '<span class="text-[9px] text-amber-700">[FROZEN]</span>' : r.insolvent ? '<span class="text-[9px] text-rose-700">[BANKRUPT]</span>' : r.capped ? '<span class="text-[9px] text-purple-700">[±15 CAP]</span>' : r.isGold ? `<span class="text-[9px] text-amber-800">[${r.netPct >= 0 ? '+' : ''}${r.netPct}%]</span>` : ''}</span>
                 <span>₹${r.open} → <b class="${r.delta > 0 ? 'text-emerald-800' : r.delta < 0 ? 'text-rose-800' : ''}">₹${r.close}</b></span>
               </div>
             `).join('')}
           </div>
+          ${s.lastMarginNotes && s.lastMarginNotes.length > 0 ? `
+            <div class="mt-2.5 p-2 rounded-xl bg-rose-50 border border-rose-300 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-rose-800">🏦 Margin Interest & Calls</div>
+              ${s.lastMarginNotes.map(n => `<div class="text-[10px] font-semibold text-rose-950">${n}</div>`).join('')}
+            </div>
+          ` : ''}
           <div class="mt-3">
             <div class="text-[10px] uppercase font-extrabold text-stone-500 mb-1">Leaderboard</div>
             ${ranked.map((p, i) => `<div class="flex items-center justify-between text-xs py-0.5"><span class="font-bold">#${i + 1} ${p.icon} ${p.name}</span><span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</span></div>`).join('')}
@@ -2146,7 +2504,7 @@ const UI = {
             <div class="ledger-paper rounded-xl p-2.5 pl-8 flex items-center justify-between border ${i === 0 ? 'border-[#C59B43]' : 'border-stone-900/15'}">
               <div>
                 <div class="text-xs font-extrabold">#${i + 1} ${p.icon} ${p.name}</div>
-                <div class="text-[10px] font-mono-num text-stone-600">Cash ${formatINR(p.cash, true)} · Shares ${formatINR(engine.getPlayerEquity(p), true)}</div>
+                <div class="text-[10px] font-mono-num text-stone-600">Cash ${formatINR(p.cash, true)} · Equity ${formatINR(engine.getPlayerEquity(p), true)}${p.loan > 0 ? ` · <span class="text-rose-700 font-bold">Debt −${formatINR(p.loan, true)}</span>` : ''}</div>
               </div>
               <div class="font-mono-num text-xs font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</div>
             </div>
@@ -2164,13 +2522,46 @@ const UI = {
   },
 
   renderPrivacyCurtain(active) {
+    const s = engine.state;
+    const maxT = engine.getTurnsPerRound();
+    const unseen = s.floorTape
+      .filter(item => item.seq > (active.lastSeenTapeSeq || 0) && item.playerIdx !== active.idx)
+      .slice(0, 4);
+
     return `
-      <div class="theme-privacy-bg fixed inset-0 z-50 flex flex-col items-center justify-center p-6 text-center">
-        <div class="text-4xl mb-3">🎩</div>
-        <div class="text-[10px] uppercase tracking-widest text-[#E2C070] font-bold">Pass & Play Privacy</div>
-        <h2 class="font-serif-heritage text-2xl font-extrabold text-[#F7F2E7] mt-1">Pass Device to ${active.name}</h2>
-        <p class="text-xs text-white/70 mt-2 max-w-[260px]">Period ${engine.state.period} · Turn ${engine.state.turn}/3.</p>
-        <button onclick="UI.unlockPrivacy()" class="btn-brass mt-6 px-8 py-3.5 rounded-xl font-extrabold text-sm uppercase">Reveal My Hand</button>
+      <div class="theme-privacy-bg fixed inset-0 z-50 flex flex-col items-center justify-center p-5 text-center overflow-y-auto">
+        <div class="w-full max-w-[380px] space-y-3">
+          <div>
+            <div class="text-4xl mb-2">${active.icon || '🎩'}</div>
+            <div class="text-[10px] uppercase tracking-widest text-[#E2C070] font-bold">Pass Device Privately</div>
+            <h2 class="font-serif-heritage text-2xl font-extrabold text-[#F7F2E7] mt-1">Hand Phone to ${active.name}</h2>
+            <p class="text-xs font-mono-num text-white/70 mt-1">Period ${s.period}/${s.config.totalPeriods} · Turn ${s.turn}/${maxT} · Rank #${engine.getPlayerRank(active.idx)}</p>
+          </div>
+
+          ${s.config.macroEnabled && s.currentMacro ? `
+            <div class="p-2.5 rounded-xl bg-amber-950/85 border border-[#E2C070]/55 text-left">
+              <div class="text-[9px] uppercase font-extrabold text-[#E2C070]">📰 Period ${s.period} Macro Headline</div>
+              <div class="text-xs font-bold text-[#FFF3CE] mt-0.5">${s.currentMacro.icon} ${s.currentMacro.title}</div>
+              <div class="text-[10px] font-mono-num text-amber-200">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</div>
+            </div>
+          ` : ''}
+
+          <div class="p-3 rounded-2xl bg-black/30 border border-white/15 text-left space-y-1.5">
+            <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]">📡 Since Your Last Turn</div>
+            ${unseen.length === 0 ? `
+              <div class="text-[11px] text-white/65">Opening move — no rival actions yet since your last turn.</div>
+            ` : unseen.map(item => `
+              <div class="flex items-center justify-between text-[11px] py-1 px-2 rounded-lg bg-white/5 border border-white/10">
+                <span class="truncate pr-2 text-[#F7F2E7]"><b>${item.icon} ${item.playerName}</b> ${item.text}</span>
+                <span class="font-mono-num text-[9px] text-white/50 shrink-0">T${item.turn}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <button onclick="UI.unlockPrivacy()" class="btn-brass w-full py-3.5 rounded-xl font-extrabold text-sm uppercase tracking-wide">
+            Reveal ${active.name}’s Hand →
+          </button>
+        </div>
       </div>
     `;
   },
@@ -2180,10 +2571,12 @@ const UI = {
     const saved = StorageManager.loadActive();
     if (!saved) return '';
     const st = saved.engineState;
-    const human = st.config.mode === 'passplay' ? (st.players[st.turnOrder[st.turnIndex]] || st.players[0]) : st.players[0];
-    const equity = st.activeCompanyIds.reduce((sum, cid) => sum + (human.positions[cid]?.shares || 0) * st.companies[cid].price, 0);
-    const nw = human.cash + equity;
-    const phaseTag = saved.phase === 'showdown' ? 'Showdown' : saved.phase === 'gazette' ? 'Gazette' : `T${Math.min(st.turn, 3)}/3`;
+    const human = (st.config.mode === 'passplay' || st.config.mode === 'hybrid') ? (st.players[st.turnOrder[st.turnIndex]] || st.players[0]) : st.players[0];
+    const ids = (st.config.goldEnabled && st.companies.GOLD) ? [...st.activeCompanyIds, 'GOLD'] : st.activeCompanyIds;
+    const equity = ids.reduce((sum, cid) => sum + (human.positions[cid]?.shares || 0) * (st.companies[cid]?.price || 0), 0);
+    const nw = human.cash + equity - (human.loan || 0);
+    const maxT = st.config.turnsPerRound || 3;
+    const phaseTag = saved.phase === 'showdown' ? 'Showdown' : saved.phase === 'gazette' ? 'Gazette' : `T${Math.min(st.turn, maxT)}/${maxT}`;
 
     return `
       <div class="theme-banner-card rounded-2xl p-3 border-2 border-[#E2C070] shadow-lg space-y-2 animate-fade-in">
@@ -2230,7 +2623,7 @@ const UI = {
       ? `Leading by +${formatINR(nw - secondNw, true)}`
       : `−${formatINR(leaderNw - nw, true)} behind ${leader.name}`;
 
-    const holdings = s.activeCompanyIds
+    const holdings = engine.getTradeableIds()
       .map(cid => {
         const comp = s.companies[cid];
         const pos = viewer.positions[cid];
@@ -2273,11 +2666,12 @@ const UI = {
     }
 
     const recentTape = s.floorTape.slice(0, 3);
+    const maxT = engine.getTurnsPerRound();
     const phaseLabel = this.pendingResumePhase === 'showdown'
       ? `Period ${s.period}/${s.config.totalPeriods} · Showdown Ready`
       : this.pendingResumePhase === 'gazette'
         ? `Period ${s.period}/${s.config.totalPeriods} · Gazette`
-        : `Period ${s.period}/${s.config.totalPeriods} · Turn ${Math.min(s.turn, 3)}/3`;
+        : `Period ${s.period}/${s.config.totalPeriods} · Turn ${Math.min(s.turn, maxT)}/${maxT}`;
     const resumeBtnText = this.pendingResumePhase === 'showdown'
       ? `Start Period ${s.period} Showdown →`
       : this.pendingResumePhase === 'gazette'
@@ -2531,6 +2925,9 @@ const UI = {
                           const t = TRUMP_DEFS[c.trumpId];
                           return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${t.category === 'wild' ? 'bg-purple-100 text-purple-900 border border-purple-300' : 'bg-amber-100 text-amber-900 border border-amber-400'}">${t.category === 'wild' ? '⚡' : '★'} ${t.title}</span>`;
                         }
+                        if (c.type === 'gold') {
+                          return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-num font-extrabold bg-[#8C661D] text-[#FFFDF5]">🥇 ${c.pct > 0 ? '+' : ''}${c.pct}%</span>`;
+                        }
                         const comp = s.companies[c.companyId];
                         const bull = c.delta > 0;
                         return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono-num font-extrabold text-white" style="background:${comp.color}">${comp.id} ${bull ? '+' : ''}₹${c.delta}</span>`;
@@ -2587,6 +2984,7 @@ const UI = {
                 <option value="pro" ${f.difficulty === 'pro' ? 'selected' : ''}>Dalal St. Pro</option>
                 <option value="bigbull" ${f.difficulty === 'bigbull' ? 'selected' : ''}>Big Bull</option>
                 <option value="passplay" ${f.difficulty === 'passplay' ? 'selected' : ''}>Pass & Play</option>
+                <option value="hybrid" ${f.difficulty === 'hybrid' ? 'selected' : ''}>Hybrid Floor</option>
               </select>
               <select onchange="UI.setHofFilter('boardSize', this.value)" class="px-2 py-1.5 rounded-lg bg-white border border-stone-900/20 font-bold text-stone-800">
                 <option value="all" ${f.boardSize === 'all' ? 'selected' : ''}>Board: 6 & 8</option>
@@ -2771,14 +3169,14 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.5 Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.6a Rules</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
-            <p><b>1. 6 or 8 Companies:</b> Play Hexagonal (6) or Octagonal (8) boards across 15 Indian stocks, or compete offline on today’s seeded <b>Daily Market</b>.</p>
+            <p><b>1. Hybrid Tables & Scenarios:</b> Play Solo, Pass & Play, or <b>Hybrid</b> (mix Humans + AI bots with per-bot difficulty and custom avatars), or try the 4 preset <b>Challenge Scenarios</b>.</p>
             <p><b>2. Precision Trade Slip & Safety:</b> Type exact share lots or tap <b>1K–20K</b>, <b>50% / 75% / Max</b>, and Director/Chairman shortcuts. Orders over 60% cash prompt confirmation; Casual mode adds 1-step <b>↩ Undo</b>.</p>
-            <p><b>3. Classic Trumps & Wild Cards:</b> Currency +10% boosts YOUR cash; Currency -10% hits a chosen rival. Vault Debentures for bankruptcy insurance and Option Contracts for 3-round price locks.</p>
-            <p><b>4. Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 of your own cards). 100K+ shares (highest stake) = Chairman (veto ANY player’s card!).</p>
+            <p><b>3. Optional Market Expansions (Toggles):</b> Enable <b>🥇 Gold Bullion</b> (±15%–25% volatility, ₹25 floor, unlimited supply), <b>📰 Macro Headlines</b> (1 public market event per round), and <b>🏦 Margin Loans</b> (borrow up to 50% equity at 10% round interest — beware Margin Calls!).</p>
+            <p><b>4. Trumps, Wilds & Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 own card). 100K+ shares (top holder) = Chairman (veto ANY card!). Vault Debentures and Option Contracts across rounds.</p>
           </div>
         </div>
       </div>
@@ -2788,8 +3186,122 @@ const UI = {
   // ======================================================================
   // UI HANDLERS
   // ======================================================================
-  setSetup(k, v) { this.setup[k] = v; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
-  setPlayerCount(n) { this.setup.playerCount = n; this.setup.poolMode = n >= 5 ? 'deep' : 'classic'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setSetup(k, v) {
+    this.setup[k] = v;
+    if (['totalPeriods', 'startingCash', 'goldEnabled', 'macroEnabled', 'marginEnabled', 'wildPackEnabled'].includes(k)) {
+      if (this.setup.scenarioId !== 'classic') {
+        this.setup.scenarioId = 'classic';
+        this.setup.turnsPerRound = 3;
+        this.setup.volatilityMult = 1.0;
+        this.setup.bearTilt = false;
+      }
+    }
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  applyScenario(id) {
+    const sc = SCENARIO_PRESETS[id];
+    if (!sc) return;
+    this.setup.scenarioId = id;
+    if (sc.apply) {
+      const a = sc.apply;
+      this.setup.preset = a.preset;
+      this.setup.selectedCompanies = [...COMPANY_PRESETS[a.preset]];
+      this.setup.showCustomPicker = false;
+      this.setup.totalPeriods = a.totalPeriods;
+      this.setup.turnsPerRound = a.turnsPerRound;
+      this.setup.startingCash = a.startingCash;
+      this.setup.volatilityMult = a.volatilityMult;
+      this.setup.bearTilt = a.bearTilt;
+      this.setup.wildPackEnabled = a.wildPackEnabled;
+      this.setup.goldEnabled = a.goldEnabled;
+      this.setup.macroEnabled = a.macroEnabled;
+      this.setup.marginEnabled = a.marginEnabled;
+    } else {
+      this.setup.turnsPerRound = 3;
+      this.setup.volatilityMult = 1.0;
+      this.setup.bearTilt = false;
+    }
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  setTableMode(mode) {
+    this.setup.mode = mode;
+    if (mode === 'ai') {
+      this.setup.seatTypes = [false, true, true, true, true, true, true, true];
+      this.setup.showRosterEditor = false;
+    } else if (mode === 'passplay') {
+      this.setup.seatTypes = [false, false, false, false, false, false, false, false];
+      this.setup.showRosterEditor = true;
+    } else {
+      this.setup.seatTypes = [false, false, true, true, true, true, true, true];
+      this.setup.showRosterEditor = true;
+    }
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  toggleRosterEditor() {
+    this.setup.showRosterEditor = !this.setup.showRosterEditor;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  toggleSeatType(idx) {
+    if (idx === 0) return;
+    this.setup.seatTypes[idx] = !this.setup.seatTypes[idx];
+    const activeSlice = this.setup.seatTypes.slice(0, this.setup.playerCount);
+    const aiCount = activeSlice.filter(Boolean).length;
+    const humCount = activeSlice.length - aiCount;
+    this.setup.mode = aiCount === 0 ? 'passplay' : humCount > 1 ? 'hybrid' : 'ai';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setAllBotDifficulty(diff) {
+    this.setup.difficulty = diff;
+    this.setup.seatDiffs = Array(8).fill(diff);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  cycleSeatDifficulty(idx) {
+    const order = ['casual', 'pro', 'bigbull'];
+    const cur = this.setup.seatDiffs[idx] || this.setup.difficulty;
+    this.setup.seatDiffs[idx] = order[(order.indexOf(cur) + 1) % order.length];
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  cyclePlayerAvatar(idx) {
+    const cur = this.setup.avatars[idx] || HUMAN_AVATARS[0];
+    const next = HUMAN_AVATARS[(HUMAN_AVATARS.indexOf(cur) + 1) % HUMAN_AVATARS.length];
+    this.setup.avatars[idx] = next;
+    StorageManager.saveSettings({ playerAvatars: [...this.setup.avatars] });
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setPlayerCount(n) {
+    this.setup.playerCount = n;
+    this.setup.poolMode = n >= 5 ? 'deep' : 'classic';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  openMarginModal() { this.marginModalOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeMarginModal() { this.marginModalOpen = false; this.render(); },
+  borrowMargin(amount) {
+    const viewer = this.getViewer();
+    const res = engine.dispatch({ type: 'BORROW_MARGIN', playerIdx: viewer.idx, amount });
+    if (res.ok) {
+      this.callout = { text: res.msg, tone: 'brass' };
+      SoundFX.playNoteRustle(); Haptics.trade();
+      this.render();
+    }
+  },
+  repayMargin(amount) {
+    const viewer = this.getViewer();
+    const res = engine.dispatch({ type: 'REPAY_MARGIN', playerIdx: viewer.idx, amount });
+    if (res.ok) {
+      this.callout = { text: res.msg, tone: 'buy' };
+      SoundFX.playChipClack(); Haptics.trade();
+      this.render();
+    }
+  },
   applyPreset(p) { this.setup.preset = p; this.setup.selectedCompanies = [...COMPANY_PRESETS[p]]; this.setup.showCustomPicker = false; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   toggleCustomPicker() { this.setup.showCustomPicker = !this.setup.showCustomPicker; this.setup.preset = 'custom'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   toggleCompany(cid) {
@@ -2851,7 +3363,14 @@ const UI = {
   },
   openPeekModal(idx) { this.peekPlayerIdx = idx; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closePeekModal() { this.peekPlayerIdx = null; this.render(); },
-  unlockPrivacy() { this.phase = 'trading'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  unlockPrivacy() {
+    const active = engine.getActivePlayer();
+    if (active) active.lastSeenTapeSeq = engine.state.tapeSeq || 0;
+    this.phase = 'trading';
+    this.callout = { text: `${active.icon} ${active.name}’s turn (Turn ${engine.state.turn}/${engine.getTurnsPerRound()}) — Tap any wedge${engine.state.config.goldEnabled ? ' or Gold' : ''}, play a card, or Pass.`, tone: 'brass' };
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
   resetToSetup() { Playback.cancelAll(); this.screen = 'setup'; this.render(); },
 
   // --- M1: Precision Trade Slip + M3 Misclick Guard ---
@@ -2978,6 +3497,7 @@ const UI = {
     this.trumpModal = null;
     this.optionModal = null;
     this.intelModal = null;
+    this.marginModalOpen = false;
     this.matchMenuOpen = false;
     this.forfeitStage = null;
     this.revealRivalHands = false;
@@ -3190,6 +3710,9 @@ window.addEventListener('DOMContentLoaded', () => {
   Haptics.enabled = settings.haptics !== false;
   if (Array.isArray(settings.playerNames) && settings.playerNames.length >= 8) {
     UI.setup.names = [...settings.playerNames];
+  }
+  if (Array.isArray(settings.playerAvatars) && settings.playerAvatars.length >= 8) {
+    UI.setup.avatars = [...settings.playerAvatars];
   }
   PWAManager.init();
 

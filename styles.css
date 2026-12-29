@@ -274,6 +274,11 @@ html, body {
   background: linear-gradient(160deg, #FBF5FF 0%, #E7D5F8 100%);
   border: 1.5px solid #9333EA;
 }
+.playing-card-gold {
+  background: linear-gradient(155deg, #FFFBEA 0%, #F5DA82 55%, #DFB445 100%);
+  border: 1.5px solid #9A6E1C;
+  box-shadow: 0 4px 12px rgba(197, 155, 67, 0.38), inset 0 1px 0 rgba(255,255,255,0.85);
+}
 
 .banknote {
   position: relative;
