@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.9b PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9c PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -1489,7 +1489,7 @@ const ShareCardBuilder = {
     const badges = AchievementEngine.sessionUnlocked.map(id => `${ACHIEVEMENT_MAP[id].icon} ${ACHIEVEMENT_MAP[id].title}`);
 
     const lines = [
-      `📰 *DALAL STREET GAZETTE — Stock Exchange*`,
+      `📰 *DALAL STREET GAZETTE — Tabletop Edition*`,
       headerTag,
       `━━━━━━━━━━━━━━━━━━`,
       `${medal} — *${formatINR(nw, true)}* (${roi >= 0 ? '+' : ''}${roi.toFixed(1)}% ROI)`,
@@ -1594,7 +1594,7 @@ const ShareCardBuilder = {
 
     ctx.fillStyle = '#F7F2E7';
     ctx.font = '800 62px "Playfair Display", Georgia, serif';
-    ctx.fillText('Stock Exchange', W / 2, 170);
+    ctx.fillText('Dalal Street', W / 2, 170);
 
     const diffLabel = cfg.mode === 'hybrid'
       ? 'HYBRID FLOOR'
@@ -1835,11 +1835,11 @@ const ShareCardBuilder = {
 
     const hostLabel = (typeof location !== 'undefined' && location.hostname && location.hostname !== 'localhost' && !location.hostname.startsWith('127.'))
       ? location.hostname
-      : 'Stock Exchange — Tabletop Edition';
+      : 'Dalal Street — Tabletop Edition';
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9b`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9c`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1872,11 +1872,11 @@ const ShareCardBuilder = {
     const file = new File([blob], 'dalal-street-gazette.png', { type: 'image/png' });
     const ranked = [...state.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
     const winner = ranked[0];
-    const caption = `🏆 ${winner.name} finished #1 with ${formatINR(engine.getPlayerNetWorth(winner), true)} in Stock Exchange — Dalal Street Gazette!`;
+    const caption = `🏆 ${winner.name} finished #1 with ${formatINR(engine.getPlayerNetWorth(winner), true)} in Dalal Street — Tabletop Edition!`;
 
     const shareData = {
       files: [file],
-      title: 'Dalal Street Gazette — Stock Exchange',
+      title: 'Dalal Street Gazette',
       text: caption
     };
 
@@ -1925,7 +1925,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.1',
+  APP_VERSION: '5.9.2',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2018,7 +2018,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9b)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9c)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

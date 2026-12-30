@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.9b PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9c PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1002,7 +1002,7 @@ const UI = {
     root.innerHTML = `
       ${PWAManager.updateReady ? `
         <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 bg-emerald-600 text-white text-[10.5px] font-extrabold text-center">
-          ✨ New Stock Exchange update ready — Tap to refresh
+          ✨ New Dalal Street update ready — Tap to refresh
         </button>
       ` : ''}
 
@@ -1547,8 +1547,8 @@ const UI = {
           <!-- Title Bar + Minimal 2-Action Right Cluster -->
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9b · ${s.selectedCompanies.length}-Stock · Zero-CDN Offline</p>
+              <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9c · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -3643,7 +3643,7 @@ const UI = {
 
             ${canInstall ? `
               <button onclick="UI.handleInstallApp()" class="w-full py-2 px-3.5 rounded-xl bg-emerald-700/15 border border-emerald-700/40 text-emerald-950 font-extrabold text-xs text-left">
-                📲 Install Stock Exchange App (Offline PWA)
+                📲 Install Dalal Street App (Offline PWA)
               </button>
             ` : ''}
 
@@ -4160,7 +4160,7 @@ const UI = {
       ? `
           <li>Tap the <b>Share</b> button (square with upward arrow) in Safari’s toolbar.</li>
           <li>Scroll down and tap <b>“Add to Home Screen”</b>.</li>
-          <li>Tap <b>Add</b> — Stock Exchange launches full-screen offline!</li>
+          <li>Tap <b>Add</b> — Dalal Street launches full-screen offline!</li>
         `
       : isSamsung
         ? `
@@ -4171,7 +4171,7 @@ const UI = {
         : `
           <li>Tap the <b>⋮ Menu</b> (top-right corner of Chrome).</li>
           <li>Tap <b>“Install app”</b> (or <b>“Add to Home screen” → “Install”</b>).</li>
-          <li>Tap <b>Install</b> — Stock Exchange installs as an offline full-screen app!</li>
+          <li>Tap <b>Install</b> — Dalal Street installs as an offline full-screen app!</li>
         `;
 
     return `
@@ -4313,7 +4313,7 @@ const UI = {
       {
         title: '4. Pick 6 or 8 Indian Stocks',
         icon: '🏢',
-        body: 'Choose from <b>24 Indian stocks</b> or 5 quick board presets. Every match auto-assigns <b>8 distinct high-contrast colors</b> so you can read every wedge at a glance!'
+        body: 'Choose from <b>30 Indian stocks</b> or dynamic random presets. Every match auto-assigns <b>8 distinct high-contrast colors</b> so you can read every wedge at a glance!'
       }
     ];
     const st = steps[this.setupGuideStep] || steps[0];
@@ -5266,10 +5266,10 @@ const UI = {
   async shareGameInvite() {
     SoundFX.playChipClack(); Haptics.tap();
     const url = window.location.origin + window.location.pathname;
-    const text = `🏛️ Come play Stock Exchange — Dalal Street Tabletop Edition! 24 Indian stocks, 5 AI tiers, 18 Wild Cards & Pass-and-Play (works offline!): ${url}`;
+    const text = `🏛️ Come play Dalal Street — Tabletop Edition! 30 Indian stocks, 5 AI tiers (adaptive Syndicate & Dalal God), 18 Wild Cards & Pass-and-Play (works offline!): ${url}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Stock Exchange — Dalal Street', text, url });
+        await navigator.share({ title: 'Dalal Street — Tabletop Edition', text, url });
         this.inviteStatus = '✓ Invite shared!';
         this.render();
         setTimeout(() => { this.inviteStatus = ''; if (this.screen === 'setup') this.render(); }, 2500);
@@ -5573,10 +5573,10 @@ const UI = {
     const hostName = s.players[0]?.name || 'Your Friend';
     const url = ChallengeLinkHelper.encode({ ...s.config, hostName });
     const hNw = engine.getPlayerNetWorth(s.players[0]);
-    const text = `🔗 Beat my ${formatINR(hNw, true)} on Stock Exchange! Same exact ${s.config.totalPeriods}-round deal & stocks (Seed ${s.config.seedStr}): ${url}`;
+    const text = `🔗 Beat my ${formatINR(hNw, true)} on Dalal Street! Same exact ${s.config.totalPeriods}-round deal & stocks (Seed ${s.config.seedStr}): ${url}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Stock Exchange Seeded Challenge', text, url });
+        await navigator.share({ title: 'Dalal Street Seeded Challenge', text, url });
         this.challengeStatus = '✓ Challenge Link Shared!';
         this.render();
         return;
@@ -5598,11 +5598,103 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },
+  splashDone: false,
   dismissSplash(immediate = false) {
+    if (this.splashDone) return;
+    this.splashDone = true;
     const el = document.getElementById('splash-screen');
+    const vid = document.getElementById('splash-video');
     if (!el) return;
-    if (immediate) el.style.transition = 'opacity 0.15s ease, visibility 0.15s ease';
+    // End-of-splash haptic pulse (fires when browser permits user-activated vibration)
+    if (!immediate && Haptics.enabled) {
+      try { Haptics.vibrate([30, 35, 55]); } catch (e) {}
+    }
+    if (immediate) {
+      el.classList.add('is-instant', 'is-hidden');
+      if (vid) { try { vid.pause(); } catch (e) {} }
+      return;
+    }
     el.classList.add('is-hidden');
+    setTimeout(() => {
+      if (vid) { try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {} }
+      el.style.display = 'none';
+    }, 420);
+  },
+  initSplashVideo() {
+    const el = document.getElementById('splash-screen');
+    const vid = document.getElementById('splash-video');
+    if (!el) return;
+
+    let alreadyShown = false;
+    try { alreadyShown = sessionStorage.getItem('ds_splash_shown_v1') === '1'; } catch (e) {}
+
+    if (alreadyShown || this.reducedMotion) {
+      this.dismissSplash(true);
+      return;
+    }
+    try { sessionStorage.setItem('ds_splash_shown_v1', '1'); } catch (e) {}
+
+    if (!vid) {
+      setTimeout(() => this.dismissSplash(false), 750);
+      return;
+    }
+
+    let fading = false;
+    let safetyTimer = null;
+
+    const finishSmooth = () => {
+      if (fading) return;
+      fading = true;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      this.dismissSplash(false);
+    };
+
+    vid.addEventListener('playing', () => {
+      el.classList.add('has-video');
+    }, { once: true });
+
+    // Start smooth 360ms cross-fade right as the camera zooms past the bull (~3.55s)
+    vid.addEventListener('timeupdate', () => {
+      if (!fading && vid.currentTime >= 3.55) {
+        finishSmooth();
+      }
+    });
+
+    vid.addEventListener('ended', finishSmooth, { once: true });
+    vid.addEventListener('error', () => {
+      setTimeout(finishSmooth, 550);
+    }, { once: true });
+
+    // Safety cap so a stalled network never traps the player
+    safetyTimer = setTimeout(finishSmooth, 5400);
+
+    // Smart unmuted-first autoplay; immediately falls back to muted if policy blocks audio
+    const tryPlay = async () => {
+      try {
+        vid.muted = false;
+        vid.volume = 0.85;
+        await vid.play();
+      } catch (e) {
+        try {
+          vid.muted = true;
+          await vid.play();
+        } catch (e2) {
+          setTimeout(finishSmooth, 700);
+        }
+      }
+    };
+    tryPlay();
+
+    // Warm offline cache silently for future cold launches (non-blocking)
+    setTimeout(() => {
+      if ('caches' in window && navigator.onLine) {
+        caches.open('dalal-street-runtime-v5.9.2').then((c) =>
+          c.match('./assets/splash.mp4').then((hit) => {
+            if (!hit) fetch('./assets/splash.mp4').then((r) => { if (r && r.status === 200) c.put('./assets/splash.mp4', r); }).catch(() => {});
+          })
+        ).catch(() => {});
+      }
+    }, 4500);
   },
   async shareLobbyChallenge() {
     const s = this.setup;
@@ -5637,9 +5729,9 @@ const UI = {
       hostName: s.names[0] || 'Your Friend'
     };
     const url = ChallengeLinkHelper.encode(cfg);
-    const text = `🔗 Stock Exchange Seeded Challenge! Play my exact ${cfg.totalPeriods}-round deal & stocks (Seed ${seedStr}) offline and compare scorecards: ${url}`;
+    const text = `🔗 Dalal Street Seeded Challenge! Play my exact ${cfg.totalPeriods}-round deal & stocks (Seed ${seedStr}) offline and compare scorecards: ${url}`;
     if (navigator.share) {
-      try { await navigator.share({ title: 'Stock Exchange Seeded Challenge', text, url }); } catch (e) {}
+      try { await navigator.share({ title: 'Dalal Street Seeded Challenge', text, url }); } catch (e) {}
     } else {
       const copied = await ShareCardBuilder.copyToClipboard(text);
       this.inviteStatus = copied ? `✓ Challenge Seed ${seedStr} copied — launching same deal!` : `Seed ${seedStr} ready!`;
@@ -5995,7 +6087,7 @@ const UI = {
         }
         const env = StorageManager.normalizeImport(parsed);
         if (!env) {
-          this.importNotice = 'Invalid JSON — pick a Stock Exchange Match Save or Full Profile Backup.';
+          this.importNotice = 'Invalid JSON — pick a Dalal Street Match Save or Full Profile Backup.';
           this.matchMenuStatus = this.importNotice;
           this.profileNotice = this.importNotice;
           Haptics.error();
@@ -6182,6 +6274,5 @@ window.addEventListener('DOMContentLoaded', () => {
   } else {
     UI.render();
   }
-  const splashDelay = UI.reducedMotion ? 40 : 620;
-  setTimeout(() => UI.dismissSplash(UI.reducedMotion), splashDelay);
+  UI.initSplashVideo();
 });

@@ -1,12 +1,12 @@
-# Stock Exchange — Tabletop Edition (v5.9b PWA — Complete Zero-CDN Offline Build)
+# Dalal Street — Tabletop Edition (v5.9c PWA)
 
-Offline-ready, installable Progressive Web App inspired by the classic Indian **Zephyr Stock Exchange** board game.
+Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's New in v5.9b (Native-App Polish & Zero-CDN Offline)
-- **✨ Branded Heritage Launch Splash Screen:** Frame-0 Dalal Street brass emblem & gold shimmer boot veil with instant tap-to-skip (and instant dismiss in Reduced Motion).
-- **⚡ Zero-CDN Static CSS (`tailwind-static.css`):** Replaced Tailwind Play CDN with a compiled, locally cached static stylesheet (~25 KB) for instant cold boots and 100% zero-dependency offline execution.
-- **📱 Screen Wake Lock (`navigator.wakeLock`):** Automatically keeps your screen awake during active matches and Pass & Play Showdowns (toggleable in `⚙️ Settings`).
-- **⌨️ Desktop / Tablet Keyboard Shortcuts:** `1–8` (open stock Trade Slip), `G` (Gold), `N` (NIFTY 50), `Space` (Pass / Next Step), `P` (Pause), `S` (Share Sheet), `A` (ROI Analytics), `Esc` (close active modal).
-- **🔗 Lobby Seeded Challenge Link:** Generate and share a seeded friend challenge directly from the Floor tab before starting a game.
-- **📐 Short-Screen Landscape Modals:** Optimized horizontal Trade Slip, Showdown, and Gazette layouts on ~380px-tall phones in landscape.
-- **📈 NIFTY 50 in “My Hand Only” Simulator & Complete Rulebook Catch-Up** (covering Chairman Power, Sector Synergy, NIFTY 50, Delisting/IPO, and Hotkeys).
+## What's New in v5.9c (Official Rebrand + 4s Video Launch Splash)
+- **Official Rebrand → Dalal Street:** Updated title, `manifest.json`, Lobby header, share scorecards, Gazette PNG, and invite/challenge messages while preserving 100% of existing `localStorage` Career XP, Badges, Records, Mastery, and House Presets.
+- **4-Second Bull vs. Bear Video Launch Splash (`assets/splash.mp4`):**
+  - **Seamless Watermark Mask:** Pixel-calibrated feathered radial `#000000` mask locked to the exact `16:9` video stage hides the bottom-right sparkle across both Portrait and Landscape screens without re-encoding or losing audio.
+  - **Smart Unmuted-First Audio:** Attempts playback with full AAC audio first, falling back cleanly to muted autoplay whenever mobile browser policies block unmuted cold starts.
+  - **Once Per Session · No Tap-to-Skip:** Plays the full 4-second sequence once per app session (frame-0 skip on same-session reloads, instant skip under Reduced Motion) with a smooth `360ms` zoom-out cross-fade into the Lobby and an end-of-splash haptic pulse (when browser-permitted).
+  - **Range-Request-Safe Offline Caching (`sw.js`):** Serves cached `splash.mp4` with HTTP `206 Partial Content` slices so offline video playback works smoothly on both Android Chrome and iOS Safari.
+- **Also fixed:** Updated stale "24 Indian stocks" strings in Guided Tour & Invite copy to **30 Indian stocks**.

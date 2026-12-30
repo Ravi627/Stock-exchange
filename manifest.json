@@ -1,13 +1,13 @@
 {
-  "name": "Stock Exchange \u2014 Tabletop Edition",
-  "short_name": "Stock Exchange",
+  "name": "Dalal Street \u2014 Tabletop Edition",
+  "short_name": "Dalal Street",
   "description": "Classic Indian Dalal Street stock market board game in \u20b9 Lakhs & Crores \u2014 offline-ready PWA.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#12372A",
+  "background_color": "#000000",
   "theme_color": "#261912",
   "categories": [
     "games",

@@ -1,17 +1,18 @@
-/* Stock Exchange — Tabletop Edition v5.9b (Cloudflare-Safe Bridge Service Worker) */
-const APP_VERSION = '5.9.1';
-const CACHE_NAME = 'stock-exchange-v5.9b.0';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.9b.0';
+/* Dalal Street — Tabletop Edition v5.9c (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.9.2';
+const CACHE_NAME = 'dalal-street-v5.9.2';
+const RUNTIME_CACHE = 'dalal-street-runtime-v5.9.2';
 
 // NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
 // Pretty URLs returns a 308 redirect for '/index.html', which Chrome rejects on SW navigate.
+// assets/splash.mp4 is cached lazily (non-blocking) with Range/206 support for iOS Safari.
 const CORE_ASSETS = [
   './',
-  './tailwind-static.css?v=5.9.1',
-  './styles.css?v=5.9.1',
-  './engine.js?v=5.9.1',
-  './meta.js?v=5.9.1',
-  './ui.js?v=5.9.1',
+  './tailwind-static.css?v=5.9.2',
+  './styles.css?v=5.9.2',
+  './engine.js?v=5.9.2',
+  './meta.js?v=5.9.2',
+  './ui.js?v=5.9.2',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -19,7 +20,6 @@ const CORE_ASSETS = [
   './icons/icon-maskable-512.png'
 ];
 
-// Strip 'redirected' flag from any Response so Chrome never throws ERR_FAILED on navigate
 async function cleanResponse(res) {
   if (!res || !res.redirected) return res;
   const body = await res.clone().arrayBuffer();
@@ -27,6 +27,33 @@ async function cleanResponse(res) {
     status: res.status,
     statusText: res.statusText,
     headers: res.headers
+  });
+}
+
+async function serveCachedVideoRange(cachedRes, rangeHeader) {
+  const buf = await cachedRes.arrayBuffer();
+  const total = buf.byteLength;
+  const m = /bytes=(\d*)-(\d*)/.exec(rangeHeader || '');
+  let start = m && m[1] ? parseInt(m[1], 10) : 0;
+  let end = m && m[2] ? parseInt(m[2], 10) : total - 1;
+  if (isNaN(start) || start < 0) start = 0;
+  if (isNaN(end) || end >= total) end = total - 1;
+  if (start > end || start >= total) {
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${total}` }
+    });
+  }
+  const chunk = buf.slice(start, end + 1);
+  return new Response(chunk, {
+    status: 206,
+    statusText: 'Partial Content',
+    headers: {
+      'Content-Type': cachedRes.headers.get('Content-Type') || 'video/mp4',
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(chunk.byteLength)
+    }
   });
 }
 
@@ -70,13 +97,33 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // 1. version.json: ALWAYS bypass cache (tiny ~45-byte launch check)
+  // 1. version.json: ALWAYS bypass cache
   if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) {
     event.respondWith(fetch(req, { cache: 'no-store' }));
     return;
   }
 
-  // 2. Navigation requests: Cache-First on canonical './' with redirect-safe fallback
+  // 2. Splash MP4: Range-request-safe offline cache (critical for iOS Safari <video>)
+  if (url.origin === self.location.origin && url.pathname.endsWith('/assets/splash.mp4')) {
+    const rangeHeader = req.headers.get('range');
+    event.respondWith((async () => {
+      const cache = await caches.open(RUNTIME_CACHE);
+      const cached = await cache.match('./assets/splash.mp4');
+      if (cached) {
+        return rangeHeader ? serveCachedVideoRange(cached, rangeHeader) : cached;
+      }
+      const netRes = await fetch(req);
+      if (!rangeHeader && netRes && netRes.status === 200) {
+        const cleaned = await cleanResponse(netRes);
+        cache.put('./assets/splash.mp4', cleaned.clone());
+        return cleaned;
+      }
+      return netRes;
+    })());
+    return;
+  }
+
+  // 3. Navigation requests: Cache-First on canonical './'
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       const cached = await caches.match('./');
@@ -98,7 +145,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Same-origin assets: Cache-First (Bridge Mode — zero gameplay network traffic)
+  // 4. Same-origin assets: Cache-First
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(req).then((cached) => {
@@ -117,7 +164,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. External CDN (Tailwind, Google Fonts): stale-while-revalidate for offline visuals
+  // 5. External CDN (Google Fonts): stale-while-revalidate
   event.respondWith(
     caches.open(RUNTIME_CACHE).then((cache) =>
       cache.match(req).then((cached) => {
