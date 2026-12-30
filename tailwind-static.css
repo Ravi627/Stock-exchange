@@ -1,4 +1,4 @@
-/* Dalal Street v5.9p — Zero-CDN Static Utility CSS (Compiled & Verified) */
+/* Dalal Street v5.9q — Zero-CDN Static Utility CSS (Compiled & Verified) */
 *,::before,::after{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}
 html{line-height:1.5;-webkit-text-size-adjust:100%;tab-size:4}
 body{margin:0;line-height:inherit}
@@ -680,3 +680,8 @@ table{text-indent:0;border-color:inherit;border-collapse:collapse}
 .max-w-\[416px\]{max-width:416px}
 @media (min-width:640px){.sm\:rounded-2xl{border-radius:1rem}}
 @media (min-width:640px){.sm\:mb-0{margin-bottom:0px}}
+.bg-\[\#C59B43\]\/85{background-color:rgb(197 155 67 / 0.85)}
+.border-\[\#F3D582\]\/70{border-color:rgb(243 213 130 / 0.7)}
+.hover\:bg-\[\#E2C070\]:hover{background-color:rgb(226 192 112)}
+.p-0{padding:0px}
+@media (min-width:640px){.sm\:p-4{padding:1rem}}

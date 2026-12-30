@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9p PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9q PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -169,7 +169,7 @@ function getMacroEffectSummary(macro, goldEnabled) {
 }
 
 function getMacroDeltaForStock(macro, comp) {
-  if (!macro || !comp || comp.isGold) return 0;
+  if (!macro || !comp || isSpecialAsset(comp)) return 0;
   if (macro.stockTier === 'all') return macro.stockDelta;
   if (macro.stockTier === 'small_mid') return (comp.tier === 'small' || comp.tier === 'mid') ? macro.stockDelta : 0;
   return comp.tier === macro.stockTier ? macro.stockDelta : 0;
@@ -1736,7 +1736,7 @@ class GameEngine {
 
         if (tid === 'RIGHTS_ISSUE') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           let totalIssued = 0;
           s.players.forEach(pl => {
             const pos = pl.positions[comp.id];
@@ -1759,7 +1759,7 @@ class GameEngine {
         }
         else if (tid === 'SHARE_SUSPENDED') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold || comp.suspended) return { ok: false };
+          if (!comp || isSpecialAsset(comp) || comp.suspended) return { ok: false };
           comp.suspended = true;
           msg = `${p.icon} ${p.name} played SHARE SUSPENDED — ${comp.name} price is ❄️ FROZEN for Period ${s.period}!`;
           fx = { type: 'windfall', companyId: comp.id, color: '#27569B', badge: `❄️ FROZEN`, fly: `❄️ ${comp.id}` };
@@ -1794,7 +1794,7 @@ class GameEngine {
         }
         else if (tid === 'OPTION_CONTRACT') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           p.vault.options.push({
             id: `opt_${s.period}_${s.turn}_${p.idx}_${Math.floor(this.nextRandom() * 1e6)}`,
             companyId: comp.id,
@@ -1806,14 +1806,14 @@ class GameEngine {
         }
         else if (tid === 'CIRCUIT_BREAKER') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           comp.circuitBreaker = true;
           msg = `${p.icon} ${p.name} triggered SEBI CIRCUIT BREAKER on ${comp.name} — movement capped at ±₹15!`;
           fx = { type: 'windfall', companyId: comp.id, color: '#9333EA', badge: `⚡ ±₹15 CAP`, fly: `⚡ ${comp.id}` };
         }
         else if (tid === 'STOCK_SPLIT') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold || comp.price < 10) return { ok: false };
+          if (!comp || isSpecialAsset(comp) || comp.price < 10) return { ok: false };
           const newPrice = Math.max(5, Math.round((comp.price / 2) / 5) * 5);
           comp.price = newPrice;
           comp.openPrice = newPrice;
@@ -1831,7 +1831,7 @@ class GameEngine {
         }
         else if (tid === 'DIVIDEND_PAYOUT') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           let totalDiv = 0;
           s.players.forEach(pl => {
             const sh = pl.positions[comp.id].shares;
@@ -1846,7 +1846,7 @@ class GameEngine {
         }
         else if (tid === 'HOSTILE_BLOCK') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           let victim = null;
           if (comp.chairmanIdx !== null && comp.chairmanIdx !== p.idx) {
             victim = s.players[comp.chairmanIdx];
@@ -1895,7 +1895,7 @@ class GameEngine {
         else if (tid === 'SHORT_SELL') {
           const comp = s.companies[action.companyId];
           const qty = Math.min(20000, Math.max(LOT_SIZE, Math.floor((action.qty || 10000) / LOT_SIZE) * LOT_SIZE));
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           p.vault.shorts.push({
             id: `sh_${s.period}_${s.turn}_${p.idx}_${Math.floor(this.nextRandom() * 1e6)}`,
             companyId: comp.id,
@@ -1914,7 +1914,7 @@ class GameEngine {
         }
         else if (tid === 'PROXY_VOTE') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           if (!s.proxyVotes) s.proxyVotes = {};
           if (!s.proxyVotes[comp.id]) s.proxyVotes[comp.id] = [];
           if (!s.proxyVotes[comp.id].includes(p.idx)) s.proxyVotes[comp.id].push(p.idx);
@@ -1923,7 +1923,7 @@ class GameEngine {
         }
         else if (tid === 'IPO_ALLOTMENT') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           const ipoPrice = comp.startPrice;
           const maxAfford = Math.floor(p.cash / ipoPrice / LOT_SIZE) * LOT_SIZE;
           const qty = Math.min(20000, comp.availableShares, maxAfford);
@@ -1944,7 +1944,7 @@ class GameEngine {
         }
         else if (tid === 'DARK_POOL') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           const mode = action.mode === 'sell' ? 'sell' : 'buy';
           const reqQty = Math.min(25000, Math.max(LOT_SIZE, Math.floor((action.qty || 10000) / LOT_SIZE) * LOT_SIZE));
           const pos = p.positions[comp.id];
@@ -1981,7 +1981,7 @@ class GameEngine {
         }
         else if (tid === 'TENDER_BUYBACK') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           const pos = p.positions[comp.id];
           const qty = Math.min(20000, pos.shares);
           if (qty <= 0) return { ok: false };
@@ -2018,7 +2018,7 @@ class GameEngine {
         }
         else if (tid === 'STOP_LOSS') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           if (!Array.isArray(p.vault.stopLosses)) p.vault.stopLosses = [];
           p.vault.stopLosses.push({
             id: `sl_${s.period}_${s.turn}_${p.idx}_${Math.floor(this.nextRandom() * 1e6)}`,
@@ -2037,7 +2037,7 @@ class GameEngine {
         }
         else if (tid === 'QIP_ANCHOR') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold) return { ok: false };
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
           const absorbed = Math.floor((comp.availableShares * 0.5) / LOT_SIZE) * LOT_SIZE;
           comp.availableShares = Math.max(0, comp.availableShares - absorbed);
           comp.price += 10;
@@ -2047,7 +2047,7 @@ class GameEngine {
         else if (tid === 'MERGER_SWAP') {
           const src = s.companies[action.companyId];
           const tgt = s.companies[action.targetCompanyId];
-          if (!src || !tgt || src.isGold || tgt.isGold || src.id === tgt.id) return { ok: false };
+          if (!src || !tgt || isSpecialAsset(src) || isSpecialAsset(tgt) || src.id === tgt.id) return { ok: false };
           const srcPos = p.positions[src.id];
           const sellQty = Math.min(20000, srcPos.shares);
           if (sellQty <= 0) return { ok: false };
@@ -2116,7 +2116,7 @@ class GameEngine {
         }
         else if (tid === 'DELISTING_SQUEEZE') {
           const comp = s.companies[action.companyId];
-          if (!comp || comp.isGold || comp.chairmanIdx !== p.idx) return { ok: false };
+          if (!comp || isSpecialAsset(comp) || comp.chairmanIdx !== p.idx) return { ok: false };
           let totalSeized = 0;
           s.players.forEach(rival => {
             if (rival.idx === p.idx) return;
@@ -2528,7 +2528,7 @@ class GameEngine {
     }
 
     // Biggest stock move this round for Turning Point headline
-    const topMove = [...results].filter(r => r.id !== 'GOLD').sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0] || null;
+    const topMove = [...results].filter(r => r.id !== 'GOLD' && r.id !== 'NIFTY').sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0] || null;
 
     s.players.forEach(p => {
       const stockValue = this.getPlayerEquity(p);
@@ -2584,7 +2584,7 @@ class GameEngine {
       const roundBuys = (h0.trades || []).filter(tr => tr.round === s.period && tr.type === 'BUY');
       const boughtByCid = {};
       roundBuys.forEach(tr => {
-        if (s.companies[tr.companyId] && !s.companies[tr.companyId].isGold) {
+        if (s.companies[tr.companyId] && !isSpecialAsset(s.companies[tr.companyId])) {
           boughtByCid[tr.companyId] = (boughtByCid[tr.companyId] || 0) + tr.qty;
           const tier = s.companies[tr.companyId].tier;
           if (lb.tierShares[tier] !== undefined) lb.tierShares[tier] += tr.qty;
@@ -3311,7 +3311,7 @@ const AIController = {
     const ipoCard = trumps.find(t => t.trumpId === 'IPO_ALLOTMENT');
     if (ipoCard) {
       const ipoBest = Object.values(evals)
-        .filter(e => !e.isGold && !e.suspended && e.available >= LOT_SIZE && s.companies[e.id].startPrice < e.price && ai.cash >= s.companies[e.id].startPrice * LOT_SIZE && e.expectedDelta >= -5)
+        .filter(e => !e.isGold && !e.isIndex && !e.suspended && e.available >= LOT_SIZE && s.companies[e.id].startPrice < e.price && ai.cash >= s.companies[e.id].startPrice * LOT_SIZE && e.expectedDelta >= -5)
         .sort((a, b) => (b.price - s.companies[b.id].startPrice) - (a.price - s.companies[a.id].startPrice))[0];
       if (ipoBest) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: ipoCard.uid, companyId: ipoBest.id };
     }
@@ -3346,7 +3346,7 @@ const AIController = {
       if (sqTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: squeezeCard.uid, companyId: sqTarget.id };
     }
     const mergerCard = trumps.find(t => t.trumpId === 'MERGER_SWAP');
-    if (mergerCard && worstHeld && !worstHeld.isGold && worstHeld.expectedROI < 0 && stockBestBuy && stockBestBuy.id !== worstHeld.id && stockBestBuy.expectedROI > 0.08 && stockBestBuy.available >= LOT_SIZE) {
+    if (mergerCard && worstHeld && !worstHeld.isGold && !worstHeld.isIndex && worstHeld.expectedROI < 0 && stockBestBuy && stockBestBuy.id !== worstHeld.id && stockBestBuy.expectedROI > 0.08 && stockBestBuy.available >= LOT_SIZE) {
       return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: mergerCard.uid, companyId: worstHeld.id, targetCompanyId: stockBestBuy.id };
     }
     const darkCard = trumps.find(t => t.trumpId === 'DARK_POOL');
@@ -3413,7 +3413,7 @@ const AIController = {
 
       const shortCard = trumps.find(t => t.trumpId === 'SHORT_SELL');
       if (shortCard) {
-        const crashTarget = Object.values(evals).filter(e => !e.isGold && !e.suspended && e.expectedDelta <= -15).sort((a, b) => a.expectedDelta - b.expectedDelta)[0];
+        const crashTarget = Object.values(evals).filter(e => !e.isGold && !e.isIndex && !e.suspended && e.expectedDelta <= -15).sort((a, b) => a.expectedDelta - b.expectedDelta)[0];
         if (crashTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: shortCard.uid, companyId: crashTarget.id, qty: 20000 };
       }
 
@@ -3448,7 +3448,7 @@ const AIController = {
         // Dalal God trap: cap human's biggest surging stock!
         if (isGod && human && !human.isAI) {
           const humanMoon = Object.values(evals)
-            .filter(e => !e.isGold && !e.suspended && (human.positions[e.id]?.shares || 0) >= 25000 && e.held < (human.positions[e.id]?.shares || 0) && e.expectedDelta >= 20)
+            .filter(e => !e.isGold && !e.isIndex && !e.suspended && (human.positions[e.id]?.shares || 0) >= 25000 && e.held < (human.positions[e.id]?.shares || 0) && e.expectedDelta >= 20)
             .sort((a, b) => (human.positions[b.id].shares * b.expectedDelta) - (human.positions[a.id].shares * a.expectedDelta))[0];
           if (humanMoon) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: cb.uid, companyId: humanMoon.id };
         }
@@ -3461,7 +3461,7 @@ const AIController = {
         // Dalal God trap: freeze human's massive bull bet!
         if (isGod && human && !human.isAI) {
           const humanBull = Object.values(evals)
-            .filter(e => !e.isGold && !e.suspended && (human.positions[e.id]?.shares || 0) >= 35000 && e.held === 0 && e.expectedROI >= 0.15)
+            .filter(e => !e.isGold && !e.isIndex && !e.suspended && (human.positions[e.id]?.shares || 0) >= 35000 && e.held === 0 && e.expectedROI >= 0.15)
             .sort((a, b) => (human.positions[b.id].shares * b.expectedDelta) - (human.positions[a.id].shares * a.expectedDelta))[0];
           if (humanBull) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: susp.uid, companyId: humanBull.id };
         }
@@ -3477,7 +3477,7 @@ const AIController = {
         // Syndicate & Dalal God prioritize sniping a Chairman seat directly from the human
         if (isApex && human && !human.isAI) {
           const chairTarget = Object.values(evals)
-            .filter(e => !e.isGold && !e.suspended && s.companies[e.id].chairmanIdx === human.idx && ai.cash >= e.price * 10000 && e.expectedROI >= 0)
+            .filter(e => !e.isGold && !e.isIndex && !e.suspended && s.companies[e.id].chairmanIdx === human.idx && ai.cash >= e.price * 10000 && e.expectedROI >= 0)
             .sort((a, b) => b.expectedROI - a.expectedROI)[0];
           if (chairTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: blockCard.uid, companyId: chairTarget.id };
         }

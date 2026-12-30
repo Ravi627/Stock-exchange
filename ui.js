@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9p PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9q PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -80,7 +80,8 @@ const UI = {
   hofTab: 'leaderboard',  // 'leaderboard' | 'records' | 'profile'
   hofBadgeCat: 'all',     // 'all' | 'wealth' | 'boardroom' | 'risk' | 'career'
   hofFilters: { difficulty: 'all', boardSize: 'all', rounds: 'all', wilds: 'all' },
-  undoSnapshot: null,     // Casual-only 1-step Undo serialized state
+  undoSnapshot: null,
+  _turnActionDone: false,     // Casual-only 1-step Undo serialized state
   copyStatus: '',
   shareStatus: '',
   endgameRecordsBroken: [],
@@ -251,6 +252,7 @@ const UI = {
     this.discardSaveConfirm = false;
     this.importNotice = '';
     this.undoSnapshot = null;
+    this._turnActionDone = false;
     this.copyStatus = '';
     this.endgameRecordsBroken = [];
     this.analyticsStockId = engine.state.activeCompanyIds[0];
@@ -347,11 +349,13 @@ const UI = {
   async runTurnLoop() {
     const myToken = Playback.token;
     const active = engine.getActivePlayer();
+    this._turnActionDone = false;
 
     // 🔒 Promoter Freeze check: skip this player's turn automatically
     if (active.frozenTurns > 0) {
       this.phase = 'trading';
       const fRes = engine.dispatch({ type: 'FROZEN_PASS', playerIdx: active.idx });
+      this._turnActionDone = true;
       this.callout = { text: fRes.msg, tone: 'sell' };
       SoundFX.playGavel(); Haptics.error();
       this.render();
@@ -380,6 +384,7 @@ const UI = {
 
     const action = AIController.chooseAction(engine, active);
     const res = engine.dispatch(action);
+    this._turnActionDone = true;
     if (res.ok) {
       this.callout = { text: res.msg, tone: res.tone };
       if (action.type === 'BUY' || action.type === 'SELL') { SoundFX.playNoteRustle(); Haptics.tap(); }
@@ -395,19 +400,18 @@ const UI = {
     this.advanceTurn();
   },
 
-  advanceTurn() {
+  _advanceTurnSync(silent = false) {
     this.tradeModal = null;
     this.misclickModal = null;
     this.trumpModal = null;
     this.optionModal = null;
     this.marginModalOpen = false;
+    this._turnActionDone = false;
     const s = engine.state;
     const active = engine.getActivePlayer();
     if (active && active.extraActions > 0) {
       active.extraActions -= 1;
-      StorageManager.saveActive({ phase: 'trading' });
-      this.runTurnLoop();
-      return;
+      return 'next';
     }
     const maxT = engine.getTurnsPerRound();
     s.turnIndex++;
@@ -416,17 +420,25 @@ const UI = {
       s.turn++;
       if (s.turn > maxT) {
         this.undoSnapshot = null;
-        StorageManager.saveActive({ phase: 'showdown' });
-        this.startShowdown();
-        return;
+        return 'showdown';
       }
       if (s.turn === maxT && s.config.flashNewsEnabled && !s.currentFlashNews) {
         const fn = engine.triggerFlashNews();
-        if (fn) {
+        if (fn && !silent) {
           this.callout = { text: `${fn.icon} BREAKING FLASH: ${fn.title} (${fn.delta > 0 ? '+' : ''}₹${fn.delta} at Showdown!)`, tone: fn.delta > 0 ? 'buy' : 'sell' };
           SoundFX.playBell(); Haptics.chairman();
         }
       }
+    }
+    return 'next';
+  },
+
+  advanceTurn() {
+    const step = this._advanceTurnSync(false);
+    if (step === 'showdown') {
+      StorageManager.saveActive({ phase: 'showdown' });
+      this.startShowdown();
+      return;
     }
     StorageManager.saveActive({ phase: 'trading' });
     this.runTurnLoop();
@@ -467,6 +479,7 @@ const UI = {
     Playback.paused = false;
     engine.hydrate(this.undoSnapshot);
     this.undoSnapshot = null;
+    this._turnActionDone = false;
     this.tradeModal = null;
     this.misclickModal = null;
     this.trumpModal = null;
@@ -927,6 +940,7 @@ const UI = {
     } else {
       const res = engine.dispatch({ type: 'DEAL_ROUND', period: s.period + 1 });
       this.undoSnapshot = null;
+      this._turnActionDone = false;
       this.callout = { text: res.msg, tone: 'brass' };
       StorageManager.saveActive({ phase: 'trading' });
       SoundFX.playBell();
@@ -1157,37 +1171,37 @@ const UI = {
           </div>
 
           ${s.config.endlessMode ? `
-            <div class="px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
+            <div class="play-banner px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
               <span class="font-extrabold text-indigo-200">♾️ ENDLESS · Wave ${Math.floor((s.period - 1) / 5) + 1} (${(1 + Math.min(1.0, Math.floor((s.period - 1) / 5) * 0.25)).toFixed(2)}× Vol)</span>
               <span class="font-mono-num font-bold text-[#FFE58F]">Goal: ${formatINR(engine.getPlayerNetWorth(viewer), true)} / ₹5 Cr</span>
             </div>
           ` : s.config.campaignStageId ? `
-            <div class="px-3 py-1 bg-purple-950/90 border-b border-purple-400/45 flex items-center justify-between gap-2 text-[10px]">
+            <div class="play-banner px-3 py-1 bg-purple-950/90 border-b border-purple-400/45 flex items-center justify-between gap-2 text-[10px]">
               <span class="font-extrabold text-purple-200">🏆 Campaign Stage ${s.config.campaignStageId}/8 · ${CAMPAIGN_STAGES.find(c => c.id === s.config.campaignStageId)?.title || ''}</span>
               <span class="font-mono-num text-purple-200/80">Finish #1 to Clear</span>
             </div>
           ` : s.config.houseCupMatch ? `
-            <div class="px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
+            <div class="play-banner px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
               <span class="font-extrabold text-indigo-200">🏅 House Cup · Match ${s.config.houseCupMatch} of 3</span>
               <span class="font-mono-num text-amber-200">10 / 6 / 4 / 2 Pts</span>
             </div>
           ` : ''}
 
           ${s.currentFlashNews ? `
-            <div class="px-3 py-1 bg-rose-950/95 border-b border-rose-400/65 flex items-center justify-between gap-2 text-[10px] animate-fade-in">
+            <div class="play-banner px-3 py-1 bg-rose-950/95 border-b border-rose-400/65 flex items-center justify-between gap-2 text-[10px] animate-fade-in">
               <span class="font-extrabold text-rose-100 truncate">${s.currentFlashNews.icon} FLASH: ${s.currentFlashNews.title}</span>
               <span class="px-1.5 py-0.5 rounded ${s.currentFlashNews.delta > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'} font-mono-num text-[9.5px] font-extrabold shrink-0">${s.currentFlashNews.delta > 0 ? '+' : ''}₹${s.currentFlashNews.delta}</span>
             </div>
           ` : ''}
 
           ${engine.isBlindBellActive() ? `
-            <div class="px-3 py-1 bg-zinc-950/95 border-b border-amber-400/50 text-center text-[10px] font-extrabold text-amber-200">
+            <div class="play-banner px-3 py-1 bg-zinc-950/95 border-b border-amber-400/50 text-center text-[10px] font-extrabold text-amber-200">
               🔕 BLIND CLOSING BELL — Final Period Floor Tape Silenced!
             </div>
           ` : ''}
 
           ${s.config.macroEnabled && s.currentMacro ? `
-            <div class="px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
+            <div class="play-banner px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
               <span class="font-extrabold text-[#FFF3CE] truncate">📰 ${s.currentMacro.icon} ${s.currentMacro.title}</span>
               <span class="px-1.5 py-0.5 rounded bg-[#C59B43]/30 border border-[#E2C070]/50 font-mono-num text-[9.5px] font-extrabold text-[#FFE596] shrink-0">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</span>
             </div>
@@ -1556,7 +1570,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9p · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9q · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -1957,7 +1971,7 @@ const UI = {
     ];
     const st = steps[Math.min(3, Math.max(0, this.coachStep))];
     return `
-      <div class="px-3 py-2 bg-gradient-to-r from-sky-950/95 to-emerald-950/95 border-b border-sky-300/45 flex items-start justify-between gap-2 text-[10.5px] animate-fade-in">
+      <div class="play-banner px-3 py-2 bg-gradient-to-r from-sky-950/95 to-emerald-950/95 border-b border-sky-300/45 flex items-start justify-between gap-2 text-[10.5px] animate-fade-in">
         <div class="min-w-0 leading-snug">
           <div class="font-extrabold text-sky-200">${st.title}</div>
           <div class="text-white/90 mt-0.5">${st.body}</div>
@@ -2108,7 +2122,7 @@ const UI = {
             </button>
           </div>
 
-          ${!comp.isGold && tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
+          ${!comp.isGold && !comp.isIndex && tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
             <div class="mt-1.5 flex gap-1.5">
               ${needDir > 0 && needDir <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needDir})" class="flex-1 py-1.5 rounded-lg bg-amber-600/20 border border-amber-700/40 text-[10px] font-extrabold text-amber-950">🏅 Hit Director (+${formatShares(needDir)})</button>` : ''}
               ${needChair > 0 && needChair <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needChair})" class="flex-1 py-1.5 rounded-lg bg-amber-600/25 border border-amber-700/50 text-[10px] font-extrabold text-amber-950">👑 Hit Chairman (+${formatShares(needChair)})</button>` : ''}
@@ -2608,7 +2622,7 @@ const UI = {
       const comp = s.companies[cid];
       const sh = viewer.positions[cid]?.shares || 0;
       if (sh > 0) {
-        segments.push({ id: cid, name: comp.isGold ? '🥇 Gold Bullion' : comp.name, color: comp.color, val: sh * comp.price, shares: sh });
+        segments.push({ id: cid, name: comp.isGold ? '🥇 Gold Bullion' : comp.isIndex ? '📈 NIFTY 50' : comp.name, color: comp.color, val: sh * comp.price, shares: sh });
       }
     });
     const grossAssets = segments.reduce((sum, x) => sum + x.val, 0);
@@ -3361,7 +3375,7 @@ const UI = {
     if (!saved) return '';
     const st = saved.engineState;
     const human = (st.config.mode === 'passplay' || st.config.mode === 'hybrid') ? (st.players[st.turnOrder[st.turnIndex]] || st.players[0]) : st.players[0];
-    const ids = (st.config.goldEnabled && st.companies.GOLD) ? [...st.activeCompanyIds, 'GOLD'] : st.activeCompanyIds;
+    const ids = [...st.activeCompanyIds, ...(st.config.goldEnabled && st.companies.GOLD ? ['GOLD'] : []), ...(st.config.niftyEnabled && st.companies.NIFTY ? ['NIFTY'] : [])];
     const equity = ids.reduce((sum, cid) => sum + (human.positions[cid]?.shares || 0) * (st.companies[cid]?.price || 0), 0);
     const nw = human.cash + equity - (human.loan || 0);
     const maxT = st.config.turnsPerRound || 3;
@@ -3943,7 +3957,7 @@ const UI = {
             ${(() => {
               const mast = StorageManager.loadMastery();
               const stockRows = Object.entries(mast.stocks || {})
-                .map(([cid, st]) => ({ cid, name: cid === 'GOLD' ? '🥇 Gold Bullion' : (COMPANY_MAP[cid]?.name || cid), ...st }))
+                .map(([cid, st]) => ({ cid, name: cid === 'GOLD' ? '🥇 Gold Bullion' : cid === 'NIFTY' ? '📈 NIFTY 50' : (COMPANY_MAP[cid]?.name || cid), ...st }))
                 .sort((a, b) => b.pnl - a.pnl);
               const cardRows = Object.entries(mast.cards || {})
                 .map(([tid, cnt]) => ({ tid, def: TRUMP_DEFS[tid], cnt }))
@@ -4626,7 +4640,7 @@ const UI = {
       : newShares * sig.sum;
 
     let govTxt = '';
-    if (!comp.isGold) {
+    if (!comp.isGold && !comp.isIndex) {
       if (newShares >= CHAIRMAN_THRESHOLD) govTxt = '👑 Chair Tier';
       else if (newShares >= DIRECTOR_THRESHOLD) govTxt = `🏅 Dir (+${formatShares(CHAIRMAN_THRESHOLD - newShares)} 👑)`;
       else govTxt = `+${formatShares(DIRECTOR_THRESHOLD - newShares)} to 🏅`;
@@ -5370,46 +5384,69 @@ const UI = {
     Playback.cancelAll();
     Playback.paused = false;
     Playback.waitingForStep = false;
+
+    // If the currently active AI already dispatched its action and was only in post-action wait, advance first (no double-move!)
+    if (this._turnActionDone) {
+      const preStep = this._advanceTurnSync(true);
+      if (preStep === 'showdown') {
+        this.callout = { text: 'Trading round complete — starting Showdown…', tone: 'brass' };
+        StorageManager.saveActive({ phase: 'showdown' });
+        this.startShowdown();
+        return;
+      }
+    }
+
     let guard = 0;
+    let skippedCount = 0;
     let lastMsg = '';
-    while (guard++ < 40 && this.phase === 'trading' && engine.state) {
+    while (guard++ < 64 && this.phase === 'trading' && engine.state) {
       if (engine.state.turn > engine.getTurnsPerRound()) {
         this.callout = { text: 'Trading round complete — starting Showdown…', tone: 'brass' };
-        StorageManager.saveActive();
-        SoundFX.playBell(); Haptics.tap();
+        StorageManager.saveActive({ phase: 'showdown' });
         this.startShowdown();
         return;
       }
       const p = engine.getActivePlayer();
       if (!p || !p.isAI) break;
-      const action = AIController.chooseAction(engine, p);
-      let res = engine.dispatch(action || { type: 'PASS', playerIdx: p.idx });
-      if (!res || !res.ok) {
-        res = engine.dispatch({ type: 'PASS', playerIdx: p.idx });
+
+      if (p.frozenTurns > 0) {
+        const fRes = engine.dispatch({ type: 'FROZEN_PASS', playerIdx: p.idx });
+        if (fRes && fRes.msg) lastMsg = fRes.msg;
+      } else {
+        const action = AIController.chooseAction(engine, p);
+        let res = engine.dispatch(action || { type: 'PASS', playerIdx: p.idx });
+        if (!res || !res.ok) {
+          res = engine.dispatch({ type: 'PASS', playerIdx: p.idx });
+        }
+        if (res && res.msg) lastMsg = res.msg;
+        if (res && res.events) this.handleDispatchEvents(res.events);
       }
-      lastMsg = (res && res.msg) ? res.msg : `${p.name} acted.`;
-      if (engine.state.turn > engine.getTurnsPerRound()) {
-        this.callout = { text: 'Trading round complete — starting Showdown…', tone: 'brass' };
-        StorageManager.saveActive();
-        SoundFX.playBell(); Haptics.tap();
+      skippedCount++;
+
+      const step = this._advanceTurnSync(true);
+      if (step === 'showdown') {
+        this.callout = { text: `⏩ Skipped ${skippedCount} AI turn${skippedCount === 1 ? '' : 's'} — starting Showdown…`, tone: 'brass' };
+        StorageManager.saveActive({ phase: 'showdown' });
         this.startShowdown();
         return;
       }
     }
+
+    StorageManager.saveActive({ phase: 'trading' });
+    SoundFX.playCardFlick(); Haptics.tap();
     const nextActive = engine.getActivePlayer();
     if (nextActive && !nextActive.isAI) {
-      this.callout = { text: `Skipped AI turns — Your turn, ${nextActive.name}!${lastMsg ? ' (' + lastMsg + ')' : ''}`, tone: 'brass' };
-      StorageManager.saveActive();
-      SoundFX.playCardFlick(); Haptics.tap();
-      this.render();
       this.runTurnLoop();
+      // Preserve crisp skip confirmation for single-human play (multi-human uses Privacy Curtain)
+      if (engine.getHumanCount() <= 1 && this.phase === 'trading' && skippedCount > 0) {
+        const maxT = engine.getTurnsPerRound();
+        const extraTag = nextActive.extraActions > 0 ? ` · ⚡ FLASH ORDER` : '';
+        this.callout = { text: `⏩ Skipped ${skippedCount} AI move${skippedCount === 1 ? '' : 's'} — Your turn (T${engine.state.turn}/${maxT}${extraTag}).${lastMsg ? ' Last: ' + lastMsg : ''}`, tone: 'brass' };
+        this.render();
+      }
       return;
-    } else if (lastMsg) {
-      this.callout = { text: lastMsg, tone: 'neutral' };
     }
-    StorageManager.saveActive();
-    SoundFX.playCardFlick(); Haptics.tap();
-    this.render();
+    this.runTurnLoop();
   },
   toggleAudio() {
     SoundFX.enabled = !SoundFX.enabled;
@@ -6291,13 +6328,18 @@ const UI = {
     }
 
     if (e.key === 'Escape') {
+      const wasMenuPaused = this.matchMenuOpen || this.forfeitStage === 'confirm';
       let closed = false;
       const flags = ['tradeModal', 'misclickModal', 'trumpModal', 'optionModal', 'intelModal', 'peekPlayerIdx'];
       flags.forEach(f => { if (this[f] !== null && this[f] !== undefined) { this[f] = null; closed = true; } });
+      if (this.forfeitStage === 'confirm') { this.forfeitStage = null; closed = true; }
       const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'housePresetsModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen'];
       bools.forEach(b => { if (this[b]) { this[b] = false; closed = true; } });
       if (this.comparePlayerIdx !== null) { this.comparePlayerIdx = null; closed = true; }
       if (this.avatarPickerSeat !== null) { this.avatarPickerSeat = null; closed = true; }
+      if (wasMenuPaused && !this.matchMenuOpen && !this.forfeitStage) {
+        Playback.paused = this.matchMenuWasPaused;
+      }
       if (closed) { e.preventDefault(); this.render(); }
       return;
     }
@@ -6527,6 +6569,7 @@ const UI = {
     this.forfeitStage = null;
     this.revealRivalHands = false;
     this.undoSnapshot = null;
+    this._turnActionDone = false;
     this.pendingResumePhase = envelope.phase || 'trading';
     this.recapSavedAt = envelope.savedAt || Date.now();
     this.screen = 'play';

@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9p PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9q PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -476,7 +476,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.9p',
+        version: '5.9q',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -684,7 +684,7 @@ const StorageManager = {
     let nemesisStock = null;
     if (stockEntries.length > 0) {
       const sorted = [...stockEntries].sort((a, b) => b[1] - a[1]);
-      const labelOf = id => (id === 'GOLD' ? 'Gold Bullion' : (COMPANY_MAP[id]?.name || id));
+      const labelOf = id => (id === 'GOLD' ? 'Gold Bullion' : id === 'NIFTY' ? 'NIFTY 50' : (COMPANY_MAP[id]?.name || id));
       if (sorted[0][1] > 0) luckiestStock = { id: sorted[0][0], name: labelOf(sorted[0][0]), pnl: sorted[0][1] };
       const worst = sorted[sorted.length - 1];
       if (worst[1] < 0) nemesisStock = { id: worst[0], name: labelOf(worst[0]), pnl: worst[1] };
@@ -1294,7 +1294,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.9p',
+        version: '5.9q',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1846,7 +1846,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9p`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9q`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1932,7 +1932,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.15',
+  APP_VERSION: '5.9.16',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1941,6 +1941,7 @@ const PWAManager = {
   updateStatus: '',
   swReg: null,
   _reloading: false,
+  _applyingUpdate: false,
 
   init() {
     this.isInstalled =
@@ -1971,8 +1972,9 @@ const PWAManager = {
       const hadController = !!navigator.serviceWorker.controller;
 
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || this._reloading) return;
-        if (typeof UI !== 'undefined' && UI.screen === 'play') {
+        if (this._reloading) return;
+        if (!hadController && !this._applyingUpdate) return;
+        if (!this._applyingUpdate && typeof UI !== 'undefined' && UI.screen === 'play') {
           this.updateReady = true;
           UI.render();
         } else {
@@ -2026,7 +2028,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9p)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9q)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
@@ -2059,11 +2061,23 @@ const PWAManager = {
   },
 
   applyUpdate() {
+    if (typeof UI !== 'undefined' && UI.screen === 'play' && typeof engine !== 'undefined' && engine.state) {
+      try { StorageManager.saveActive(); } catch (e) {}
+    }
+    this._applyingUpdate = true;
+    try { sessionStorage.setItem('ds_skip_splash_once', '1'); } catch (e) {}
     if (this.swReg && this.swReg.waiting) {
       this.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      // Wait for controllerchange to fire cleanly, with a 1200ms fallback reload
+      setTimeout(() => {
+        if (!this._reloading) {
+          this._reloading = true;
+          window.location.reload();
+        }
+      }, 1200);
+      return;
     }
     this._reloading = true;
-    try { sessionStorage.setItem('ds_skip_splash_once', '1'); } catch (e) {}
     window.location.reload();
   }
 };
