@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8c PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -39,16 +39,16 @@ const THEMES = {
 // 1B. v5.8 BROKER CAREER RANKS (10 TIERS), 8-STAGE CAMPAIGN & BOUNTIES
 // ========================================================================
 const CAREER_RANKS = [
-  { rank: 1,  xp: 0,    icon: '🪪', title: 'Sub-Broker',         unlockTheme: null },
-  { rank: 2,  xp: 200,  icon: '📋', title: 'Floor Clerk',        unlockTheme: null },
-  { rank: 3,  xp: 500,  icon: '🔔', title: 'Ring Trader',        unlockTheme: 'navy' },
-  { rank: 4,  xp: 950,  icon: '📊', title: 'Jobber',             unlockTheme: null },
-  { rank: 5,  xp: 1550, icon: '⚡', title: 'Arbitrageur',        unlockTheme: null },
-  { rank: 6,  xp: 2300, icon: '🏦', title: 'Market Maker',       unlockTheme: 'sepia' },
-  { rank: 7,  xp: 3250, icon: '💼', title: 'Block Dealer',       unlockTheme: null },
-  { rank: 8,  xp: 4400, icon: '🦈', title: 'Syndicate Boss',     unlockTheme: null },
-  { rank: 9,  xp: 5800, icon: '👑', title: 'Dalal St. Legend',   unlockTheme: 'goldblack' },
-  { rank: 10, xp: 7500, icon: '🏛️', title: 'Dalal Street Mogul', unlockTheme: null }
+  { rank: 1,  xp: 0,    icon: '🪪', title: 'Sub-Broker',         unlockTheme: null,        unlockLabel: null },
+  { rank: 2,  xp: 200,  icon: '📋', title: 'Floor Clerk',        unlockTheme: null,        unlockLabel: '🎭 +6 VIP Avatars' },
+  { rank: 3,  xp: 500,  icon: '🔔', title: 'Ring Trader',        unlockTheme: 'navy',      unlockLabel: '🎨 Royal Navy Felt' },
+  { rank: 4,  xp: 950,  icon: '📊', title: 'Jobber',             unlockTheme: null,        unlockLabel: '⚡ 7th Wild Card Slot' },
+  { rank: 5,  xp: 1550, icon: '⚡', title: 'Arbitrageur',        unlockTheme: null,        unlockLabel: '💰 ₹25L / ₹50L Cash' },
+  { rank: 6,  xp: 2300, icon: '🏦', title: 'Market Maker',       unlockTheme: 'sepia',     unlockLabel: '🎨 Vintage Sepia Felt' },
+  { rank: 7,  xp: 3250, icon: '💼', title: 'Block Dealer',       unlockTheme: null,        unlockLabel: '🎚️ Volatility Slider' },
+  { rank: 8,  xp: 4400, icon: '🦈', title: 'Syndicate Boss',     unlockTheme: null,        unlockLabel: '🤖 Manual Bot Picker' },
+  { rank: 9,  xp: 5800, icon: '👑', title: 'Dalal St. Legend',   unlockTheme: 'goldblack', unlockLabel: '🎨 Gold Bullion Felt' },
+  { rank: 10, xp: 7500, icon: '🏛️', title: 'Dalal Street Mogul', unlockTheme: null,        unlockLabel: '👑 Golden Mogul Seal' }
 ];
 
 const CAMPAIGN_STAGES = [
@@ -238,10 +238,11 @@ const CARD_RULEBOOK_META = {
 // 2. DALAL STREET ACHIEVEMENTS / BADGES
 // ========================================================================
 const ACHIEVEMENT_CATEGORIES = [
-  { id: 'all',       label: 'All (24)' },
+  { id: 'all',       label: 'All (36)' },
   { id: 'wealth',    label: '💰 Wealth' },
   { id: 'boardroom', label: '👑 Boardroom' },
   { id: 'risk',      label: '🔥 Risk' },
+  { id: 'wilds',     label: '⚡ Wilds & Scale' },
   { id: 'career',    label: '🏆 Mastery' }
 ];
 
@@ -270,13 +271,27 @@ const ACHIEVEMENT_DEFS = [
   { id: 'MARGIN_MASTER',    cat: 'risk',      icon: '🏦', title: 'Margin Master',     desc: 'Borrow ₹2L+ on Margin and finish #1 with zero Margin Calls.' },
   { id: 'ZERO_TO_HERO',     cat: 'risk',      icon: '⚡', title: 'Zero to Hero',      desc: 'Win a match after sitting in last place in Period 5 or later.' },
 
-  // --- CAREER MASTERY (6) ---
+  // --- WILDS & SCALE (8 NEW in v5.8c) ---
+  { id: 'MARATHON_RUNNER',  cat: 'wilds',     icon: '🏃', title: 'Marathon Runner',   desc: 'Win an extended match of 15 or more rounds.' },
+  { id: 'WHALE_FLOOR',      cat: 'wilds',     icon: '🐳', title: 'Whale Floor',       desc: 'Win a high-roller match starting with ₹25L or ₹50L cash.' },
+  { id: 'ENDLESS_SURVIVOR', cat: 'wilds',     icon: '♾️', title: 'Endless Survivor',  desc: 'Survive to Period 15 or higher in Endless Mode.' },
+  { id: 'ENDLESS_LEGEND',   cat: 'wilds',     icon: '👑', title: 'Endless Legend',    desc: 'Cross the ₹5.00 Cr target to win Endless Mode.' },
+  { id: 'FLASH_TRADER',     cat: 'wilds',     icon: '⚡', title: 'Flash Trader',      desc: 'Play Double Action (Flash Order) and win the match.' },
+  { id: 'GHOST_OPERATOR',   cat: 'wilds',     icon: '🕵️', title: 'Ghost Operator',    desc: 'Execute a stealth Dark Pool Trade and win the match.' },
+  { id: 'STOP_LOSS_SAVIOR', cat: 'wilds',     icon: '🛡️', title: 'Stop-Loss Savior',  desc: 'Have a vaulted Stop-Loss Order auto-save your stack.' },
+  { id: 'RAID_SURVIVOR',    cat: 'wilds',     icon: '💸', title: 'Raid Survivor',     desc: 'Get hit by an IT / ED Raid and still finish #1.' },
+
+  // --- CAREER MASTERY (10 = 6 + 4 NEW in v5.8c) ---
   { id: 'BIG_BULL',         cat: 'career',    icon: '🐂', title: 'Big Bull Slayer',   desc: 'Win a complete Solo match on Big Bull difficulty or higher.' },
   { id: 'SYNDICATE_SLAYER', cat: 'career',    icon: '🦈', title: 'Syndicate Slayer',  desc: 'Win a complete Solo match on Syndicate difficulty or higher.' },
   { id: 'OPERATOR_SLAYER',  cat: 'career',    icon: '👁️', title: 'Operator Slayer',   desc: 'Defeat Dalal God (The Operator) in a complete Solo match.' },
   { id: 'HAT_TRICK',        cat: 'career',    icon: '🎯', title: 'Hat-Trick',         desc: 'Achieve a 3-game Solo win streak.' },
   { id: 'UNSTOPPABLE',      cat: 'career',    icon: '🌋', title: 'Unstoppable',       desc: 'Achieve a 5-game Solo win streak.' },
-  { id: 'DALAL_VETERAN',    cat: 'career',    icon: '🎖️', title: 'Dalal St. Veteran', desc: 'Complete 25 matches across your career.' }
+  { id: 'DALAL_VETERAN',    cat: 'career',    icon: '🎖️', title: 'Dalal St. Veteran', desc: 'Complete 25 matches across your career.' },
+  { id: 'FIRST_BLOOD',      cat: 'career',    icon: '⚔️', title: 'First Blood',       desc: 'Clear Stage 1 of the Dalal Street Campaign.' },
+  { id: 'HALFWAY_MOGUL',    cat: 'career',    icon: '🏅', title: 'Halfway Mogul',     desc: 'Clear 4 stages of the Dalal Street Campaign.' },
+  { id: 'CAMPAIGN_CONQUEROR',cat:'career',    icon: '🏆', title: 'Campaign Conqueror',desc: 'Clear all 8 stages of the Dalal Street Campaign.' },
+  { id: 'BOUNTY_HUNTER',    cat: 'career',    icon: '🎯', title: 'Bounty Hunter',     desc: 'Complete 10 Match Bounties across your career.' }
 ];
 
 const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENT_DEFS.map(a => [a.id, a]));
@@ -380,6 +395,9 @@ const StorageManager = {
   PRESETS_KEY:      'se_v56_house_presets',
   PROGRESSION_KEY:  'se_v58_progression',
   SETUP_PREFS_KEY:  'se_v58b_setup_prefs',
+  AI_PROFILE_KEY:   'se_v58c_ai_profile',
+  MASTERY_KEY:      'se_v58c_mastery',
+  HOUSE_CUP_KEY:    'se_v58c_house_cup',
 
   // --- Settings (Theme, Haptics, Sound, Custom Player Names & Avatars) ---
   loadSettings() {
@@ -414,7 +432,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.8b',
+        version: '5.8c',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -520,7 +538,10 @@ const StorageManager = {
         marginEnabled: !!setupObj.marginEnabled,
         coachEnabled: !!setupObj.coachEnabled,
         endlessMode: !!setupObj.endlessMode,
+        flashNewsEnabled: !!setupObj.flashNewsEnabled,
+        blindClosingBell: !!setupObj.blindClosingBell,
         volatilityMult: setupObj.volatilityMult || 1.0,
+        seatBots: [...(setupObj.seatBots || [])],
         bearTilt: !!setupObj.bearTilt,
         bullTilt: !!setupObj.bullTilt,
         seatTypes: [...(setupObj.seatTypes || [])],
@@ -1017,6 +1038,165 @@ const StorageManager = {
     };
   },
 
+  // --- v5.8c: Rank Feature Unlocks Helper ---
+  getMaxWildSlots() {
+    return this.getCareerRankInfo().current.rank >= 4 ? 7 : 6;
+  },
+  isRankUnlocked(reqRank) {
+    return this.getCareerRankInfo().current.rank >= reqRank;
+  },
+
+  // --- v5.8c: Adaptive Boss AI Behavior Profile (Operator's Dossier) ---
+  loadAdaptiveProfile() {
+    const defaults = {
+      samples: 0,
+      timingScore: 0.5,      // 0 = Late T3 waiter, 1 = Early T1 deployer
+      cashHoarding: 0.35,    // Avg cash ratio entering late turns
+      boardroomDrive: 0.35,  // Frequency pushing 50K/100K seats
+      riskAppetite: 0.35,    // Margin / volatile risk usage
+      tapeHonesty: 0.65,     // 0 = Frequent bluffer, 1 = Honest Bull buyer
+      tierBias: { small: 0.33, mid: 0.34, blue: 0.33 }
+    };
+    try {
+      const raw = localStorage.getItem(this.AI_PROFILE_KEY);
+      if (!raw) return defaults;
+      const p = JSON.parse(raw);
+      return { ...defaults, ...p, tierBias: { ...defaults.tierBias, ...(p.tierBias || {}) } };
+    } catch (e) {
+      return defaults;
+    }
+  },
+
+  resetAdaptiveProfile() {
+    try { localStorage.removeItem(this.AI_PROFILE_KEY); } catch (e) {}
+  },
+
+  updateAdaptiveProfileFromMatch(state) {
+    if (!state || !state.liveBehavior || state.liveBehavior.rounds <= 0) return null;
+    const lb = state.liveBehavior;
+    const prof = this.loadAdaptiveProfile();
+    const alpha = prof.samples === 0 ? 1.0 : 0.42; // Fast recency EMA so pivots register within 2-3 games
+
+    const r = Math.max(1, lb.rounds);
+    const mTiming = Math.min(1, lb.t1SpendSum / r);
+    const mCash = Math.min(1, lb.t3CashRatioSum / r);
+    const mBoard = Math.min(1, lb.chairPushCount / r);
+    const mRisk = Math.min(1, (lb.marginUseRounds / r) + (state.config.volatilityMult > 1 ? 0.25 : 0));
+    const mHon = lb.honestTotal >= 2 ? (lb.honestHits / lb.honestTotal) : prof.tapeHonesty;
+
+    const blend = (oldV, newV) => Number((oldV * (1 - alpha) + newV * alpha).toFixed(3));
+    prof.samples += 1;
+    prof.timingScore = blend(prof.timingScore, mTiming);
+    prof.cashHoarding = blend(prof.cashHoarding, mCash);
+    prof.boardroomDrive = blend(prof.boardroomDrive, mBoard);
+    prof.riskAppetite = blend(prof.riskAppetite, mRisk);
+    prof.tapeHonesty = blend(prof.tapeHonesty, mHon);
+
+    const tTot = (lb.tierShares.small || 0) + (lb.tierShares.mid || 0) + (lb.tierShares.blue || 0);
+    if (tTot > 0) {
+      prof.tierBias.small = blend(prof.tierBias.small, lb.tierShares.small / tTot);
+      prof.tierBias.mid   = blend(prof.tierBias.mid,   lb.tierShares.mid   / tTot);
+      prof.tierBias.blue  = blend(prof.tierBias.blue,  lb.tierShares.blue  / tTot);
+    }
+
+    try { localStorage.setItem(this.AI_PROFILE_KEY, JSON.stringify(prof)); } catch (e) {}
+    return prof;
+  },
+
+  getOperatorDossierSummary() {
+    const p = this.loadAdaptiveProfile();
+    const favTier = Object.entries(p.tierBias).sort((a, b) => b[1] - a[1])[0]?.[0] || 'mid';
+    const tierLabel = favTier === 'small' ? 'Small-Cap' : favTier === 'blue' ? 'Blue-Chip' : 'Mid-Cap';
+    const tags = [];
+    if (p.boardroomDrive >= 0.45) tags.push('Chairman Rusher');
+    if (p.cashHoarding >= 0.42) tags.push('Cash Hoarder');
+    else if (p.timingScore >= 0.55) tags.push('Turn-1 Aggressor');
+    if (p.tapeHonesty >= 0.68) tags.push(`${Math.round(p.tapeHonesty * 100)}% Honest Tape`);
+    else if (p.tapeHonesty <= 0.45) tags.push('Tape Bluffer');
+    if (p.riskAppetite >= 0.5) tags.push('High-Leverage');
+    if (tags.length === 0) tags.push('Balanced Floor Trader');
+    return {
+      profile: p,
+      favTierLabel: tierLabel,
+      headline: p.samples === 0 ? 'No scouting data yet — finish a match to build your dossier.' : `${tierLabel} Focus · ${tags.join(' · ')}`,
+      shortRead: `${tags.slice(0, 2).join(' & ')} (${tierLabel})`
+    };
+  },
+
+  // --- v5.8c: Card & Stock Mastery Ledger ---
+  loadMastery() {
+    const defaults = { stocks: {}, cards: {} };
+    try {
+      const raw = localStorage.getItem(this.MASTERY_KEY);
+      if (!raw) return defaults;
+      const p = JSON.parse(raw);
+      return { stocks: p.stocks || {}, cards: p.cards || {} };
+    } catch (e) {
+      return defaults;
+    }
+  },
+
+  recordMasteryFromMatch(state) {
+    if (!state) return;
+    const m = this.loadMastery();
+    const human = state.players[0];
+    if (human) {
+      const pnlMap = engine.getPlayerStockPnLMap(human);
+      Object.entries(pnlMap).forEach(([cid, pnl]) => {
+        if (!m.stocks[cid]) m.stocks[cid] = { pnl: 0, chairs: 0, bankruptcies: 0, matches: 0 };
+        m.stocks[cid].pnl += Math.round(pnl);
+        m.stocks[cid].matches += 1;
+      });
+    }
+    Object.entries(state.stats?.stockChairs || {}).forEach(([cid, cnt]) => {
+      if (!m.stocks[cid]) m.stocks[cid] = { pnl: 0, chairs: 0, bankruptcies: 0, matches: 0 };
+      m.stocks[cid].chairs += cnt;
+    });
+    Object.entries(state.stats?.stockBankruptcies || {}).forEach(([cid, cnt]) => {
+      if (!m.stocks[cid]) m.stocks[cid] = { pnl: 0, chairs: 0, bankruptcies: 0, matches: 0 };
+      m.stocks[cid].bankruptcies += cnt;
+    });
+    Object.entries(state.stats?.cardCounts || {}).forEach(([tid, cnt]) => {
+      m.cards[tid] = (m.cards[tid] || 0) + cnt;
+    });
+    try { localStorage.setItem(this.MASTERY_KEY, JSON.stringify(m)); } catch (e) {}
+  },
+
+  // --- v5.8c: House Cup (3-Match Tournament) ---
+  loadHouseCup() {
+    try {
+      const raw = localStorage.getItem(this.HOUSE_CUP_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  },
+  saveHouseCup(cup) {
+    try {
+      if (!cup) localStorage.removeItem(this.HOUSE_CUP_KEY);
+      else localStorage.setItem(this.HOUSE_CUP_KEY, JSON.stringify(cup));
+    } catch (e) {}
+  },
+  recordHouseCupMatch(rankedPlayers) {
+    const cup = this.loadHouseCup();
+    if (!cup || cup.completed) return null;
+    const ptsTable = [10, 6, 4, 2, 1, 1, 1, 1];
+    rankedPlayers.forEach((pl, idx) => {
+      const pts = ptsTable[idx] ?? 1;
+      const entry = cup.standings.find(st => st.seatIdx === pl.idx);
+      if (entry) {
+        entry.points += pts;
+        entry.totalNetWorth += Math.round(engine.getPlayerNetWorth(pl));
+        entry.matchRanks.push(idx + 1);
+      }
+    });
+    cup.matchesPlayed += 1;
+    if (cup.matchesPlayed >= cup.totalMatches) cup.completed = true;
+    cup.standings.sort((a, b) => (b.points - a.points) || (b.totalNetWorth - a.totalNetWorth));
+    this.saveHouseCup(cup);
+    return cup;
+  },
+
   resetAllProgress() {
     try {
       [
@@ -1027,7 +1207,10 @@ const StorageManager = {
         this.ACHIEVEMENTS_KEY,
         this.DAILY_KEY,
         this.PRESETS_KEY,
-        this.PROGRESSION_KEY
+        this.PROGRESSION_KEY,
+        this.AI_PROFILE_KEY,
+        this.MASTERY_KEY,
+        this.HOUSE_CUP_KEY
       ].forEach(k => localStorage.removeItem(k));
       return true;
     } catch (e) {
@@ -1040,7 +1223,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.8b',
+        version: '5.8c',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1051,7 +1234,9 @@ const StorageManager = {
           dailyResults: this.loadDailyResults(),
           housePresets: this.loadHousePresets(),
           progression: this.loadProgression(),
-          setupPrefs: this.loadSetupPrefs()
+          setupPrefs: this.loadSetupPrefs(),
+          aiProfile: this.loadAdaptiveProfile(),
+          mastery: this.loadMastery()
         }
       };
       const fname = `stock_exchange_full_profile_${getLocalDateKey()}.json`;
@@ -1087,6 +1272,8 @@ const StorageManager = {
       if (Array.isArray(d.housePresets)) localStorage.setItem(this.PRESETS_KEY, JSON.stringify(d.housePresets));
       if (d.progression && typeof d.progression === 'object') localStorage.setItem(this.PROGRESSION_KEY, JSON.stringify(d.progression));
       if (d.setupPrefs && typeof d.setupPrefs === 'object') localStorage.setItem(this.SETUP_PREFS_KEY, JSON.stringify(d.setupPrefs));
+      if (d.aiProfile && typeof d.aiProfile === 'object') localStorage.setItem(this.AI_PROFILE_KEY, JSON.stringify(d.aiProfile));
+      if (d.mastery && typeof d.mastery === 'object') localStorage.setItem(this.MASTERY_KEY, JSON.stringify(d.mastery));
       return true;
     } catch (e) {
       return false;
@@ -1141,6 +1328,9 @@ const AchievementEngine = {
       const goldPnl = engine.getPlayerStockPnLMap(human).GOLD || 0;
       if (goldPnl >= 500000) this.trigger('GOLD_BUG');
     }
+    if (m.humanStopLossSaved) this.trigger('STOP_LOSS_SAVIOR');
+    if (state.config.endlessMode && state.period >= 15) this.trigger('ENDLESS_SURVIVOR');
+    if (state.config.endlessMode && nw >= (state.config.endlessTarget || 50000000)) this.trigger('ENDLESS_LEGEND');
   },
 
   checkEndgame(state, won) {
@@ -1149,14 +1339,24 @@ const AchievementEngine = {
     const human = state.players[0];
     const stats = StorageManager.loadStats();
 
+    const prog = StorageManager.loadProgression();
     if (stats.gamesPlayed >= 25) this.trigger('DALAL_VETERAN');
     if (stats.bestStreak >= 3) this.trigger('HAT_TRICK');
     if (stats.bestStreak >= 5) this.trigger('UNSTOPPABLE');
+    if ((prog.campaignCleared?.length || 0) >= 1) this.trigger('FIRST_BLOOD');
+    if ((prog.campaignCleared?.length || 0) >= 4) this.trigger('HALFWAY_MOGUL');
+    if ((prog.campaignCleared?.length || 0) >= 8) this.trigger('CAMPAIGN_CONQUEROR');
+    if ((prog.bountiesCompleted || 0) >= 10) this.trigger('BOUNTY_HUNTER');
 
     if (won && human) {
       const nw = Math.max(1, engine.getPlayerNetWorth(human));
       if (m.dippedBelowStart) this.trigger('PHOENIX');
       if (human.startingCash <= 100000) this.trigger('PENNY_TO_PALACE');
+      if (human.startingCash >= 2500000) this.trigger('WHALE_FLOOR');
+      if ((state.config.totalPeriods || 0) >= 15 || (state.config.endlessMode && state.period >= 15)) this.trigger('MARATHON_RUNNER');
+      if (m.humanPlayedDoubleAction) this.trigger('FLASH_TRADER');
+      if (m.humanPlayedDarkPool) this.trigger('GHOST_OPERATOR');
+      if (m.humanHitByRaid) this.trigger('RAID_SURVIVOR');
       if (state.config.marginEnabled && (m.humanMarginBorrowed || 0) === 0) this.trigger('DEBT_FREE_TYCOON');
       if ((human.cash / nw) >= 0.4) this.trigger('CASH_IS_KING');
       if (state.config.scenarioId === 'crash2008') this.trigger('CRASH_SURVIVOR');
@@ -1405,7 +1605,8 @@ const ShareCardBuilder = {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#9A6E1C';
     ctx.font = '800 20px Inter, sans-serif';
-    ctx.fillText('🏆  DALAL STREET TYCOON', heroX + 28, heroY + 42);
+    const isMogulRank = StorageManager.getCareerRankInfo().current.rank >= 10;
+    ctx.fillText(isMogulRank ? '👑  GOLDEN MOGUL SEAL  ·  TYCOON' : '🏆  DALAL STREET TYCOON', heroX + 28, heroY + 42);
 
     ctx.fillStyle = '#1C1917';
     ctx.font = '800 46px "Playfair Display", Georgia, serif';
@@ -1567,7 +1768,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.8b`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.8c`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1653,7 +1854,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.8.1',
+  APP_VERSION: '5.8.2',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1746,7 +1947,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.8b)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.8c)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8c PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -35,10 +35,13 @@ const UI = {
     bearTilt: false,
     bullTilt: false,
     endlessMode: false,
+    flashNewsEnabled: false,
+    blindClosingBell: false,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
     avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
     seatTypes: [false, true, true, true, true, true, true, true],
-    seatDiffs: ['pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro']
+    seatDiffs: ['pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro'],
+    seatBots: [null, null, null, null, null, null, null, null]
   },
 
   // Modals & Flow State
@@ -105,8 +108,16 @@ const UI = {
   reducedMotion: false,
   wedgeMarkers: true,
   walkthroughStep: 0,
+  stockFilterTab: 'small',
+  wildDeckModalOpen: false,
+  houseCupOpen: false,
+  comparePlayerIdx: null,
+  masterySubTab: 'stocks',
+  rankLockNotice: '',
   themeLockNotice: '',
   endgameProgression: null,
+  endgameBossRead: '',
+  endgameCupUpdate: null,
 
   // Showdown & Gazette
   showdown: null,
@@ -134,20 +145,30 @@ const UI = {
   buildSeatsFromSetup() {
     const s = this.setup;
     const out = [];
+    const allowManualBots = StorageManager.isRankUnlocked(8);
     for (let i = 0; i < s.playerCount; i++) {
       const isAI = i === 0 ? false : !!s.seatTypes[i];
-      out.push({
+      const seatObj = {
         isAI,
         name: (s.names[i] || '').trim() || (i === 0 ? 'You' : `Player ${i + 1}`),
         avatar: s.avatars[i] || HUMAN_AVATARS[i % HUMAN_AVATARS.length],
         aiDifficulty: s.seatDiffs[i] || s.difficulty
-      });
+      };
+      if (isAI && allowManualBots && Array.isArray(s.seatBots) && typeof s.seatBots[i] === 'number') {
+        seatObj.aiProfileIdx = s.seatBots[i];
+      }
+      out.push(seatObj);
     }
     return out;
   },
 
   startNewGame(overrideConfig = null) {
-    const cfg = overrideConfig ? { ...overrideConfig } : {
+    if (!overrideConfig && DYNAMIC_PRESETS.includes(this.setup.preset)) {
+      this.setup.selectedCompanies = generatePresetCompanies(this.setup.preset);
+    }
+    const maxSlots = StorageManager.getMaxWildSlots();
+    const adaptiveSnap = StorageManager.loadAdaptiveProfile();
+    const cfg = overrideConfig ? { maxWildSlots: maxSlots, adaptiveSnapshot: adaptiveSnap, ...overrideConfig } : {
       mode: this.setup.mode,
       scenarioId: this.setup.scenarioId,
       playerCount: this.setup.playerCount,
@@ -158,17 +179,22 @@ const UI = {
       poolMode: this.setup.poolMode,
       activeCompanyIds: [...this.setup.selectedCompanies],
       wildPackEnabled: this.setup.wildPackEnabled,
-      enabledWilds: [...this.setup.enabledWilds],
+      enabledWilds: [...this.setup.enabledWilds].slice(0, maxSlots),
+      maxWildSlots: maxSlots,
       goldEnabled: !!this.setup.goldEnabled,
       macroEnabled: !!this.setup.macroEnabled,
       marginEnabled: !!this.setup.marginEnabled,
       coachEnabled: !!this.setup.coachEnabled,
+      flashNewsEnabled: !!this.setup.flashNewsEnabled,
+      blindClosingBell: !!this.setup.blindClosingBell,
       volatilityMult: this.setup.volatilityMult || 1.0,
       bearTilt: !!this.setup.bearTilt,
       bullTilt: !!this.setup.bullTilt,
       endlessMode: !!this.setup.endlessMode,
       endlessTarget: 50000000,
       campaignStageId: null,
+      houseCupMatch: null,
+      adaptiveSnapshot: adaptiveSnap,
       names: [...this.setup.names],
       avatars: [...this.setup.avatars],
       seats: this.buildSeatsFromSetup(),
@@ -379,6 +405,13 @@ const UI = {
         StorageManager.saveActive({ phase: 'showdown' });
         this.startShowdown();
         return;
+      }
+      if (s.turn === maxT && s.config.flashNewsEnabled && !s.currentFlashNews) {
+        const fn = engine.triggerFlashNews();
+        if (fn) {
+          this.callout = { text: `${fn.icon} BREAKING FLASH: ${fn.title} (${fn.delta > 0 ? '+' : ''}₹${fn.delta} at Showdown!)`, tone: fn.delta > 0 ? 'buy' : 'sell' };
+          SoundFX.playBell(); Haptics.chairman();
+        }
       }
     }
     StorageManager.saveActive({ phase: 'trading' });
@@ -840,6 +873,29 @@ const UI = {
         awardsCount: humanAwards
       });
 
+      StorageManager.recordMasteryFromMatch(s);
+      if (s.config.mode === 'ai') {
+        StorageManager.updateAdaptiveProfileFromMatch(s);
+        const dossier = StorageManager.getOperatorDossierSummary();
+        if (s.config.difficulty === 'dalalgod') {
+          this.endgameBossRead = `👁️ Dalal God adapted live to your ${dossier.shortRead} — inspect Operator’s Dossier in HoF.`;
+        } else if (s.config.difficulty === 'syndicate') {
+          this.endgameBossRead = `🦈 Syndicate countered your historical ${dossier.shortRead} — inspect Operator’s Dossier in HoF.`;
+        } else {
+          this.endgameBossRead = '';
+        }
+      } else {
+        this.endgameBossRead = '';
+      }
+
+      if (s.config.houseCupMatch) {
+        this.endgameCupUpdate = StorageManager.recordHouseCupMatch(ranked);
+      } else {
+        this.endgameCupUpdate = null;
+      }
+      this.comparePlayerIdx = null;
+      AchievementEngine.checkEndgame(s, endlessVictory || won);
+
       StorageManager.clearActive();
       this.copyStatus = '';
       this.shareStatus = '';
@@ -888,6 +944,8 @@ const UI = {
       if (this.campaignOpen) setupModals += this.renderCampaignModal();
       if (this.settingsOpen) setupModals += this.renderSettingsDrawerModal();
       if (this.bountiesOpen) setupModals += this.renderBountiesModal();
+      if (this.wildDeckModalOpen) setupModals += this.renderWildDeckModal();
+      if (this.houseCupOpen) setupModals += this.renderHouseCupModal();
       modalRoot.innerHTML = setupModals;
       return;
     }
@@ -898,6 +956,8 @@ const UI = {
       if (this.shareSheetOpen) endModals += this.renderShareSheetModal();
       if (this.analyticsOpen) endModals += this.renderAnalyticsModal();
       if (this.hofOpen) endModals += this.renderHallOfFameModal();
+      if (this.comparePlayerIdx !== null) endModals += this.renderRivalCompareModal();
+      if (this.houseCupOpen) endModals += this.renderHouseCupModal();
       modalRoot.innerHTML = endModals;
       return;
     }
@@ -1024,6 +1084,24 @@ const UI = {
         <div class="px-3 py-1 bg-purple-950/90 border-b border-purple-400/45 flex items-center justify-between gap-2 text-[10px]">
           <span class="font-extrabold text-purple-200">🏆 Campaign Stage ${s.config.campaignStageId}/8 · ${CAMPAIGN_STAGES.find(c => c.id === s.config.campaignStageId)?.title || ''}</span>
           <span class="font-mono-num text-purple-200/80">Finish #1 to Clear</span>
+        </div>
+      ` : s.config.houseCupMatch ? `
+        <div class="px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
+          <span class="font-extrabold text-indigo-200">🏅 House Cup · Match ${s.config.houseCupMatch} of 3</span>
+          <span class="font-mono-num text-amber-200">10 / 6 / 4 / 2 Pts</span>
+        </div>
+      ` : ''}
+
+      ${s.currentFlashNews ? `
+        <div class="px-3 py-1 bg-rose-950/95 border-b border-rose-400/65 flex items-center justify-between gap-2 text-[10px] animate-fade-in">
+          <span class="font-extrabold text-rose-100 truncate">${s.currentFlashNews.icon} FLASH: ${s.currentFlashNews.title}</span>
+          <span class="px-1.5 py-0.5 rounded ${s.currentFlashNews.delta > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'} font-mono-num text-[9.5px] font-extrabold shrink-0">${s.currentFlashNews.delta > 0 ? '+' : ''}₹${s.currentFlashNews.delta}</span>
+        </div>
+      ` : ''}
+
+      ${engine.isBlindBellActive() ? `
+        <div class="px-3 py-1 bg-zinc-950/95 border-b border-amber-400/50 text-center text-[10px] font-extrabold text-amber-200">
+          🔕 BLIND CLOSING BELL — Final Period Floor Tape Silenced!
         </div>
       ` : ''}
 
@@ -1357,6 +1435,9 @@ const UI = {
   },
 
   renderDockTape() {
+    if (engine.isBlindBellActive()) {
+      return `<div class="text-center text-xs text-amber-200/85 py-6 px-3">🔕 <b>Blind Closing Bell Active</b> — Final Period Floor Tape is silenced so rivals can’t copy your closing trades!</div>`;
+    }
     const tape = engine.state.floorTape;
     if (tape.length === 0) return `<div class="text-center text-xs text-white/55 py-6">No trades recorded yet in Period ${engine.state.period}.</div>`;
     return `
@@ -1373,7 +1454,7 @@ const UI = {
     `;
   },
 
-  // --- v5.8b: CLEAN ANTI-CLUTTER LOBBY + SETTINGS RETENTION + 30 STOCKS ---
+  // --- v5.8c: ZERO-SCROLL LOBBY + BROKER LEVEL SHIELD + DYNAMIC PRESETS + RANK UNLOCKS ---
   renderSetupScreen() {
     const s = this.setup;
     const validCount = s.selectedCompanies.length === 6 || s.selectedCompanies.length === 8;
@@ -1383,19 +1464,28 @@ const UI = {
     const housePresets = StorageManager.loadHousePresets();
     const prog = StorageManager.loadProgression();
     const rInfo = StorageManager.getCareerRankInfo(prog.xp);
+    const curRank = rInfo.current.rank;
+    const maxWildSlots = StorageManager.getMaxWildSlots();
+    const activeCup = StorageManager.loadHouseCup();
     const isNewPlayer = StorageManager.loadStats().gamesPlayed === 0;
+    const isDynamic = DYNAMIC_PRESETS.includes(s.preset);
     const activeChips = [
       s.goldEnabled ? '🥇' : null,
       s.macroEnabled ? '📰' : null,
       s.marginEnabled ? '🏦' : null,
+      s.flashNewsEnabled ? '📣' : null,
+      s.blindClosingBell ? '🔕' : null,
       s.endlessMode ? '♾️' : null,
       s.coachEnabled ? '🎓' : null,
-      s.wildPackEnabled ? `⚡${s.enabledWilds.length}` : null
+      s.wildPackEnabled ? `⚡${Math.min(s.enabledWilds.length, maxWildSlots)}` : null
     ].filter(Boolean);
+
+    const stockList = this.stockFilterTab === 'picked'
+      ? COMPANY_ROSTER.filter(c => s.selectedCompanies.includes(c.id))
+      : COMPANY_ROSTER.filter(c => c.tier === this.stockFilterTab);
 
     return `
       <div class="flex-1 flex flex-col min-h-0 animate-fade-in">
-        <!-- Clean Scrollable Body -->
         <div class="flex-1 overflow-y-auto px-3.5 pt-2.5 pb-28 space-y-2">
           ${PWAManager.updateReady ? `
             <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold text-center shadow">
@@ -1403,60 +1493,64 @@ const UI = {
             </button>
           ` : ''}
 
-          <!-- Minimal Top Bar: Rank Pill (Left) + Settings & Rules (Right) -->
+          <!-- Title Bar + Minimal 2-Action Right Cluster -->
           <div class="flex items-center justify-between gap-2">
-            <button onclick="UI.openBounties()" class="px-2.5 py-1 rounded-full bg-black/35 border border-[#C59B43]/60 flex items-center gap-1.5 max-w-[215px]">
-              <span class="text-xs">${rInfo.current.icon}</span>
-              <span class="text-[10px] font-extrabold text-[#FFF3CE] truncate">R${rInfo.current.rank} · ${rInfo.current.title}</span>
-              <span class="text-[9px] font-mono-num text-[#E2C070] shrink-0">${rInfo.pct}%</span>
-            </button>
+            <div>
+              <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.8c · ${s.selectedCompanies.length}-Stock · Auto-Saved</p>
+            </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
-              <button onclick="UI.openSettingsDrawer()" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-[10.5px] font-bold">⚙️ Settings</button>
-              <button onclick="UI.openHowToPlay('walkthrough')" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/50 text-[#FFF3CE] text-[10.5px] font-extrabold">📖 Rules</button>
+              <button onclick="UI.openSettingsDrawer()" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-[10px] font-bold">⚙️ Settings</button>
+              <button onclick="UI.openHowToPlay('walkthrough')" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/50 text-[#FFF3CE] text-[10px] font-extrabold">📖 Rules</button>
             </div>
           </div>
 
-          <!-- Clean Title Header -->
-          <div class="flex items-end justify-between">
-            <div>
-              <h1 class="font-serif-heritage text-[25px] font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
-              <p class="text-[10px] text-[#F7F2E7]/65 mt-0.5">v5.8b · ${s.selectedCompanies.length}-Stock ${s.selectedCompanies.length === 8 ? 'Octagon' : 'Hexagon'} · Settings Saved</p>
+          <!-- 🎖️ Upgraded Broker Level Shield Strip (Compact ~46px, Real Game Rank Vibe) -->
+          <button onclick="UI.openBounties()" class="w-full rounded-xl px-2.5 py-2 bg-gradient-to-r from-[#2D2013]/95 via-[#1C382B]/95 to-[#241A10]/95 border border-[#E2C070]/65 flex items-center gap-2.5 text-left shadow-lg active:scale-[0.99] transition-transform">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-b from-[#F2D68B] via-[#C59B43] to-[#8A641E] text-[#1C1917] flex flex-col items-center justify-center shrink-0 shadow border border-[#FFF5D1]/70">
+              <span class="text-[7.5px] font-black uppercase leading-none tracking-wider">LVL</span>
+              <span class="text-sm font-black font-mono-num leading-none mt-0.5">${curRank}</span>
             </div>
-            <button onclick="UI.resetSetupToDefault()" class="text-[9.5px] font-bold text-white/55 hover:text-rose-300 underline">↺ Reset</button>
-          </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[11.5px] font-extrabold text-[#FFF5D6] truncate">${rInfo.current.icon} ${rInfo.current.title}</span>
+                ${rInfo.next && rInfo.next.unlockLabel ? `
+                  <span class="px-1.5 py-0.5 rounded bg-black/40 border border-[#E2C070]/45 text-[8.5px] font-bold text-[#FFE58F] shrink-0">L${rInfo.next.rank}: ${rInfo.next.unlockLabel}</span>
+                ` : `<span class="px-1.5 py-0.5 rounded bg-[#E2C070]/25 text-[8.5px] font-extrabold text-[#FFE58F] shrink-0">👑 MAX</span>`}
+              </div>
+              <div class="mt-1 h-1.5 w-full rounded-full bg-black/50 overflow-hidden border border-white/10">
+                <div class="h-full bg-gradient-to-r from-[#C59B43] via-[#F2D68B] to-[#FFF2B2]" style="width:${rInfo.pct}%"></div>
+              </div>
+            </div>
+          </button>
 
           ${this.renderSavedMatchBanner()}
+          ${this.rankLockNotice ? `<div class="px-3 py-1.5 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[10px] font-bold">${this.rankLockNotice}</div>` : ''}
           ${this.importNotice ? `<div class="px-3 py-1.5 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[10.5px] font-semibold">${this.importNotice}</div>` : ''}
           ${this.inviteStatus ? `<div class="px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 text-[10.5px] font-semibold">${this.inviteStatus}</div>` : ''}
           ${PWAManager.updateStatus ? `<div class="px-3 py-1.5 rounded-xl bg-sky-950/90 border border-sky-400/50 text-sky-100 text-[10px] font-semibold">${PWAManager.updateStatus}</div>` : ''}
 
-          <!-- Newcomer-Only Guided Tour Card (Auto-hides after Match 1) -->
           ${isNewPlayer ? `
-            <button onclick="UI.openSetupGuide()" class="w-full rounded-xl px-3 py-2 bg-gradient-to-r from-sky-900/95 to-indigo-950/95 border border-sky-400/75 flex items-center justify-between gap-2 text-left shadow">
-              <div class="min-w-0">
-                <div class="text-[10.5px] font-extrabold text-sky-100">🎓 First time on Dalal Street?</div>
-                <div class="text-[9px] text-sky-200/80">1-tap Beginner Setup + Guided Walkthrough</div>
-              </div>
-              <span class="px-2 py-1 rounded-lg bg-sky-400 text-[#0B192C] text-[10px] font-extrabold shrink-0">Start →</span>
+            <button onclick="UI.openSetupGuide()" class="w-full rounded-xl px-3 py-1.5 bg-gradient-to-r from-sky-900/95 to-indigo-950/95 border border-sky-400/75 flex items-center justify-between gap-2 text-left shadow">
+              <div class="text-[10px] font-extrabold text-sky-100 truncate">🎓 New to Dalal Street? 1-Tap Beginner Setup</div>
+              <span class="px-2 py-0.5 rounded bg-sky-400 text-[#0B192C] text-[9.5px] font-extrabold shrink-0">Guide →</span>
             </button>
           ` : ''}
 
-          <!-- Compact 2-Card Hub: Campaign + Daily Market -->
-          <div class="grid grid-cols-2 gap-1.5">
-            <button onclick="UI.openCampaign()" class="p-2 rounded-xl bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#C59B43]/55 text-left flex items-center justify-between gap-1.5">
-              <div class="min-w-0">
-                <div class="text-[10.5px] font-extrabold text-[#FFE58F] truncate">🏆 Campaign</div>
-                <div class="text-[9px] font-mono-num text-white/75">${prog.campaignCleared.length}/8 Bosses</div>
-              </div>
-              <span class="text-[#E2C070] text-xs font-extrabold">▸</span>
+          <!-- Compact 3-Card Hub: Campaign · House Cup · Daily -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="UI.openCampaign()" class="p-2 rounded-xl bg-black/30 border border-[#C59B43]/50 text-left">
+              <div class="text-[10px] font-extrabold text-[#FFE58F] truncate">🏆 Campaign</div>
+              <div class="text-[9px] font-mono-num text-white/75">${prog.campaignCleared.length}/8 Bosses</div>
             </button>
-            <button onclick="UI.startDailyMarket()" class="p-2 rounded-xl bg-gradient-to-r from-[#16342A]/95 to-[#2A2013]/90 border border-emerald-400/45 text-left flex items-center justify-between gap-1.5">
-              <div class="min-w-0">
-                <div class="text-[10.5px] font-extrabold text-emerald-200 truncate">📅 Daily</div>
-                <div class="text-[9px] font-mono-num text-white/75 truncate">${dailyBest ? formatINR(dailyBest.bestNetWorth, true) : formatDailyDateLabel(todayKey).split(' ').slice(0, 2).join(' ')}</div>
-              </div>
-              <span class="text-emerald-300 text-xs font-extrabold">▸</span>
+            <button onclick="UI.openHouseCup()" class="p-2 rounded-xl bg-black/30 border border-purple-400/45 text-left">
+              <div class="text-[10px] font-extrabold text-purple-200 truncate">🏅 House Cup</div>
+              <div class="text-[9px] font-mono-num text-white/75">${activeCup && !activeCup.completed ? `M${activeCup.matchesPlayed + 1}/3 Live` : '3-Match Cup'}</div>
+            </button>
+            <button onclick="UI.startDailyMarket()" class="p-2 rounded-xl bg-black/30 border border-emerald-400/45 text-left">
+              <div class="text-[10px] font-extrabold text-emerald-200 truncate">📅 Daily</div>
+              <div class="text-[9px] font-mono-num text-white/75 truncate">${dailyBest ? formatINR(dailyBest.bestNetWorth, true) : formatDailyDateLabel(todayKey).split(' ').slice(0, 2).join(' ')}</div>
             </button>
           </div>
 
@@ -1474,7 +1568,7 @@ const UI = {
           </div>
 
           ${this.setupTab === 'floor' ? `
-            <!-- TAB 1: CLEAN FLOOR SETUP -->
+            <!-- TAB 1: CLEAN 1-SCREEN FLOOR SETUP -->
             <div class="space-y-2">
               <div class="flex gap-1 overflow-x-auto pb-0.5">
                 ${housePresets.map(hp => `
@@ -1501,9 +1595,9 @@ const UI = {
                 </button>
               </div>
 
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
-                <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
-                  <span>Seats (${s.playerCount}) · 14 Random Bots</span>
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
+                <div class="flex items-center justify-between text-[9.5px] uppercase text-[#E2C070] font-bold">
+                  <span>Seats (${s.playerCount}) · ${curRank >= 8 ? 'Manual / Random Bots' : '14 Random Bots'}</span>
                   <button onclick="UI.toggleRosterEditor()" class="text-[9.5px] font-extrabold text-emerald-300 underline">
                     ${s.showRosterEditor ? 'Hide ▴' : 'Seats ▾'}
                   </button>
@@ -1518,33 +1612,37 @@ const UI = {
                   <div class="grid grid-cols-5 gap-1">
                     ${['casual','pro','bigbull','syndicate','dalalgod'].map(id => {
                       const d = DIFFICULTY_META[id];
-                      return `<button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${d.short}</button>`;
+                      const isAdapt = id === 'syndicate' || id === 'dalalgod';
+                      return `<button onclick="UI.setAllBotDifficulty('${d.id}')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.difficulty === d.id ? 'bg-[#C59B43] text-[#1C1917]' : isAdapt ? 'bg-purple-950/60 text-purple-100 border border-purple-400/25' : 'bg-white/10 text-white/75'}">${d.short}${isAdapt ? '🧠' : ''}</button>`;
                     }).join('')}
                   </div>
                 ` : ''}
 
                 <div class="pt-1 border-t border-white/10 flex items-center gap-2">
                   <button type="button" onclick="UI.openAvatarPicker(0)" title="Change Avatar"
-                    class="relative w-9 h-9 rounded-xl bg-white/15 border border-[#E2C070] text-base flex items-center justify-center shrink-0">
+                    class="relative w-8 h-8 rounded-lg bg-white/15 border border-[#E2C070] text-base flex items-center justify-center shrink-0">
                     <span>${s.avatars[0] || '🎩'}</span>
                     <span class="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#E2C070] text-[#1C1917] text-[8px] font-extrabold flex items-center justify-center">✎</span>
                   </button>
                   <input type="text" maxlength="18" value="${this.escapeAttr(s.names[0] || '')}" placeholder="Your trader name"
                     oninput="UI.setPlayerName(0, this.value)"
-                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
+                    class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-black/35 border border-white/20 focus:border-[#E2C070] outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
                 </div>
 
                 ${(s.showRosterEditor || s.mode !== 'ai') ? `
-                  <div class="space-y-1 pt-1 max-h-40 overflow-y-auto pr-0.5">
+                  <div class="space-y-1 pt-1 max-h-36 overflow-y-auto pr-0.5">
                     ${Array.from({ length: s.playerCount - 1 }, (_, k) => {
                       const idx = k + 1;
                       const isAI = !!s.seatTypes[idx];
                       const diff = s.seatDiffs[idx] || s.difficulty;
+                      const botPick = Array.isArray(s.seatBots) && typeof s.seatBots[idx] === 'number' ? AI_PROFILES[s.seatBots[idx]] : null;
                       return `
-                        <div class="flex items-center gap-1.5 p-1 rounded-lg bg-black/25 border border-white/10">
+                        <div class="flex items-center gap-1 p-1 rounded-lg bg-black/25 border border-white/10">
                           ${isAI ? `
-                            <span class="w-7 h-7 rounded-lg bg-white/10 text-xs flex items-center justify-center shrink-0">🎲</span>
-                            <div class="flex-1 text-[10px] font-bold text-white/85 truncate">Random Bot #${idx}</div>
+                            <button type="button" onclick="UI.cycleSeatBot(${idx})" class="flex-1 flex items-center gap-1.5 text-left min-w-0 px-1 py-0.5 rounded bg-white/5" title="${curRank >= 8 ? 'Tap to pick AI bot' : 'Unlocks Rank 8'}">
+                              <span class="text-xs shrink-0">${botPick ? botPick.icon : '🎲'}</span>
+                              <span class="text-[10px] font-bold text-white/90 truncate">${botPick ? `${botPick.name}` : `Random Bot #${idx}`}${curRank < 8 ? ' 🔒R8' : ''}</span>
+                            </button>
                             <button type="button" onclick="UI.cycleSeatDifficulty(${idx})" class="px-1.5 py-0.5 rounded text-[9px] font-extrabold font-mono-num shrink-0 ${(DIFFICULTY_META[diff] || DIFFICULTY_META.pro).cls}">
                               ${(DIFFICULTY_META[diff] || DIFFICULTY_META.pro).short}
                             </button>
@@ -1564,18 +1662,19 @@ const UI = {
                 ` : ''}
               </div>
 
-              <!-- Bigger Scale Controls: Cash (1L–10L), Rounds (5–20), Pool (2L–10L) -->
+              <!-- Scale Row: Cash (with R5 Whale 25L/50L), Rounds (5–20), Pool (2L–10L) -->
               <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
                 <div class="flex items-center gap-1.5">
-                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-11 shrink-0">Cash</span>
-                  <div class="flex-1 grid grid-cols-5 gap-1">
-                    ${[{v:100000,l:'1L'},{v:200000,l:'2L'},{v:300000,l:'3L'},{v:500000,l:'5L'},{v:1000000,l:'10L'}].map(c => `
-                      <button onclick="UI.setSetup('startingCash',${c.v})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${c.l}</button>
-                    `).join('')}
+                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-10 shrink-0">Cash</span>
+                  <div class="flex-1 grid grid-cols-7 gap-0.5">
+                    ${[{v:100000,l:'1L',r:1},{v:200000,l:'2L',r:1},{v:300000,l:'3L',r:1},{v:500000,l:'5L',r:1},{v:1000000,l:'10L',r:1},{v:2500000,l:'25L',r:5},{v:5000000,l:'50L',r:5}].map(c => {
+                      const locked = curRank < c.r;
+                      return `<button onclick="UI.selectCashTier(${c.v},${c.r})" class="py-1 rounded text-[8.5px] font-bold font-mono-num ${s.startingCash === c.v ? 'bg-[#C59B43] text-[#1C1917]' : locked ? 'bg-black/30 text-white/35' : 'bg-white/10 text-white/80'}">${locked ? `🔒${c.l}` : c.l}</button>`;
+                    }).join('')}
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-11 shrink-0">Rounds</span>
+                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-10 shrink-0">Rnds</span>
                   <div class="flex-1 grid grid-cols-6 gap-1">
                     ${[5,8,10,12,15,20].map(r => `
                       <button onclick="UI.setSetup('totalPeriods',${r})" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${!s.endlessMode && s.totalPeriods === r ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">${r}</button>
@@ -1583,7 +1682,7 @@ const UI = {
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-11 shrink-0">Pool</span>
+                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-10 shrink-0">Pool</span>
                   <div class="flex-1 grid grid-cols-3 gap-1">
                     <button onclick="UI.setSetup('poolMode','classic')" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.poolMode === 'classic' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">2L</button>
                     <button onclick="UI.setSetup('poolMode','deep')" class="py-1 rounded text-[9.5px] font-bold font-mono-num ${s.poolMode === 'deep' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/75'}">5L</button>
@@ -1594,96 +1693,73 @@ const UI = {
 
               <div class="rounded-xl bg-black/20 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2">
                 <div class="flex flex-wrap gap-1 text-[10px]">
-                  <button onclick="UI.setSetupTab('stocks')" class="px-1.5 py-0.5 rounded bg-white/10 text-[#E2C070] font-bold">🏢${s.selectedCompanies.length}</button>
+                  <button onclick="UI.setSetupTab('stocks')" class="px-1.5 py-0.5 rounded bg-white/10 text-[#E2C070] font-bold">${isDynamic ? '🎲' : '🏢'}${s.selectedCompanies.length}</button>
                   ${activeChips.length === 0
                     ? `<span class="text-white/55 text-[9.5px] py-0.5">Classic Rules</span>`
                     : activeChips.map(ch => `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/40 text-[#FFF3CE] font-bold">${ch}</button>`).join('')}
                 </div>
-                <button onclick="UI.setSetupTab('rules')" class="text-[9.5px] font-extrabold text-emerald-300 shrink-0">Rules ▸</button>
+                <button onclick="UI.resetSetupToDefault()" class="text-[9.5px] font-bold text-white/55 hover:text-rose-300 underline shrink-0">↺ Reset</button>
               </div>
             </div>
           ` : this.setupTab === 'rules' ? `
-            <!-- TAB 2: CRISP TOGGLES (AUTO-RETAINED) + WILD CARDS + HOUSE PRESETS -->
+            <!-- TAB 2: ZERO-SCROLL 2×4 RULES GRID + WILD DECK MODAL + R7 VOLATILITY -->
             <div class="space-y-2">
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5">
-                <div class="flex items-center justify-between text-[9.5px] uppercase text-[#E2C070] font-extrabold">
-                  <span>⚙️ Switches (Auto-Saved)</span>
-                  <button onclick="UI.openHowToPlay('glossary')" class="text-sky-300 underline font-bold normal-case">Card Rulebook ▸</button>
-                </div>
-
-                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
-                  <div><div class="text-[11px] font-extrabold text-[#FFE58F]">🥇 Gold Bullion</div><div class="text-[9px] text-white/60">±15–25% · ₹25 floor · ∞ supply</div></div>
-                  <button onclick="UI.setSetup('goldEnabled', ${!s.goldEnabled})" class="toggle-pill ${s.goldEnabled ? 'is-on' : ''}"></button>
-                </div>
-
-                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
-                  <div><div class="text-[11px] font-extrabold text-amber-200">📰 Market News</div><div class="text-[9px] text-white/60">1 RBI / SEBI event per round</div></div>
-                  <button onclick="UI.setSetup('macroEnabled', ${!s.macroEnabled})" class="toggle-pill ${s.macroEnabled ? 'is-on' : ''}"></button>
-                </div>
-
-                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
-                  <div><div class="text-[11px] font-extrabold text-emerald-200">🏦 Bank Margin Loan</div><div class="text-[9px] text-white/60">50% loan · 10% int · Call risk</div></div>
-                  <button onclick="UI.setSetup('marginEnabled', ${!s.marginEnabled})" class="toggle-pill ${s.marginEnabled ? 'is-on-emerald' : ''}"></button>
-                </div>
-
-                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
-                  <div><div class="text-[11px] font-extrabold text-indigo-200">♾️ Endless Mode</div><div class="text-[9px] text-white/60">Past P10 · ₹5 Cr goal · Ramping vol</div></div>
-                  <button onclick="UI.setSetup('endlessMode', ${!s.endlessMode})" class="toggle-pill ${s.endlessMode ? 'is-on-purple' : ''}"></button>
-                </div>
-
-                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
-                  <div><div class="text-[11px] font-extrabold text-sky-200">🎓 First-Round Coach</div><div class="text-[9px] text-white/60">4-step Period 1 guide</div></div>
-                  <button onclick="UI.setSetup('coachEnabled', ${!s.coachEnabled})" class="toggle-pill ${s.coachEnabled ? 'is-on-emerald' : ''}"></button>
-                </div>
-
-                <div class="pt-1 space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <div>
-                      <div class="text-[11px] font-extrabold text-purple-300">⚡ Wild Cards (${s.enabledWilds.length}/${WILD_MAX_SLOTS})</div>
-                      <div class="text-[9px] text-white/60">7 Classic always ON · Pick up to 6 Wilds</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${[
+                  { k: 'goldEnabled',      icon: '🥇', title: 'Gold Bullion',  sub: '±15–25% · ₹25 floor', on: s.goldEnabled,      cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
+                  { k: 'macroEnabled',     icon: '📰', title: 'Market News',   sub: '1 RBI/SEBI event/rnd', on: s.macroEnabled,     cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
+                  { k: 'marginEnabled',    icon: '🏦', title: 'Bank Margin',   sub: '50% loan · 10% int',   on: s.marginEnabled,    cls: 'border-emerald-400 bg-emerald-950/60 text-emerald-100' },
+                  { k: 'flashNewsEnabled', icon: '📣', title: 'Flash News',    sub: 'T3 breaking ±₹10',     on: s.flashNewsEnabled, cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
+                  { k: 'blindClosingBell', icon: '🔕', title: 'Blind Bell',    sub: 'Final rnd silent tape',on: s.blindClosingBell, cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
+                  { k: 'endlessMode',      icon: '♾️', title: 'Endless Mode',  sub: 'Past P10 · ₹5 Cr goal',on: s.endlessMode,      cls: 'border-indigo-400 bg-indigo-950/60 text-indigo-100' },
+                  { k: 'coachEnabled',     icon: '🎓', title: 'Round 1 Coach', sub: 'Newcomer tips',        on: s.coachEnabled,     cls: 'border-emerald-400 bg-emerald-950/50 text-emerald-100' },
+                  { k: 'wildPackEnabled',  icon: '⚡', title: 'Wild Cards',    sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' }
+                ].map(sw => `
+                  <button onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="p-2 rounded-xl border text-left transition-all ${sw.on ? sw.cls : 'bg-black/25 border-white/10 text-white/55'}">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[11px] font-extrabold truncate">${sw.icon} ${sw.title}</span>
+                      <span class="text-[8.5px] font-mono-num px-1.5 py-0.2 rounded ${sw.on ? 'bg-black/35 text-white' : 'bg-white/10 text-white/45'}">${sw.on ? 'ON' : 'OFF'}</span>
                     </div>
-                    <button onclick="UI.setSetup('wildPackEnabled', ${!s.wildPackEnabled})" class="toggle-pill ${s.wildPackEnabled ? 'is-on-purple' : ''}"></button>
-                  </div>
-                  ${s.wildPackEnabled ? `
-                    <div class="flex gap-1 overflow-x-auto pb-0.5">
-                      ${Object.entries(WILD_DECK_PRESETS).map(([pid, p]) => `
-                        <button onclick="UI.applyWildPreset('${pid}')" class="shrink-0 px-2 py-1 rounded-lg bg-purple-900/45 border border-purple-400/45 text-purple-100 text-[9px] font-extrabold">${p.label}</button>
-                      `).join('')}
-                      <button onclick="UI.randomizeWilds()" class="shrink-0 px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[9px] font-extrabold">🎲 Random</button>
-                    </div>
-                    ${this.wildLimitNotice ? `<div class="text-[9px] font-bold text-amber-300">${this.wildLimitNotice}</div>` : ''}
-                    <div class="grid grid-cols-2 gap-1">
-                      ${WILD_IDS.map(wid => {
-                        const t = TRUMP_DEFS[wid];
-                        const on = s.enabledWilds.includes(wid);
-                        const locked = !on && s.enabledWilds.length >= WILD_MAX_SLOTS;
-                        return `
-                          <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9px] font-bold border ${on ? 'bg-purple-900/55 border-purple-400/80 text-purple-100' : locked ? 'bg-black/15 border-white/5 text-white/30' : 'bg-black/25 border-white/10 text-white/60'}">
-                            <div class="truncate">${on ? '☑' : '☐'} ${t.icon} ${t.title}</div>
-                          </button>
-                        `;
-                      }).join('')}
-                    </div>
-                  ` : ''}
+                    <div class="text-[8.5px] opacity-75 truncate mt-0.5">${sw.sub}</div>
+                  </button>
+                `).join('')}
+              </div>
+
+              <!-- 1-Tap Pop-Up Wild Deck Editor (Keeps Rules Tab Zero-Scroll!) -->
+              <button onclick="UI.openWildDeckModal()" class="w-full py-2 px-3 rounded-xl bg-purple-950/70 border border-purple-400/55 flex items-center justify-between text-[11px] font-extrabold text-purple-100">
+                <span>⚡ Edit Wild Card Deck (${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} Slots${curRank >= 4 ? ' · R4 Bonus!' : ''})</span>
+                <span class="text-purple-200">Edit ▸</span>
+              </button>
+
+              <!-- Rank 7 Custom Volatility Slider -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1">
+                <div class="flex items-center justify-between text-[9.5px] font-extrabold">
+                  <span class="text-[#E2C070]">🎚️ Deck Volatility ${curRank < 7 ? '🔒 Rank 7' : ''}</span>
+                  <span class="font-mono-num text-white">${(s.volatilityMult || 1.0).toFixed(2)}×</span>
+                </div>
+                <div class="grid grid-cols-6 gap-1">
+                  ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map(v => `
+                    <button onclick="UI.selectVolatility(${v})" class="py-1 rounded text-[9px] font-mono-num font-bold ${(s.volatilityMult || 1.0) === v ? 'bg-[#C59B43] text-[#1C1917]' : curRank < 7 ? 'bg-black/25 text-white/30' : 'bg-white/10 text-white/75'}">${v}×</button>
+                  `).join('')}
                 </div>
               </div>
 
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-1.5">
-                <div class="text-[9.5px] uppercase text-[#E2C070] font-extrabold">📋 House Presets</div>
+              <!-- Compact House Presets Row -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
                 <div class="flex gap-1.5">
                   <input type="text" maxlength="24" value="${this.escapeAttr(this.presetNameInput)}"
                     oninput="UI.presetNameInput = this.value"
-                    placeholder="Preset name…"
-                    class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-black/35 border border-white/20 outline-none text-xs font-bold text-[#F7F2E7] placeholder-white/40" />
-                  <button onclick="UI.saveCurrentHousePreset()" class="px-3 py-1 rounded-lg bg-[#C59B43] text-[#1C1917] text-[10px] font-extrabold shrink-0">💾 Save</button>
+                    placeholder="Save House Preset…"
+                    class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-black/35 border border-white/20 outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
+                  <button onclick="UI.saveCurrentHousePreset()" class="px-2.5 py-1 rounded-lg bg-[#C59B43] text-[#1C1917] text-[10px] font-extrabold shrink-0">💾 Save</button>
                 </div>
                 ${this.presetNotice ? `<div class="text-[9.5px] font-bold text-emerald-300">${this.presetNotice}</div>` : ''}
                 ${housePresets.length > 0 ? `
-                  <div class="space-y-1">
+                  <div class="flex gap-1 overflow-x-auto pb-0.5">
                     ${housePresets.map(hp => `
-                      <div class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white/5 border border-white/10">
-                        <button onclick="UI.loadHousePreset('${hp.id}')" class="flex-1 text-left text-[10.5px] font-extrabold text-[#FFF3CE] truncate">⭐ ${this.escapeAttr(hp.name)}</button>
-                        <button onclick="UI.deleteHousePreset('${hp.id}')" class="px-1.5 py-0.5 rounded bg-rose-900/50 text-rose-200 text-[9.5px] font-bold">🗑</button>
+                      <div class="shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg bg-white/8 border border-white/15">
+                        <button onclick="UI.loadHousePreset('${hp.id}')" class="text-[10px] font-extrabold text-[#FFF3CE]">⭐ ${this.escapeAttr(hp.name)}</button>
+                        <button onclick="UI.deleteHousePreset('${hp.id}')" class="text-rose-300 text-[9px] font-bold">✕</button>
                       </div>
                     `).join('')}
                   </div>
@@ -1691,48 +1767,63 @@ const UI = {
               </div>
             </div>
           ` : `
-            <!-- TAB 3: 30 INDIAN STOCKS ROSTER (6 OR 8 COMPANIES) -->
+            <!-- TAB 3: ZERO-SCROLL TIER-FILTERED 30-STOCK PICKER + DYNAMIC RANDOM PRESETS -->
             <div class="rounded-xl bg-black/25 border border-white/10 p-2.5 space-y-2">
-              <div class="flex items-center justify-between text-[10px] uppercase text-[#E2C070] font-bold">
-                <span>30 Indian Stocks (${s.selectedCompanies.length} Picked)</span>
-                <span class="${validCount ? 'text-emerald-300' : 'text-rose-300'}">${validCount ? `✓ ${s.selectedCompanies.length}-Stock Ready` : 'Pick 6 or 8'}</span>
+              <div class="flex items-center justify-between text-[10px] font-bold">
+                <span class="text-[#E2C070] uppercase">${isDynamic ? '🎲 Dynamic Random Preset' : '🏢 Custom Lineup'}</span>
+                <span class="${validCount ? 'text-emerald-300' : 'text-rose-300'}">${validCount ? `✓ ${s.selectedCompanies.length} Ready` : `Pick 6 or 8 (${s.selectedCompanies.length})`}</span>
               </div>
-              <div class="grid grid-cols-3 gap-1">
-                <button onclick="UI.applyPreset('balanced8')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
-                <button onclick="UI.applyPreset('classic6')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
-                <button onclick="UI.applyPreset('penny8')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
-              </div>
-              <div class="grid grid-cols-2 gap-1">
-                <button onclick="UI.applyPreset('tech8')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'tech8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">💻 Tech & Digital 8</button>
-                <button onclick="UI.applyPreset('bankInfra8')" class="py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'bankInfra8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">🏦 Banking & Infra 8</button>
-              </div>
-              <div class="space-y-2">
+
+              <div class="flex gap-1 overflow-x-auto pb-0.5">
                 ${[
-                  { tier: 'small', title: 'Small-Cap · 10 (₹20–₹35)' },
-                  { tier: 'mid', title: 'Mid-Cap · 10 (₹45–₹65)' },
-                  { tier: 'blue', title: 'Blue-Chip · 10 (₹75–₹100)' }
-                ].map(grp => `
-                  <div>
-                    <div class="text-[9px] uppercase font-bold text-[#E2C070]/90 mb-1">${grp.title}</div>
-                    <div class="grid grid-cols-2 gap-1">
-                      ${COMPANY_ROSTER.filter(c => c.tier === grp.tier).map(c => {
-                        const sel = s.selectedCompanies.includes(c.id);
-                        return `
-                          <button onclick="UI.toggleCompany('${c.id}')" class="px-2 py-1 rounded-lg text-left text-[10px] font-bold flex items-center justify-between border ${sel ? 'theme-mat-active text-white' : 'bg-black/25 border-white/10 text-white/60'}">
-                            <span class="flex items-center gap-1.5 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>${c.name}</span>
-                            <span class="font-mono-num text-[9px] text-[#E2C070]">₹${c.startPrice}</span>
-                          </button>
-                        `;
-                      }).join('')}
-                    </div>
-                  </div>
+                  { id: 'balanced8', l: '🎲 Balanced 8' },
+                  { id: 'classic6',  l: '🎲 Classic 6' },
+                  { id: 'penny8',    l: '🎲 Penny 8' },
+                  { id: 'random8',   l: '🎲 Any 8' },
+                  { id: 'random6',   l: '🎲 Any 6' },
+                  { id: 'tech8',     l: '💻 Tech 8' },
+                  { id: 'bankInfra8',l: '🏦 Bank/Infra 8' }
+                ].map(p => `
+                  <button onclick="UI.applyPreset('${p.id}')" class="shrink-0 px-2 py-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === p.id ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">${p.l}</button>
                 `).join('')}
+              </div>
+
+              ${isDynamic ? `
+                <div class="px-2 py-1 rounded-lg bg-emerald-950/60 border border-emerald-400/35 text-[9.5px] text-emerald-200 flex items-center justify-between gap-2">
+                  <span>🎲 Auto-draws fresh random stocks every new match!</span>
+                  <button onclick="UI.applyPreset('${s.preset}')" class="px-1.5 py-0.5 rounded bg-emerald-500/30 text-emerald-100 font-extrabold shrink-0">Shuffle</button>
+                </div>
+              ` : ''}
+
+              <div class="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-black/35">
+                ${[
+                  { id: 'small',  l: 'Small (10)' },
+                  { id: 'mid',    l: 'Mid (10)' },
+                  { id: 'blue',   l: 'Blue (10)' },
+                  { id: 'picked', l: `Picked (${s.selectedCompanies.length})` }
+                ].map(tb => `
+                  <button onclick="UI.setStockFilterTab('${tb.id}')" class="py-1 rounded text-[9.5px] font-extrabold ${this.stockFilterTab === tb.id ? 'bg-[#C59B43] text-[#1C1917]' : 'text-white/70'}">${tb.l}</button>
+                `).join('')}
+              </div>
+
+              <div class="grid grid-cols-2 gap-1">
+                ${stockList.length === 0 ? `<div class="col-span-2 text-center text-[10px] text-white/50 py-4">No stocks picked yet — tap Small, Mid, or Blue above.</div>` :
+                  stockList.map(c => {
+                    const sel = s.selectedCompanies.includes(c.id);
+                    return `
+                      <button onclick="UI.toggleCompany('${c.id}')" class="px-2 py-1.5 rounded-lg text-left text-[10px] font-bold flex items-center justify-between border ${sel ? 'theme-mat-active text-white' : 'bg-black/25 border-white/10 text-white/65'}">
+                        <span class="flex items-center gap-1.5 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>${c.name}</span>
+                        <span class="font-mono-num text-[9px] text-[#E2C070]">₹${c.startPrice}</span>
+                      </button>
+                    `;
+                  }).join('')
+                }
               </div>
             </div>
           `}
         </div>
 
-        <!-- Clean Sticky Bottom Hub Dock: 4 Quick Icons + Punchy PLAY CTA -->
+        <!-- Clean Sticky Bottom Hub Dock -->
         <div class="walnut-dock fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] px-3 pt-1.5 pb-2.5 z-30 shadow-2xl space-y-1.5">
           <div class="grid grid-cols-4 gap-1">
             <button onclick="UI.openHallOfFame()" class="py-1 rounded-lg bg-white/8 hover:bg-white/15 text-[#FFF3CE] text-[9.5px] font-bold">🏆 HoF</button>
@@ -1768,10 +1859,24 @@ const UI = {
           <div class="mt-3 grid grid-cols-4 gap-2">
             ${HUMAN_AVATARS.map(av => `
               <button type="button" onclick="UI.selectPlayerAvatar(${idx}, '${av}')"
-                class="h-14 rounded-xl text-2xl flex items-center justify-center border-2 transition-transform active:scale-95 ${cur === av ? 'bg-amber-100 border-[#C59B43] ring-2 ring-[#194737] scale-105 shadow' : 'bg-white/85 border-stone-900/15 hover:border-[#C59B43]'}">
+                class="h-12 rounded-xl text-2xl flex items-center justify-center border-2 transition-transform active:scale-95 ${cur === av ? 'bg-amber-100 border-[#C59B43] ring-2 ring-[#194737] scale-105 shadow' : 'bg-white/85 border-stone-900/15 hover:border-[#C59B43]'}">
                 ${av}
               </button>
             `).join('')}
+          </div>
+          <div class="mt-3 pt-2 border-t border-stone-900/15">
+            <div class="text-[9.5px] uppercase font-extrabold text-[#9A6E1C] mb-1.5">🎭 VIP Avatar Pack ${StorageManager.isRankUnlocked(2) ? '(Unlocked!)' : '🔒 Unlocks Rank 2'}</div>
+            <div class="grid grid-cols-6 gap-1.5">
+              ${VIP_AVATARS.map(av => {
+                const ok = StorageManager.isRankUnlocked(2);
+                return `
+                  <button type="button" onclick="${ok ? `UI.selectPlayerAvatar(${idx}, '${av}')` : `UI.showRankLockNotice('🎭 VIP Avatars unlock at Career Rank 2!')`}"
+                    class="h-10 rounded-xl text-lg flex items-center justify-center border-2 ${cur === av ? 'bg-amber-100 border-[#C59B43]' : ok ? 'bg-amber-50/70 border-[#C59B43]/40' : 'bg-stone-200/70 border-stone-900/10 opacity-45'}">
+                    ${ok ? av : '🔒'}
+                  </button>
+                `;
+              }).join('')}
+            </div>
           </div>
         </div>
       </div>
@@ -2934,6 +3039,10 @@ const UI = {
     const m = s.matchMetrics || {};
     const unlockedNow = AchievementEngine.sessionUnlocked.map(id => ACHIEVEMENT_MAP[id]).filter(Boolean);
     const awards = engine.computeMatchAwards();
+    const mvpTrade = engine.computeMvpTrade(0);
+    const turningPoint = s.stats?.turningPoint || null;
+    const isMogulRank = StorageManager.isRankUnlocked(10);
+    const cup = this.endgameCupUpdate;
 
     return `
       <div class="flex-1 px-4 py-5 overflow-y-auto animate-fade-in space-y-4">
@@ -2952,6 +3061,7 @@ const UI = {
             <div>
               <div class="text-[8.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Official Scorecard</div>
               <h2 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
+              ${isMogulRank ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-[#C59B43] to-[#F2D68B] text-[#1C1917] text-[8.5px] font-black uppercase tracking-wider">👑 Golden Mogul Seal</span>` : ''}
             </div>
             <span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#E2C070] text-[10px] font-mono-num font-extrabold">
               #${humanRank}/${s.players.length}
@@ -2980,6 +3090,36 @@ const UI = {
               </div>
             ` : ''}
           </div>
+
+          ${turningPoint ? `
+            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-stone-900/8 border border-stone-900/15 text-[10px] font-bold text-[#1C1917]">
+              📰 <b>Turning Point:</b> ${turningPoint.headline}
+            </div>
+          ` : ''}
+
+          ${mvpTrade ? `
+            <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-600/35 text-[10px] font-bold text-emerald-950">
+              🏅 <b>MVP Trade:</b> ${mvpTrade.companyName} (${formatShares(mvpTrade.qty)} · ₹${mvpTrade.entryPrice} → ₹${mvpTrade.exitPrice}) <span class="font-mono-num text-emerald-700">+${formatINR(mvpTrade.profit, true)}</span>
+            </div>
+          ` : ''}
+
+          ${this.endgameBossRead ? `
+            <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950 text-purple-100 border border-purple-400/50 text-[10px] font-bold">
+              ${this.endgameBossRead}
+            </div>
+          ` : ''}
+
+          ${cup ? `
+            <div class="mt-2 p-2.5 rounded-xl bg-gradient-to-r from-purple-950 to-indigo-950 text-white border border-[#E2C070]/70 space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-extrabold">
+                <span>🏅 House Cup · ${cup.completed ? 'FINAL CHAMPION' : `Match ${cup.matchesPlayed}/${cup.totalMatches} Done`}</span>
+                <span class="text-[#FFE58F] font-mono-num">${cup.standings[0].icon} ${cup.standings[0].name} (${cup.standings[0].points} pts)</span>
+              </div>
+              <div class="flex gap-1.5">
+                ${!cup.completed ? `<button onclick="UI.launchNextHouseCupMatch()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">Play Match ${cup.matchesPlayed + 1}/3 →</button>` : `<button onclick="UI.openHouseCup()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">🏆 View Cup Trophy →</button>`}
+              </div>
+            </div>
+          ` : ''}
 
           ${this.endgameRecordsBroken.length > 0 ? `
             <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-500/60 text-[10.5px] font-bold text-amber-950">
@@ -3050,24 +3190,30 @@ const UI = {
           </div>
         ` : ''}
 
-        <!-- Standings -->
+        <!-- Standings (Tap any rival for ⚖️ Side-by-Side Compare) -->
         <div class="space-y-1.5">
+          <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]/85 px-1">⚖️ Tap any rival to compare match stats</div>
           ${ranked.map((p, i) => `
-            <div class="ledger-paper rounded-xl p-2.5 pl-8 flex items-center justify-between border ${i === 0 ? 'border-[#C59B43]' : 'border-stone-900/15'}">
+            <button onclick="UI.openRivalCompare(${p.idx})" class="w-full text-left ledger-paper rounded-xl p-2.5 pl-8 flex items-center justify-between border ${i === 0 ? 'border-[#C59B43]' : 'border-stone-900/15'} active:scale-[0.99] transition-transform">
               <div>
-                <div class="text-xs font-extrabold">#${i + 1} ${p.icon} ${p.name}</div>
+                <div class="text-xs font-extrabold">#${i + 1} ${p.icon} ${p.name} ${p.idx !== 0 ? `<span class="text-[9px] text-stone-500 font-bold">⚖️</span>` : ''}</div>
                 <div class="text-[10px] font-mono-num text-stone-600">Cash ${formatINR(p.cash, true)} · Equity ${formatINR(engine.getPlayerEquity(p), true)}${p.loan > 0 ? ` · <span class="text-rose-700 font-bold">Debt −${formatINR(p.loan, true)}</span>` : ''}</div>
               </div>
               <div class="font-mono-num text-xs font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</div>
-            </div>
+            </button>
           `).join('')}
         </div>
 
-        <div class="grid grid-cols-4 gap-1.5 pb-4">
-          <button onclick="UI.openHallOfFame()" class="py-3 rounded-xl bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] font-extrabold text-[11px]">🏆 HoF</button>
-          <button onclick="UI.openAnalytics()" class="py-3 rounded-xl bg-emerald-700 text-white font-extrabold text-[11px]">📈 ROI</button>
-          <button onclick="UI.openShareSheet()" class="py-3 rounded-xl bg-[#F7F2E7] text-[#1C1917] font-extrabold text-[11px]">📋 Sheet</button>
-          <button onclick="UI.resetToSetup()" class="btn-brass py-3 rounded-xl font-extrabold text-[11px] uppercase">New</button>
+        <div class="space-y-1.5 pb-4">
+          <button onclick="UI.quickRematchShuffled()" class="btn-brass w-full py-2.5 rounded-xl font-extrabold text-xs uppercase shadow-lg">
+            🎲 Quick Rematch (Shuffled Bots & Fresh Stocks) →
+          </button>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button onclick="UI.openHallOfFame()" class="py-2.5 rounded-xl bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] font-extrabold text-[10.5px]">🏆 HoF</button>
+            <button onclick="UI.openAnalytics()" class="py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold text-[10.5px]">📈 ROI</button>
+            <button onclick="UI.openShareSheet()" class="py-2.5 rounded-xl bg-[#F7F2E7] text-[#1C1917] font-extrabold text-[10.5px]">📋 Sheet</button>
+            <button onclick="UI.resetToSetup()" class="py-2.5 rounded-xl bg-white/15 text-white font-extrabold text-[10.5px] uppercase">Lobby</button>
+          </div>
         </div>
       </div>
     `;
@@ -3533,11 +3679,12 @@ const UI = {
             <button onclick="UI.closeHallOfFame()" class="w-8 h-8 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
           </div>
 
-          <!-- 3 Sub-Tabs -->
-          <div class="mt-2.5 grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-900/10">
-            <button onclick="UI.setHofTab('leaderboard')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'leaderboard' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Top 10</button>
-            <button onclick="UI.setHofTab('records')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'records' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Records</button>
-            <button onclick="UI.setHofTab('profile')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.hofTab === 'profile' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Profile (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</button>
+          <!-- 4 Sub-Tabs (v5.8c Mastery Ledger added) -->
+          <div class="mt-2.5 grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-900/10">
+            <button onclick="UI.setHofTab('leaderboard')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.hofTab === 'leaderboard' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Top 10</button>
+            <button onclick="UI.setHofTab('records')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.hofTab === 'records' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Records</button>
+            <button onclick="UI.setHofTab('mastery')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.hofTab === 'mastery' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 Mastery</button>
+            <button onclick="UI.setHofTab('profile')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.hofTab === 'profile' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">Profile (${unlockedCount}/${ACHIEVEMENT_DEFS.length})</button>
           </div>
 
           ${this.hofTab === 'leaderboard' ? `
@@ -3697,6 +3844,50 @@ const UI = {
                 <div class="font-mono-num text-sm font-extrabold text-[#194737]">${recs.highestBlitzScore.value > 0 ? formatINR(recs.highestBlitzScore.value, true) : '—'}</div>
               </div>
             </div>
+          ` : this.hofTab === 'mastery' ? `
+            <!-- 🃏 Card & Stock Mastery Ledger (v5.8c) -->
+            ${(() => {
+              const mast = StorageManager.loadMastery();
+              const stockRows = Object.entries(mast.stocks || {})
+                .map(([cid, st]) => ({ cid, name: cid === 'GOLD' ? '🥇 Gold Bullion' : (COMPANY_MAP[cid]?.name || cid), ...st }))
+                .sort((a, b) => b.pnl - a.pnl);
+              const cardRows = Object.entries(mast.cards || {})
+                .map(([tid, cnt]) => ({ tid, def: TRUMP_DEFS[tid], cnt }))
+                .filter(x => x.def)
+                .sort((a, b) => b.cnt - a.cnt);
+              return `
+                <div class="mt-3 space-y-2">
+                  <div class="grid grid-cols-2 gap-1 p-1 rounded-lg bg-stone-900/10">
+                    <button onclick="UI.setMasterySubTab('stocks')" class="py-1 rounded text-[10.5px] font-extrabold ${this.masterySubTab === 'stocks' ? 'bg-[#194737] text-white' : 'text-stone-700'}">🏢 Stock Mastery (${stockRows.length})</button>
+                    <button onclick="UI.setMasterySubTab('cards')" class="py-1 rounded text-[10.5px] font-extrabold ${this.masterySubTab === 'cards' ? 'bg-[#194737] text-white' : 'text-stone-700'}">🃏 Card Mastery (${cardRows.length})</button>
+                  </div>
+                  ${this.masterySubTab === 'stocks' ? `
+                    <div class="space-y-1 max-h-[48dvh] overflow-y-auto pr-0.5">
+                      ${stockRows.length === 0 ? `<div class="p-4 text-center text-xs text-stone-500 bg-white/75 rounded-xl">Complete matches to log lifetime Stock Profit, Chairmanships & Bankruptcies.</div>` :
+                        stockRows.map(r => `
+                          <div class="p-2 rounded-xl bg-white/85 border border-stone-900/12 flex items-center justify-between gap-2 text-xs">
+                            <div class="min-w-0">
+                              <div class="font-extrabold text-[#1C1917] truncate">${r.name}</div>
+                              <div class="text-[9.5px] font-mono-num text-stone-500">👑 ${r.chairs || 0} Chair · 💥 ${r.bankruptcies || 0} Bust · ${r.matches || 0}G</div>
+                            </div>
+                            <span class="font-mono-num font-extrabold shrink-0 ${r.pnl >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${r.pnl >= 0 ? '+' : ''}${formatINR(r.pnl, true)}</span>
+                          </div>
+                        `).join('')}
+                    </div>
+                  ` : `
+                    <div class="space-y-1 max-h-[48dvh] overflow-y-auto pr-0.5">
+                      ${cardRows.length === 0 ? `<div class="p-4 text-center text-xs text-stone-500 bg-white/75 rounded-xl">Play Classic Trumps & Wild Cards in matches to build your Card Mastery ledger.</div>` :
+                        cardRows.map(c => `
+                          <div class="p-2 rounded-xl bg-white/85 border border-stone-900/12 flex items-center justify-between gap-2 text-xs">
+                            <span class="font-extrabold text-[#1C1917] truncate">${c.def.icon} ${c.def.title}</span>
+                            <span class="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-mono-num text-[10px] font-extrabold shrink-0">${c.cnt}× Played</span>
+                          </div>
+                        `).join('')}
+                    </div>
+                  `}
+                </div>
+              `;
+            })()}
           ` : `
             <!-- Personal Trader Profile & Achievements -->
             <div class="mt-3 space-y-2.5">
@@ -3759,6 +3950,29 @@ const UI = {
                   </span>
                 </div>
               </div>
+
+              <!-- 👁️ The Operator's Dossier (Adaptive Boss AI Memory, v5.8c) -->
+              ${(() => {
+                const dos = StorageManager.getOperatorDossierSummary();
+                const ap = dos.profile;
+                return `
+                  <div class="p-2.5 rounded-xl bg-gradient-to-r from-zinc-900 to-purple-950 text-[#F7F2E7] border border-purple-400/50 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#FFE58F]">👁️ The Operator’s Dossier (${ap.samples}G)</span>
+                      <button onclick="UI.resetOperatorMemory()" class="px-2 py-0.5 rounded bg-white/15 text-[9px] font-bold text-rose-200">🔄 Reset AI</button>
+                    </div>
+                    <div class="text-[11px] font-bold text-purple-100 leading-snug">${dos.headline}</div>
+                    ${ap.samples > 0 ? `
+                      <div class="grid grid-cols-3 gap-1 text-[9px] font-mono-num text-center pt-0.5">
+                        <div class="p-1 rounded bg-black/35"><div class="text-white/55">Honesty</div><div class="font-extrabold text-emerald-300">${Math.round(ap.tapeHonesty * 100)}%</div></div>
+                        <div class="p-1 rounded bg-black/35"><div class="text-white/55">Chair Rush</div><div class="font-extrabold text-amber-300">${Math.round(ap.boardroomDrive * 100)}%</div></div>
+                        <div class="p-1 rounded bg-black/35"><div class="text-white/55">Cash Hold</div><div class="font-extrabold text-sky-300">${Math.round(ap.cashHoarding * 100)}%</div></div>
+                      </div>
+                    ` : ''}
+                    <div class="text-[8.5px] text-white/60">Used by 🦈 Syndicate (moderate cross-match) & 👁️ Dalal God (deep cross-match + live).</div>
+                  </div>
+                `;
+              })()}
 
               <!-- Full Career Profile Backup / Restore (v5.6b) -->
               <div class="p-2.5 rounded-xl bg-white/85 border border-[#C59B43]/60 space-y-1.5">
@@ -4301,6 +4515,152 @@ const UI = {
     `;
   },
 
+  // --- v5.8c: POP-UP WILD DECK EDITOR MODAL (KEEPS RULES TAB ZERO-SCROLL) ---
+  renderWildDeckModal() {
+    const s = this.setup;
+    const maxSlots = StorageManager.getMaxWildSlots();
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeWildDeckModal()">
+        <div class="ledger-paper w-full max-w-[424px] max-h-[86dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-purple-600 shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-purple-800">18-Card Pool · ${Math.min(s.enabledWilds.length, maxSlots)}/${maxSlots} Active</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">⚡ Edit Wild Card Deck</h3>
+            </div>
+            <button onclick="UI.closeWildDeckModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          <div class="flex gap-1 overflow-x-auto pb-0.5">
+            ${Object.entries(WILD_DECK_PRESETS).map(([pid, p]) => `
+              <button onclick="UI.applyWildPreset('${pid}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-800 text-white text-[9.5px] font-extrabold">${p.label}</button>
+            `).join('')}
+            <button onclick="UI.randomizeWilds()" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#C59B43] text-[#1C1917] text-[9.5px] font-extrabold">🎲 Random ${maxSlots}</button>
+          </div>
+
+          ${this.wildLimitNotice ? `<div class="text-[10px] font-bold text-rose-700">${this.wildLimitNotice}</div>` : ''}
+
+          <div class="grid grid-cols-2 gap-1.5">
+            ${WILD_IDS.map(wid => {
+              const t = TRUMP_DEFS[wid];
+              const on = s.enabledWilds.includes(wid);
+              const locked = !on && s.enabledWilds.length >= maxSlots;
+              return `
+                <button onclick="UI.toggleWild('${wid}')" class="p-2 rounded-xl text-left border ${on ? 'bg-purple-100 border-purple-700 text-purple-950' : locked ? 'bg-stone-200/50 border-stone-900/10 text-stone-400' : 'bg-white/90 border-stone-900/15 text-stone-800'}">
+                  <div class="text-[10.5px] font-extrabold truncate">${on ? '☑' : '☐'} ${t.icon} ${t.title}</div>
+                  <div class="text-[8.5px] opacity-80 truncate mt-0.5">${t.short}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <button onclick="UI.closeWildDeckModal()" class="w-full py-2.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs uppercase">Done (${s.enabledWilds.length}/${maxSlots})</button>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.8c: HOUSE CUP (3-MATCH TOURNAMENT) MODAL ---
+  renderHouseCupModal() {
+    const cup = StorageManager.loadHouseCup();
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeHouseCup()">
+        <div class="ledger-paper w-full max-w-[410px] max-h-[86dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-3">
+          <div class="flex items-center justify-between border-b-2 border-stone-900/20 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">3-Match Trophy Series</div>
+              <h2 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">🏅 House Cup</h2>
+            </div>
+            <button onclick="UI.closeHouseCup()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          ${!cup ? `
+            <p class="text-xs text-stone-700 leading-relaxed">
+              Built for Friday-night Pass & Play, Hybrid, or Solo marathons: play <b>3 consecutive 6-round matches</b> with your current lobby seats & rules. Earn Trophy Points every match: <b>1st = 10 pts · 2nd = 6 · 3rd = 4 · 4th = 2</b>.
+            </p>
+            <div class="p-2.5 rounded-xl bg-white/85 border border-stone-900/15 text-xs space-y-1">
+              <div class="font-extrabold text-[#1C1917]">Current Lobby Roster: ${this.setup.playerCount} Players (${this.setup.mode === 'passplay' ? 'Pass & Play' : this.setup.mode === 'hybrid' ? 'Hybrid' : 'Solo AI'})</div>
+              <div class="text-[10.5px] text-stone-600">6 Rounds × 3 Matches · Dynamic Shuffled Stocks</div>
+            </div>
+            <button onclick="UI.startNewHouseCup()" class="btn-brass w-full py-3 rounded-xl font-extrabold text-xs uppercase shadow">
+              🏆 Launch 3-Match House Cup →
+            </button>
+          ` : `
+            <div class="p-2.5 rounded-xl ${cup.completed ? 'bg-amber-100 border-2 border-[#C59B43]' : 'bg-[#194737] text-[#F7F2E7]'}">
+              <div class="text-[10px] uppercase font-extrabold ${cup.completed ? 'text-[#9A6E1C]' : 'text-[#FFE58F]'}">
+                ${cup.completed ? '🏆 HOUSE CUP CHAMPION CROWNED!' : `Match ${cup.matchesPlayed} of ${cup.totalMatches} Completed`}
+              </div>
+              <div class="font-serif-heritage text-lg font-extrabold mt-0.5">
+                ${cup.standings[0].icon} ${cup.standings[0].name} — ${cup.standings[0].points} pts
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              ${cup.standings.map((st, idx) => `
+                <div class="p-2 rounded-xl bg-white/90 border ${idx === 0 ? 'border-[#C59B43]' : 'border-stone-900/12'} flex items-center justify-between text-xs">
+                  <div>
+                    <div class="font-extrabold text-[#1C1917]">#${idx + 1} ${st.icon} ${st.name}</div>
+                    <div class="text-[9.5px] font-mono-num text-stone-500">Ranks: ${st.matchRanks.length ? st.matchRanks.map(r => `#${r}`).join(', ') : '—'} · Total ${formatINR(st.totalNetWorth, true)}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-lg bg-[#194737] text-[#FFE58F] font-mono-num font-extrabold">${st.points} pts</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              ${!cup.completed ? `<button onclick="UI.launchNextHouseCupMatch()" class="btn-brass py-2.5 rounded-xl font-extrabold text-xs uppercase">Play Match ${cup.matchesPlayed + 1}/3 →</button>` : `<button onclick="UI.startNewHouseCup()" class="btn-brass py-2.5 rounded-xl font-extrabold text-xs uppercase">New Cup →</button>`}
+              <button onclick="UI.abandonHouseCup()" class="py-2.5 rounded-xl bg-rose-700/12 border border-rose-700/30 text-rose-900 font-extrabold text-xs">End / Reset Cup</button>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.8c: RIVAL H2H MATCH COMPARE MODAL (ENDGAME) ---
+  renderRivalCompareModal() {
+    const s = engine.state;
+    const p1 = s && s.players[0];
+    const p2 = s && s.players[this.comparePlayerIdx];
+    if (!p1 || !p2) return '';
+    const nw1 = engine.getPlayerNetWorth(p1), nw2 = engine.getPlayerNetWorth(p2);
+    const roi1 = ((nw1 - p1.startingCash) / p1.startingCash) * 100;
+    const roi2 = ((nw2 - p2.startingCash) / p2.startingCash) * 100;
+    const rows = [
+      { label: 'Net Worth',    v1: formatINR(nw1, true), v2: formatINR(nw2, true), w1: nw1 >= nw2 },
+      { label: 'Match ROI',    v1: `${roi1 >= 0 ? '+' : ''}${roi1.toFixed(1)}%`, v2: `${roi2 >= 0 ? '+' : ''}${roi2.toFixed(1)}%`, w1: roi1 >= roi2 },
+      { label: 'Liquid Cash',  v1: formatINR(p1.cash, true), v2: formatINR(p2.cash, true), w1: p1.cash >= p2.cash },
+      { label: 'Share Equity', v1: formatINR(engine.getPlayerEquity(p1), true), v2: formatINR(engine.getPlayerEquity(p2), true), w1: engine.getPlayerEquity(p1) >= engine.getPlayerEquity(p2) },
+      { label: 'Peak Rank',    v1: `#${s.stats?.peakRank?.[p1.idx] || engine.getPlayerRank(p1.idx)}`, v2: `#${s.stats?.peakRank?.[p2.idx] || engine.getPlayerRank(p2.idx)}`, w1: (s.stats?.peakRank?.[p1.idx] || 9) <= (s.stats?.peakRank?.[p2.idx] || 9) },
+      { label: 'Vetoes Used',  v1: `${s.stats?.vetoesUsed?.[p1.idx] || 0}`, v2: `${s.stats?.vetoesUsed?.[p2.idx] || 0}`, w1: (s.stats?.vetoesUsed?.[p1.idx] || 0) >= (s.stats?.vetoesUsed?.[p2.idx] || 0) },
+      { label: 'Special Cards',v1: `${s.stats?.trumpsPlayed?.[p1.idx] || 0}`, v2: `${s.stats?.trumpsPlayed?.[p2.idx] || 0}`, w1: (s.stats?.trumpsPlayed?.[p1.idx] || 0) >= (s.stats?.trumpsPlayed?.[p2.idx] || 0) },
+      { label: 'Total Trades', v1: `${(p1.trades || []).length}`, v2: `${(p2.trades || []).length}`, w1: (p1.trades || []).length >= (p2.trades || []).length },
+      { label: 'Bust Losses',  v1: formatINR(s.stats?.bankruptcyHits?.[p1.idx] || 0, true), v2: formatINR(s.stats?.bankruptcyHits?.[p2.idx] || 0, true), w1: (s.stats?.bankruptcyHits?.[p1.idx] || 0) <= (s.stats?.bankruptcyHits?.[p2.idx] || 0) }
+    ];
+
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeRivalCompare()">
+        <div class="ledger-paper w-full max-w-[400px] rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">⚖️ Head-to-Head Match Compare</div>
+              <h3 class="font-serif-heritage text-base font-extrabold text-[#1C1917]">${p1.icon} ${p1.name} vs ${p2.icon} ${p2.name}</h3>
+            </div>
+            <button onclick="UI.closeRivalCompare()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <div class="space-y-1 font-mono-num text-[11px]">
+            ${rows.map(r => `
+              <div class="grid grid-cols-3 items-center px-2 py-1 rounded-lg bg-white/85 border border-stone-900/10">
+                <span class="font-extrabold ${r.w1 ? 'text-emerald-700' : 'text-stone-700'}">${r.v1}</span>
+                <span class="text-center text-[9.5px] font-sans font-bold text-stone-500">${r.label}</span>
+                <span class="text-right font-extrabold ${!r.w1 ? 'text-emerald-700' : 'text-stone-700'}">${r.v2}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
   // ======================================================================
   // UI HANDLERS
   // ======================================================================
@@ -4542,7 +4902,14 @@ const UI = {
       this.render();
     }
   },
-  applyPreset(p) { this.setup.preset = p; this.setup.selectedCompanies = [...COMPANY_PRESETS[p]]; this.setup.showCustomPicker = false; StorageManager.saveSetupPrefs(this.setup); SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  applyPreset(p) {
+    this.setup.preset = p;
+    this.setup.selectedCompanies = DYNAMIC_PRESETS.includes(p) ? generatePresetCompanies(p) : [...(COMPANY_PRESETS[p] || COMPANY_PRESETS.balanced8)];
+    this.setup.showCustomPicker = false;
+    StorageManager.saveSetupPrefs(this.setup);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
   toggleCustomPicker() { this.setup.showCustomPicker = !this.setup.showCustomPicker; this.setup.preset = 'custom'; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   toggleCompany(cid) {
     const arr = this.setup.selectedCompanies;
@@ -4555,17 +4922,18 @@ const UI = {
     this.render();
   },
   toggleWild(wid) {
+    const maxSlots = StorageManager.getMaxWildSlots();
     const arr = this.setup.enabledWilds;
     const idx = arr.indexOf(wid);
     this.wildLimitNotice = '';
     if (idx >= 0) {
       arr.splice(idx, 1);
       SoundFX.playCardFlick(); Haptics.tap();
-    } else if (arr.length < WILD_MAX_SLOTS) {
+    } else if (arr.length < maxSlots) {
       arr.push(wid);
       SoundFX.playCardFlick(); Haptics.tap();
     } else {
-      this.wildLimitNotice = `Max ${WILD_MAX_SLOTS} Wild Cards active — uncheck one first to swap.`;
+      this.wildLimitNotice = `Max ${maxSlots} Wild Cards active${maxSlots < 7 ? ' (7th slot unlocks at Rank 4!)' : ''} — uncheck one first.`;
       Haptics.error();
     }
     StorageManager.saveSetupPrefs(this.setup);
@@ -4586,8 +4954,9 @@ const UI = {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    this.setup.enabledWilds = pool.slice(0, WILD_MAX_SLOTS);
-    this.wildLimitNotice = '🎲 Picked 6 random Wild Cards!';
+    const maxSlots = StorageManager.getMaxWildSlots();
+    this.setup.enabledWilds = pool.slice(0, maxSlots);
+    this.wildLimitNotice = `🎲 Picked ${maxSlots} random Wild Cards!`;
     StorageManager.saveSetupPrefs(this.setup);
     SoundFX.playChipClack(); Haptics.tap();
     this.render();
@@ -4618,6 +4987,9 @@ const UI = {
       bearTilt: false,
       bullTilt: false,
       endlessMode: false,
+      flashNewsEnabled: false,
+      blindClosingBell: false,
+      seatBots: [null, null, null, null, null, null, null, null],
       names: savedNames,
       avatars: savedAvatars,
       seatTypes: [false, true, true, true, true, true, true, true],
@@ -4756,6 +5128,126 @@ const UI = {
   toggleWedgeMarkers() {
     this.wedgeMarkers = !this.wedgeMarkers;
     StorageManager.saveSettings({ wedgeMarkers: this.wedgeMarkers });
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  showRankLockNotice(msg) {
+    this.rankLockNotice = msg;
+    Haptics.error();
+    this.render();
+    setTimeout(() => { this.rankLockNotice = ''; if (this.screen === 'setup') this.render(); }, 3000);
+  },
+  setStockFilterTab(tab) { this.stockFilterTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  openWildDeckModal() { this.wildDeckModalOpen = true; this.wildLimitNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeWildDeckModal() { this.wildDeckModalOpen = false; this.render(); },
+  selectCashTier(val, reqRank) {
+    if (!StorageManager.isRankUnlocked(reqRank)) {
+      this.showRankLockNotice(`🔒 ₹${val / 100000}L Whale Cash unlocks at Career Rank ${reqRank}!`);
+      return;
+    }
+    this.setSetup('startingCash', val);
+  },
+  selectVolatility(val) {
+    if (!StorageManager.isRankUnlocked(7)) {
+      this.showRankLockNotice('🔒 Custom Volatility Slider unlocks at Career Rank 7!');
+      return;
+    }
+    this.setup.volatilityMult = val;
+    StorageManager.saveSetupPrefs(this.setup);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  cycleSeatBot(idx) {
+    if (!StorageManager.isRankUnlocked(8)) {
+      this.showRankLockNotice('🔒 Manual Bot Picker (14 AI) unlocks at Career Rank 8!');
+      return;
+    }
+    if (!Array.isArray(this.setup.seatBots)) this.setup.seatBots = Array(8).fill(null);
+    const cur = this.setup.seatBots[idx];
+    this.setup.seatBots[idx] = cur === null || cur === undefined ? 0 : (cur + 1 >= AI_PROFILES.length ? null : cur + 1);
+    StorageManager.saveSetupPrefs(this.setup);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  setMasterySubTab(tab) { this.masterySubTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  resetOperatorMemory() {
+    StorageManager.resetAdaptiveProfile();
+    this.profileNotice = '✓ Adaptive AI memory wiped — Operator’s Dossier reset.';
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  openRivalCompare(idx) { this.comparePlayerIdx = idx; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeRivalCompare() { this.comparePlayerIdx = null; this.render(); },
+  quickRematchShuffled() {
+    const prevCfg = engine.state ? JSON.parse(JSON.stringify(engine.state.config)) : null;
+    if (!prevCfg) { this.resetToSetup(); return; }
+    prevCfg.botProfileIndices = null;
+    prevCfg.seedStr = null;
+    prevCfg.isDaily = false;
+    prevCfg.houseCupMatch = null;
+    if (Array.isArray(prevCfg.seats)) {
+      prevCfg.seats = prevCfg.seats.map(st => ({ isAI: st.isAI, name: st.name, avatar: st.avatar, aiDifficulty: st.aiDifficulty }));
+    }
+    if (DYNAMIC_PRESETS.includes(this.setup.preset)) {
+      prevCfg.activeCompanyIds = generatePresetCompanies(this.setup.preset);
+    }
+    this.startNewGame(prevCfg);
+  },
+  openHouseCup() { this.houseCupOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeHouseCup() { this.houseCupOpen = false; this.render(); },
+  startNewHouseCup() {
+    const seats = this.buildSeatsFromSetup();
+    const cup = {
+      id: `cup_${Date.now()}`,
+      totalMatches: 3,
+      matchesPlayed: 0,
+      completed: false,
+      seats,
+      standings: seats.map((st, idx) => ({
+        seatIdx: idx,
+        name: st.isAI ? `Bot #${idx}` : st.name,
+        icon: st.isAI ? '🤖' : st.avatar,
+        isAI: st.isAI,
+        points: 0,
+        totalNetWorth: 0,
+        matchRanks: []
+      }))
+    };
+    StorageManager.saveHouseCup(cup);
+    this.launchNextHouseCupMatch();
+  },
+  launchNextHouseCupMatch() {
+    const cup = StorageManager.loadHouseCup();
+    if (!cup || cup.completed) return;
+    this.houseCupOpen = false;
+    const companies = generatePresetCompanies(this.setup.selectedCompanies.length === 6 ? 'classic6' : 'balanced8');
+    const cfg = {
+      mode: this.setup.mode,
+      scenarioId: 'classic',
+      playerCount: cup.seats.length,
+      difficulty: this.setup.difficulty,
+      totalPeriods: 6,
+      turnsPerRound: 3,
+      startingCash: this.setup.startingCash,
+      poolMode: this.setup.poolMode,
+      activeCompanyIds: companies,
+      wildPackEnabled: this.setup.wildPackEnabled,
+      enabledWilds: [...this.setup.enabledWilds],
+      goldEnabled: !!this.setup.goldEnabled,
+      macroEnabled: !!this.setup.macroEnabled,
+      marginEnabled: !!this.setup.marginEnabled,
+      flashNewsEnabled: !!this.setup.flashNewsEnabled,
+      blindClosingBell: !!this.setup.blindClosingBell,
+      coachEnabled: false,
+      endlessMode: false,
+      houseCupMatch: cup.matchesPlayed + 1,
+      seats: cup.seats
+    };
+    this.startNewGame(cfg);
+  },
+  abandonHouseCup() {
+    StorageManager.saveHouseCup(null);
+    this.endgameCupUpdate = null;
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },

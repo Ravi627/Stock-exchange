@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8c PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -83,6 +83,40 @@ const COMPANY_PRESETS = {
 };
 
 const HUMAN_AVATARS = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯', '🔥', '😎', '🦄', '🐯'];
+const VIP_AVATARS = ['🦅', '🐉', '🦈', '🏛️', '💼', '🎰'];
+
+const DYNAMIC_PRESETS = ['balanced8', 'classic6', 'penny8', 'random6', 'random8'];
+
+function generatePresetCompanies(presetId, rng = Math.random) {
+  const smalls = COMPANY_ROSTER.filter(c => c.tier === 'small').map(c => c.id);
+  const mids   = COMPANY_ROSTER.filter(c => c.tier === 'mid').map(c => c.id);
+  const blues  = COMPANY_ROSTER.filter(c => c.tier === 'blue').map(c => c.id);
+  const all    = COMPANY_ROSTER.map(c => c.id);
+  const pick = (arr, n) => seededShuffle(arr, rng).slice(0, n);
+
+  if (presetId === 'balanced8') return [...pick(smalls, 3), ...pick(mids, 3), ...pick(blues, 2)];
+  if (presetId === 'classic6')  return [...pick(smalls, 2), ...pick(mids, 2), ...pick(blues, 2)];
+  if (presetId === 'penny8')    return pick(smalls, 8);
+  if (presetId === 'random6')   return pick(all, 6);
+  if (presetId === 'random8')   return pick(all, 8);
+  if (COMPANY_PRESETS[presetId]) return [...COMPANY_PRESETS[presetId]];
+  return [...COMPANY_PRESETS.balanced8];
+}
+
+const FLASH_NEWS_HEADLINES = {
+  bull: [
+    'bags mega ₹12,000 Cr order!',
+    'posts blockbuster quarterly profit!',
+    'announces surprise bonus & FII inflow!',
+    'wins landmark government tender!'
+  ],
+  bear: [
+    'hit by sudden SEBI compliance notice!',
+    'faces surprise promoter block sell-off!',
+    'reports sharp margin contraction!',
+    'slumps on abrupt ratings downgrade!'
+  ]
+};
 
 const MACRO_EVENTS = [
   { id: 'RBI_RATE_CUT',        icon: '🏦', title: 'RBI Cuts Repo Rate 50 bps',       stockTier: 'blue',      stockDelta: 10,  goldPct: 0,   baseText: 'Blue-Chips +₹10' },
@@ -772,6 +806,11 @@ class GameEngine {
       endlessMode = false,
       endlessTarget = 50000000,
       campaignStageId = null,
+      flashNewsEnabled = false,
+      blindClosingBell = false,
+      maxWildSlots = 6,
+      houseCupMatch = null,
+      adaptiveSnapshot = null,
       scenarioId = 'classic',
       names = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
       avatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
@@ -825,6 +864,12 @@ class GameEngine {
     const vetoesUsed = {};
     const marginBorrowed = {};
     const bankruptcyHits = {};
+    const trumpsPlayed = {};
+    const lowestRank = {};
+    const peakRank = {};
+    const cardCounts = {};
+    const stockBankruptcies = {};
+    const stockChairs = {};
     let botCounter = 0;
     const initRng = seedStr ? createLocalRng(`${seedStr}-BOTS`) : () => Math.random();
     const shuffledBotIds = seededShuffle(Array.from({ length: AI_PROFILES.length }, (_, k) => k), initRng);
@@ -890,6 +935,9 @@ class GameEngine {
       vetoesUsed[i] = 0;
       marginBorrowed[i] = 0;
       bankruptcyHits[i] = 0;
+      trumpsPlayed[i] = 0;
+      lowestRank[i] = 1;
+      peakRank[i] = playerCount;
     }
 
     const humanCount = players.filter(p => !p.isAI).length;
@@ -909,17 +957,21 @@ class GameEngine {
         poolMode,
         activeCompanyIds: [...activeCompanyIds],
         wildPackEnabled,
-        enabledWilds: [...enabledWilds].slice(0, WILD_MAX_SLOTS),
+        enabledWilds: [...enabledWilds].slice(0, Math.max(6, Number(maxWildSlots) || 6)),
+        maxWildSlots: Math.max(6, Number(maxWildSlots) || 6),
         goldEnabled: !!goldEnabled,
         macroEnabled: !!macroEnabled,
         marginEnabled: !!marginEnabled,
         coachEnabled: !!coachEnabled,
+        flashNewsEnabled: !!flashNewsEnabled,
+        blindClosingBell: !!blindClosingBell,
         volatilityMult: Number(volatilityMult) || 1.0,
         bearTilt: !!bearTilt,
         bullTilt: !!bullTilt,
         endlessMode: !!endlessMode,
         endlessTarget: Number(endlessTarget) || 50000000,
         campaignStageId: campaignStageId || null,
+        houseCupMatch: houseCupMatch || null,
         scenarioId: scenarioId || 'classic',
         seats: players.map((p, i) => ({
           isAI: p.isAI,
@@ -942,7 +994,19 @@ class GameEngine {
       companies,
       players,
       currentMacro: null,
+      currentFlashNews: null,
       lastMarginNotes: [],
+      adaptiveCareer: adaptiveSnapshot || null,
+      liveBehavior: {
+        rounds: 0,
+        t1SpendSum: 0,
+        t3CashRatioSum: 0,
+        chairPushCount: 0,
+        honestHits: 0,
+        honestTotal: 0,
+        tierShares: { small: 0, mid: 0, blue: 0 },
+        marginUseRounds: 0
+      },
       periodFlow: {},
       proxyVotes: {},
       priceHistory,
@@ -954,7 +1018,14 @@ class GameEngine {
         vetoesUsed,
         marginBorrowed,
         bankruptcyHits,
-        bestPeriodGain: { playerIdx: 0, gain: -Infinity, period: 1 }
+        trumpsPlayed,
+        lowestRank,
+        peakRank,
+        cardCounts,
+        stockBankruptcies,
+        stockChairs,
+        bestPeriodGain: { playerIdx: 0, gain: -Infinity, period: 1 },
+        turningPoint: null
       },
       matchMetrics: {
         maxSimultaneousChairmanships: 0,
@@ -975,7 +1046,11 @@ class GameEngine {
         worstRankAfterP5: 0,
         lowestMidGameRank: 1,
         humanSoldAnyShares: false,
-        humanTriggeredSplit: false
+        humanTriggeredSplit: false,
+        humanPlayedDoubleAction: false,
+        humanPlayedDarkPool: false,
+        humanStopLossSaved: false,
+        humanHitByRaid: false
       }
     };
 
@@ -1017,7 +1092,11 @@ class GameEngine {
       worstRankAfterP5: 0,
       lowestMidGameRank: 1,
       humanSoldAnyShares: false,
-      humanTriggeredSplit: false
+      humanTriggeredSplit: false,
+      humanPlayedDoubleAction: false,
+      humanPlayedDarkPool: false,
+      humanStopLossSaved: false,
+      humanHitByRaid: false
     };
     parsed.matchMetrics = { ...mDef, ...parsed.matchMetrics };
     if (!Array.isArray(parsed.matchMetrics.chairmanCompanies)) parsed.matchMetrics.chairmanCompanies = [];
@@ -1027,6 +1106,15 @@ class GameEngine {
     if (parsed.stats) {
       if (!parsed.stats.marginBorrowed) parsed.stats.marginBorrowed = {};
       if (!parsed.stats.bankruptcyHits) parsed.stats.bankruptcyHits = {};
+      if (!parsed.stats.trumpsPlayed) parsed.stats.trumpsPlayed = {};
+      if (!parsed.stats.lowestRank) parsed.stats.lowestRank = {};
+      if (!parsed.stats.peakRank) parsed.stats.peakRank = {};
+      if (!parsed.stats.cardCounts) parsed.stats.cardCounts = {};
+      if (!parsed.stats.stockBankruptcies) parsed.stats.stockBankruptcies = {};
+      if (!parsed.stats.stockChairs) parsed.stats.stockChairs = {};
+    }
+    if (!parsed.liveBehavior) {
+      parsed.liveBehavior = { rounds: 0, t1SpendSum: 0, t3CashRatioSum: 0, chairPushCount: 0, honestHits: 0, honestTotal: 0, tierShares: { small: 0, mid: 0, blue: 0 }, marginUseRounds: 0 };
     }
     if (!parsed.proxyVotes) parsed.proxyVotes = {};
     (parsed.players || []).forEach(p => {
@@ -1243,7 +1331,7 @@ class GameEngine {
     });
 
     if (cfg.wildPackEnabled) {
-      cfg.enabledWilds.slice(0, WILD_MAX_SLOTS).forEach(wid => {
+      cfg.enabledWilds.slice(0, cfg.maxWildSlots || WILD_MAX_SLOTS).forEach(wid => {
         const t = TRUMP_DEFS[wid];
         if (t) {
           for (let i = 0; i < t.count; i++) {
@@ -1258,6 +1346,32 @@ class GameEngine {
       [deck[i], deck[j]] = [deck[j], deck[i]];
     }
     return deck;
+  }
+
+  isBlindBellActive() {
+    const s = this.state;
+    return !!(s && s.config && s.config.blindClosingBell && !s.config.endlessMode && s.period >= s.config.totalPeriods);
+  }
+
+  triggerFlashNews() {
+    const s = this.state;
+    if (!s || !s.config.flashNewsEnabled || s.currentFlashNews) return null;
+    const cids = s.activeCompanyIds;
+    const cid = cids[Math.floor(this.nextRandom() * cids.length)];
+    const comp = s.companies[cid];
+    if (!comp) return null;
+    const isBull = this.nextRandom() >= 0.5;
+    const delta = isBull ? 10 : -10;
+    const pool = isBull ? FLASH_NEWS_HEADLINES.bull : FLASH_NEWS_HEADLINES.bear;
+    const headline = pool[Math.floor(this.nextRandom() * pool.length)];
+    s.currentFlashNews = {
+      companyId: cid,
+      companyName: comp.name,
+      delta,
+      icon: isBull ? '📣' : '🚨',
+      title: `${comp.name} ${headline}`
+    };
+    return s.currentFlashNews;
   }
 
   logTape(player, text, tone = 'neutral') {
@@ -1299,6 +1413,7 @@ class GameEngine {
         s.floorTape = [];
         s.tapeSeq = 0;
         s.lastMarginNotes = [];
+        s.currentFlashNews = null;
         s.periodFlow = {};
         s.proxyVotes = {};
         this.getTradeableIds().forEach(cid => {
@@ -1902,6 +2017,7 @@ class GameEngine {
               target.cash += (proceeds - take);
             }
           }
+          if (target.idx === 0 && s.matchMetrics) s.matchMetrics.humanHitByRaid = true;
           msg = `${p.icon} ${p.name} triggered 💸 IT / ED RAID on leader ${target.icon} ${target.name} — taxed ${formatINR(paid, true)} (5% Net Worth)!`;
           fx = { type: 'sell', companyId: null, color: '#DC2626', badge: `💸 RAID −${formatINR(paid, true)}`, fly: `💸 IT RAID` };
         }
@@ -1938,6 +2054,16 @@ class GameEngine {
 
         const curIdx = p.hand.findIndex(c => c.uid === card.uid);
         if (curIdx >= 0) p.hand.splice(curIdx, 1);
+        if (s.stats && s.stats.trumpsPlayed) {
+          s.stats.trumpsPlayed[p.idx] = (s.stats.trumpsPlayed[p.idx] || 0) + 1;
+        }
+        if (p.idx === 0 && s.stats && s.stats.cardCounts) {
+          s.stats.cardCounts[tid] = (s.stats.cardCounts[tid] || 0) + 1;
+        }
+        if (p.idx === 0 && s.matchMetrics) {
+          if (tid === 'DOUBLE_ACTION') s.matchMetrics.humanPlayedDoubleAction = true;
+          if (tid === 'DARK_POOL') s.matchMetrics.humanPlayedDarkPool = true;
+        }
         this.logTape(p, tid === 'DARK_POOL' ? 'Executed a Dark Pool order' : msg.replace(`${p.icon} ${p.name} `, ''), 'brass');
         return { ok: true, msg, tone: 'brass', fx, intelReveal, events };
       }
@@ -2044,7 +2170,8 @@ class GameEngine {
         }
 
         const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
-        let netDelta = action.netDelta + macroDelta;
+        const flashDelta = (s.currentFlashNews && s.currentFlashNews.companyId === comp.id) ? s.currentFlashNews.delta : 0;
+        let netDelta = action.netDelta + macroDelta + flashDelta;
         let capped = false;
         if (comp.circuitBreaker && Math.abs(netDelta) > 15) {
           netDelta = Math.max(-15, Math.min(15, netDelta));
@@ -2068,6 +2195,7 @@ class GameEngine {
               comp.availableShares += qty;
               pl.vault.stopLosses = pl.vault.stopLosses.filter(sl => sl.id !== slList[0].id);
               this.updateGovernance(comp.id);
+              if (pl.idx === 0 && s.matchMetrics) s.matchMetrics.humanStopLossSaved = true;
               shortNotes.push(`🛡️ ${pl.icon} ${pl.name} Stop-Loss auto-sold ${formatShares(qty)} ${comp.id} @ ₹${comp.openPrice}!`);
             }
           });
@@ -2080,6 +2208,7 @@ class GameEngine {
         if (newPrice <= 0) {
           insolvent = true;
           comp.bankruptThisRound = true;
+          if (s.stats && s.stats.stockBankruptcies) s.stats.stockBankruptcies[comp.id] = (s.stats.stockBankruptcies[comp.id] || 0) + 1;
           events.push({ type: 'BANKRUPTCY', companyId: comp.id, companyName: comp.name });
           s.players.forEach(pl => {
             const pos = pl.positions[comp.id];
@@ -2155,6 +2284,16 @@ class GameEngine {
     });
     s.ledgerHistory.push({ period: s.period, prices: pricesMap });
 
+    // Record live Chairman mastery counts
+    s.activeCompanyIds.forEach(cid => {
+      if (s.companies[cid].chairmanIdx === 0 && s.stats && s.stats.stockChairs) {
+        s.stats.stockChairs[cid] = (s.stats.stockChairs[cid] || 0) + 1;
+      }
+    });
+
+    // Biggest stock move this round for Turning Point headline
+    const topMove = [...results].filter(r => r.id !== 'GOLD').sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0] || null;
+
     s.players.forEach(p => {
       const stockValue = this.getPlayerEquity(p);
       const loan = p.loan || 0;
@@ -2165,11 +2304,64 @@ class GameEngine {
       const gain = netWorth - p.prevNetWorth;
       if (gain > s.stats.bestPeriodGain.gain) {
         s.stats.bestPeriodGain = { playerIdx: p.idx, gain, period: s.period };
+        const moveTxt = topMove ? `${topMove.name} ${topMove.delta >= 0 ? '+' : ''}₹${topMove.delta}` : 'a huge Showdown';
+        s.stats.turningPoint = {
+          period: s.period,
+          playerName: p.name,
+          playerIcon: p.icon,
+          gain: Math.round(gain),
+          headline: `P${s.period}: ${moveTxt} — ${p.icon} ${p.name} surged +${formatINR(gain, true)}!`
+        };
       }
       if (p.idx === 0 && s.matchMetrics && gain > s.matchMetrics.bestRoundWindfall.gain) {
         s.matchMetrics.bestRoundWindfall = { gain, period: s.period };
       }
     });
+
+    // Track per-player lowestRank (mid-game) & peakRank for Comeback King & H2H Compare
+    s.players.forEach(p => {
+      const rNow = this.getPlayerRank(p.idx);
+      if (s.stats.peakRank) {
+        s.stats.peakRank[p.idx] = Math.min(s.stats.peakRank[p.idx] || s.players.length, rNow);
+      }
+      if (s.period >= 2 && s.period < (s.config.endlessMode ? 999 : s.config.totalPeriods) && s.stats.lowestRank) {
+        s.stats.lowestRank[p.idx] = Math.max(s.stats.lowestRank[p.idx] || 1, rNow);
+      }
+    });
+
+    // Update live in-match behavior model (used by Dalal God) from public trades + revealed Showdown cards!
+    const h0 = s.players[0];
+    if (h0 && !h0.isAI && s.liveBehavior) {
+      const lb = s.liveBehavior;
+      lb.rounds += 1;
+      const hNw = Math.max(1, this.getPlayerNetWorth(h0));
+      const t1Buys = (h0.trades || []).filter(tr => tr.round === s.period && tr.turn === 1 && tr.type === 'BUY');
+      const t1Spend = t1Buys.reduce((sum, tr) => sum + tr.qty * tr.price, 0);
+      lb.t1SpendSum += Math.min(1, t1Spend / Math.max(1, h0.prevNetWorth || hNw));
+      lb.t3CashRatioSum += Math.min(1, h0.cash / hNw);
+      if (this.countChairmanSeats(0) > 0 || s.activeCompanyIds.some(cid => (h0.positions[cid]?.shares || 0) >= DIRECTOR_THRESHOLD)) {
+        lb.chairPushCount += 1;
+      }
+      if ((h0.loan || 0) > 0) lb.marginUseRounds += 1;
+
+      // Tier preference + Post-Showdown Tape Honesty (public buys vs revealed Showdown hand cards)
+      const roundBuys = (h0.trades || []).filter(tr => tr.round === s.period && tr.type === 'BUY');
+      const boughtByCid = {};
+      roundBuys.forEach(tr => {
+        if (s.companies[tr.companyId] && !s.companies[tr.companyId].isGold) {
+          boughtByCid[tr.companyId] = (boughtByCid[tr.companyId] || 0) + tr.qty;
+          const tier = s.companies[tr.companyId].tier;
+          if (lb.tierShares[tier] !== undefined) lb.tierShares[tier] += tr.qty;
+        }
+      });
+      const hSigs = AIController.getHandSignals(this, h0);
+      Object.entries(boughtByCid).forEach(([cid, qty]) => {
+        if (qty >= 5000 && hSigs[cid]) {
+          lb.honestTotal += 1;
+          if (hSigs[cid].sum >= 5) lb.honestHits += 1;
+        }
+      });
+    }
 
     if (s.matchMetrics && s.period >= 2) {
       const hRank = this.getPlayerRank(0);
@@ -2421,19 +2613,115 @@ class GameEngine {
       }
     }
 
-    // Fallback if fewer than 3 awards triggered: Cash Baron
-    if (awards.length < 3) {
-      const cashKing = [...players].sort((a, b) => b.cash - a.cash)[0];
-      if (cashKing) {
+    // 7. 🔄 Comeback King — Biggest rank climb from mid-game low to final rank
+    let bestClimbP = null, bestClimb = 1, bestFrom = 0, bestTo = 0;
+    players.forEach(p => {
+      const finalR = this.getPlayerRank(p.idx);
+      const lowR = (s.stats.lowestRank && s.stats.lowestRank[p.idx]) || finalR;
+      const climb = lowR - finalR;
+      if (climb > bestClimb) { bestClimb = climb; bestClimbP = p; bestFrom = lowR; bestTo = finalR; }
+    });
+    if (bestClimbP) {
+      awards.push({
+        id: 'comeback_king', icon: '🔄', title: 'Comeback King',
+        playerIdx: bestClimbP.idx, playerName: bestClimbP.name, playerIcon: bestClimbP.icon,
+        detail: `Climbed #${bestFrom} → #${bestTo}`
+      });
+    }
+
+    // 8. ⚡ Floor Day-Trader — Most Buy/Sell orders executed
+    const topTrader = [...players]
+      .map(p => ({ p, cnt: (p.trades || []).length }))
+      .filter(x => x.cnt >= 4)
+      .sort((a, b) => b.cnt - a.cnt)[0];
+    if (topTrader) {
+      awards.push({
+        id: 'day_trader', icon: '⚡', title: 'Floor Day-Trader',
+        playerIdx: topTrader.p.idx, playerName: topTrader.p.name, playerIcon: topTrader.p.icon,
+        detail: `${topTrader.cnt} trades executed`
+      });
+    }
+
+    // 9. 🃏 Wild Card Menace — Most Trump & Wild cards played
+    if (s.stats.trumpsPlayed) {
+      const topWild = [...players]
+        .map(p => ({ p, cnt: s.stats.trumpsPlayed[p.idx] || 0 }))
+        .filter(x => x.cnt >= 2)
+        .sort((a, b) => b.cnt - a.cnt)[0];
+      if (topWild) {
         awards.push({
-          id: 'cash_baron', icon: '💵', title: 'Cash Baron',
-          playerIdx: cashKing.idx, playerName: cashKing.name, playerIcon: cashKing.icon,
-          detail: `${formatINR(cashKing.cash, true)} liquid cash`
+          id: 'wild_menace', icon: '🃏', title: 'Wild Card Menace',
+          playerIdx: topWild.p.idx, playerName: topWild.p.name, playerIcon: topWild.p.icon,
+          detail: `${topWild.cnt} special cards played`
         });
       }
     }
 
-    return awards.slice(0, 5);
+    // 10. 💵 Cash Hoarder — Highest % of final Net Worth kept in cash (min 30%)
+    const cashHoarder = [...players]
+      .map(p => {
+        const nw = Math.max(1, this.getPlayerNetWorth(p));
+        return { p, pct: Math.round((p.cash / nw) * 100) };
+      })
+      .filter(x => x.pct >= 30)
+      .sort((a, b) => b.pct - a.pct)[0];
+    if (cashHoarder) {
+      awards.push({
+        id: 'cash_hoarder', icon: '💵', title: 'Cash Hoarder',
+        playerIdx: cashHoarder.p.idx, playerName: cashHoarder.p.name, playerIcon: cashHoarder.p.icon,
+        detail: `${cashHoarder.pct}% held in liquid cash`
+      });
+    }
+
+    // 11. 🥇 Gold Bug (conditional when Gold ON & >= ₹2L profit from Gold)
+    if (s.config.goldEnabled && s.companies.GOLD) {
+      let topGoldP = null, topGoldPnl = 199999;
+      players.forEach(p => {
+        const gPnl = this.getPlayerStockPnLMap(p).GOLD || 0;
+        if (gPnl > topGoldPnl) { topGoldPnl = gPnl; topGoldP = p; }
+      });
+      if (topGoldP) {
+        awards.push({
+          id: 'gold_bug_award', icon: '🥇', title: 'Gold Bug',
+          playerIdx: topGoldP.idx, playerName: topGoldP.name, playerIcon: topGoldP.icon,
+          detail: `+${formatINR(topGoldPnl, true)} on Bullion`
+        });
+      }
+    }
+
+    return awards.slice(0, 8);
+  }
+
+  // --- v5.8c: MVP TRADE OF THE MATCH ---
+  computeMvpTrade(playerIdx = 0) {
+    const s = this.state;
+    const p = s && s.players[playerIdx];
+    if (!p) return null;
+    let best = null;
+    this.getTradeableIds().forEach(cid => {
+      const comp = s.companies[cid];
+      const pos = p.positions[cid];
+      const buys = (p.trades || []).filter(t => t.companyId === cid && t.type === 'BUY');
+      if (buys.length === 0) return;
+      const minBuy = buys.reduce((m, t) => Math.min(m, t.price), Infinity);
+      const totalBought = buys.reduce((sum, t) => sum + t.qty, 0);
+      const pnlMap = this.getPlayerStockPnLMap(p);
+      const profit = pnlMap[cid] || 0;
+      if (profit > 0 && (!best || profit > best.profit)) {
+        const sells = (p.trades || []).filter(t => t.companyId === cid && t.type === 'SELL');
+        const exitPrice = sells.length > 0 ? sells[sells.length - 1].price : comp.price;
+        best = {
+          companyId: cid,
+          companyName: comp.name,
+          qty: totalBought,
+          entryPrice: minBuy,
+          exitPrice,
+          profit: Math.round(profit),
+          status: pos.shares > 0 ? 'Held' : 'Sold'
+        };
+      }
+    });
+    return best;
   }
 }
 
@@ -2465,7 +2753,46 @@ const AIController = {
     const tapeWeight = diff === 'dalalgod' ? 1.25 : diff === 'syndicate' ? 1.15 : diff === 'bigbull' ? 1.0 : diff === 'pro' ? 0.72 : 0.25;
     const personaTapeBoost = (ai.aiStyle === 'tapereader' || ai.aiStyle === 'operator') ? 1.25 : 1.0;
     const isApex = diff === 'syndicate' || diff === 'dalalgod';
+    const isGod = diff === 'dalalgod';
     const human = s.players[0];
+    const blindBell = engine.isBlindBellActive();
+
+    // Build blended adaptive read: Syndicate = 35% career-only; Dalal God = 80% career + live in-match
+    const career = s.adaptiveCareer || null;
+    const live = s.liveBehavior || null;
+    const hasCareer = !!(career && (career.samples || 0) >= 1);
+    const hasLive = !!(isGod && live && (live.rounds || 0) >= 1);
+    const adaptWeight = isGod ? 0.80 : diff === 'syndicate' ? 0.35 : 0;
+
+    let readFavTier = null;
+    let readHonesty = 0.65;
+    let readChairDrive = 0.35;
+    if (adaptWeight > 0 && (hasCareer || hasLive)) {
+      const ts = { small: 0, mid: 0, blue: 0 };
+      if (hasCareer && career.tierBias) {
+        ts.small += (career.tierBias.small || 0) * (hasLive ? 0.35 : 1.0);
+        ts.mid   += (career.tierBias.mid   || 0) * (hasLive ? 0.35 : 1.0);
+        ts.blue  += (career.tierBias.blue  || 0) * (hasLive ? 0.35 : 1.0);
+      }
+      if (hasLive && live.tierShares) {
+        const lTot = Math.max(1, live.tierShares.small + live.tierShares.mid + live.tierShares.blue);
+        ts.small += (live.tierShares.small / lTot) * 0.65;
+        ts.mid   += (live.tierShares.mid   / lTot) * 0.65;
+        ts.blue  += (live.tierShares.blue  / lTot) * 0.65;
+      }
+      const bestTier = Object.entries(ts).sort((a, b) => b[1] - a[1])[0];
+      if (bestTier && bestTier[1] >= 0.42) readFavTier = bestTier[0];
+
+      const cChair = hasCareer ? (career.boardroomDrive || 0.35) : 0.35;
+      const lChair = hasLive ? (live.chairPushCount / Math.max(1, live.rounds)) : cChair;
+      readChairDrive = hasLive ? (cChair * 0.35 + lChair * 0.65) : cChair;
+
+      if (isGod) {
+        const cHon = hasCareer ? (career.tapeHonesty ?? 0.65) : 0.65;
+        const lHon = (hasLive && live.honestTotal >= 2) ? (live.honestHits / live.honestTotal) : cHon;
+        readHonesty = (hasLive && live.honestTotal >= 2) ? (cHon * 0.3 + lHon * 0.7) : cHon;
+      }
+    }
 
     const evals = {};
     s.activeCompanyIds.forEach(cid => {
@@ -2491,20 +2818,25 @@ const AIController = {
       }
 
       const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
+      const flashDelta = (s.currentFlashNews && s.currentFlashNews.companyId === cid) ? s.currentFlashNews.delta : 0;
 
       let rivalNetShares = 0, rivalBuyers = 0, rivalSellers = 0;
-      (s.periodFlow[cid] || []).forEach(f => {
-        if (f.playerIdx !== ai.idx) {
-          rivalNetShares += f.deltaShares;
-          if (f.deltaShares > 0) rivalBuyers++;
-          else if (f.deltaShares < 0) rivalSellers++;
-        }
-      });
+      if (!blindBell) {
+        (s.periodFlow[cid] || []).forEach(f => {
+          if (f.playerIdx !== ai.idx) {
+            // Dalal God discounts human tape flow if the human bluffs often!
+            const flowMult = (isGod && f.playerIdx === 0) ? (0.35 + readHonesty * 0.95) : 1.0;
+            rivalNetShares += f.deltaShares * flowMult;
+            if (f.deltaShares > 0) rivalBuyers += flowMult;
+            else if (f.deltaShares < 0) rivalSellers += flowMult;
+          }
+        });
+      }
       let rawTape = (rivalNetShares / 4500) + (rivalBuyers - rivalSellers) * 2.5;
       rawTape = Math.max(-22, Math.min(22, rawTape));
       const tapeSignal = rawTape * tapeWeight * personaTapeBoost;
 
-      const expectedDelta = handNet + macroDelta + tapeSignal + deckProbAdj;
+      const expectedDelta = handNet + macroDelta + flashDelta + tapeSignal + deckProbAdj;
       const expectedNewPrice = comp.price + expectedDelta;
       let expectedROI = expectedDelta / Math.max(comp.price, 10);
 
@@ -2541,8 +2873,12 @@ const AIController = {
         govBonus += isApex ? 0.18 : 0.12;
       }
       if (isApex && comp.chairmanIdx === 0 && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0) {
-        // Syndicate & Dalal God aggressively contest the human's Chairman seat
-        govBonus += 0.15;
+        // Syndicate (moderate) & Dalal God (deep) scale Chairman-contesting to your Boardroom Drive
+        govBonus += (0.10 + readChairDrive * 0.22) * adaptWeight;
+      }
+      if (isApex && readFavTier && comp.tier === readFavTier && expectedROI > 0.02) {
+        // Front-run Bank share pool in the human's favorite tier
+        govBonus += 0.08 * adaptWeight;
       }
 
       evals[cid] = {
@@ -2653,7 +2989,11 @@ const AIController = {
     }
     const raidCard = trumps.find(t => t.trumpId === 'IT_RAID');
     if (raidCard && s.period >= 2) {
-      return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: raidCard.uid };
+      // Dalal God saves IT/ED Raid for when the human is #1 or leveraged on Margin
+      const hLeveraged = isGod && human && !human.isAI && (human.loan || 0) >= 100000;
+      if (!isGod || hLeveraged || engine.getPlayerRank(0) === 1 || s.period >= Math.max(3, s.config.totalPeriods - 2)) {
+        return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: raidCard.uid };
+      }
     }
     const ipoCard = trumps.find(t => t.trumpId === 'IPO_ALLOTMENT');
     if (ipoCard) {
