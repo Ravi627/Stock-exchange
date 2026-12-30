@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9f PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9g PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1551,7 +1551,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9f · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9g · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -4460,7 +4460,7 @@ const UI = {
               <span class="font-mono-num ${this.wedgeMarkers ? 'text-emerald-700' : 'text-stone-400'}">${this.wedgeMarkers ? 'ON' : 'OFF'}</span>
             </button>
             <button onclick="UI.toggleReducedMotion()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
-              <span>✨ Reduced Motion (Battery Saver)</span>
+              <span>✨ Reduced Motion (Skips Auto-Intro)</span>
               <span class="font-mono-num ${this.reducedMotion ? 'text-emerald-700' : 'text-stone-400'}">${this.reducedMotion ? 'ON' : 'OFF'}</span>
             </button>
             <button onclick="UI.toggleLandscapeLock()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
@@ -5678,13 +5678,13 @@ const UI = {
     this.render();
   },
   splashDone: false,
+  exitedSession: false,
   dismissSplash(immediate = false) {
     if (this.splashDone) return;
     this.splashDone = true;
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
     if (!el) return;
-    // End-of-splash haptic pulse (fires when browser permits user-activated vibration)
     if (!immediate && Haptics.enabled) {
       try { Haptics.vibrate([30, 35, 55]); } catch (e) {}
     }
@@ -5695,9 +5695,24 @@ const UI = {
     }
     el.classList.add('is-hidden');
     setTimeout(() => {
-      if (vid) { try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {} }
+      if (vid) { try { vid.pause(); } catch (e) {} }
       el.style.display = 'none';
     }, 420);
+  },
+  warmSplashCache() {
+    try {
+      if ('caches' in window && navigator.onLine) {
+        caches.open('dalal-street-media-v1').then((c) =>
+          c.match('./assets/splash.mp4').then((hit) => {
+            if (!hit) {
+              fetch('./assets/splash.mp4').then((r) => {
+                if (r && r.status === 200) c.put('./assets/splash.mp4', r);
+              }).catch(() => {});
+            }
+          })
+        ).catch(() => {});
+      }
+    } catch (e) {}
   },
   initSplashVideo(fromUserTap = false) {
     const el = document.getElementById('splash-screen');
@@ -5721,11 +5736,14 @@ const UI = {
     }
 
     this.splashDone = false;
+    this.exitedSession = false;
     el.style.display = 'flex';
     el.classList.remove('is-instant', 'is-hidden', 'has-video');
 
+    setTimeout(() => this.warmSplashCache(), 500);
+
     if (!vid) {
-      setTimeout(() => this.dismissSplash(false), 750);
+      setTimeout(() => this.dismissSplash(false), 1100);
       return;
     }
 
@@ -5748,25 +5766,40 @@ const UI = {
       el.classList.add('has-video');
     };
 
+    vid.onloadeddata = showVideoFrame;
     vid.onplaying = showVideoFrame;
     vid.ontimeupdate = () => {
-      if (vid.currentTime > 0.05) showVideoFrame();
+      if (vid.currentTime > 0.03) showVideoFrame();
       if (!fading && vid.currentTime >= 3.55) {
         finishSmooth();
       }
     };
-
     vid.onended = finishSmooth;
     vid.onerror = () => {
-      setTimeout(finishSmooth, 700);
+      setTimeout(finishSmooth, 1200);
     };
 
-    safetyTimer = setTimeout(finishSmooth, 6000);
+    safetyTimer = setTimeout(finishSmooth, 7500);
 
-    // Smart unmuted-first autoplay; falls back cleanly to muted on cold mobile launches
-    const tryPlay = async () => {
+    const safeSeekStart = () => {
       try {
-        vid.currentTime = 0;
+        if (vid.readyState >= 1) vid.currentTime = 0;
+      } catch (e) {}
+    };
+
+    const tryPlay = async () => {
+      safeSeekStart();
+      if (fromUserTap) {
+        try {
+          vid.muted = false;
+          vid.removeAttribute('muted');
+          vid.volume = 0.85;
+          await vid.play();
+          showVideoFrame();
+          return;
+        } catch (e) {}
+      }
+      try {
         vid.muted = false;
         vid.removeAttribute('muted');
         vid.volume = 0.85;
@@ -5779,21 +5812,11 @@ const UI = {
           await vid.play();
           showVideoFrame();
         } catch (e2) {
-          setTimeout(finishSmooth, 900);
+          setTimeout(finishSmooth, 1500);
         }
       }
     };
     tryPlay();
-
-    setTimeout(() => {
-      if ('caches' in window && navigator.onLine) {
-        caches.open('dalal-street-media-v1').then((c) =>
-          c.match('./assets/splash.mp4').then((hit) => {
-            if (!hit) fetch('./assets/splash.mp4').then((r) => { if (r && r.status === 200) c.put('./assets/splash.mp4', r); }).catch(() => {});
-          })
-        ).catch(() => {});
-      }
-    }, 4500);
   },
   replayIntroSplash() {
     this.settingsOpen = false;
@@ -5811,10 +5834,20 @@ const UI = {
     if (vid) { try { vid.pause(); } catch (e) {} }
     try { sessionStorage.clear(); } catch (e) {}
     this.splashDone = false;
+    this.exitedSession = true;
+    this.recapOpen = false;
     this.settingsOpen = false;
     this.matchMenuOpen = false;
     this.housePresetsModalOpen = false;
+    this.screen = 'setup';
+    this.setupTab = 'floor';
     SoundFX.playCardFlick(); Haptics.tap();
+    const hasSave = !!StorageManager.loadActive();
+    const resumeBtn = document.getElementById('exit-resume-btn');
+    if (resumeBtn) {
+      resumeBtn.hidden = !hasSave;
+      resumeBtn.style.display = hasSave ? 'block' : 'none';
+    }
     const exitEl = document.getElementById('exit-screen');
     if (exitEl) {
       exitEl.hidden = false;
@@ -5823,9 +5856,26 @@ const UI = {
       exitEl.setAttribute('aria-hidden', 'false');
     }
     this.render();
-    setTimeout(() => {
-      try { window.close(); } catch (e) {}
-    }, 120);
+  },
+  resumeFromExit() {
+    const exitEl = document.getElementById('exit-screen');
+    if (exitEl) {
+      exitEl.classList.add('is-hidden');
+      exitEl.setAttribute('aria-hidden', 'true');
+      exitEl.hidden = true;
+      exitEl.style.display = 'none';
+    }
+    this.exitedSession = false;
+    const saved = StorageManager.loadActive();
+    if (saved) {
+      this.loadEnvelopeIntoRecap(saved);
+    } else {
+      this.screen = 'setup';
+      this.render();
+    }
+  },
+  tryCloseWindow() {
+    try { window.close(); } catch (e) {}
   },
   freshRelaunch() {
     const exitEl = document.getElementById('exit-screen');
@@ -5836,6 +5886,8 @@ const UI = {
       exitEl.style.display = 'none';
     }
     try { sessionStorage.clear(); } catch (e) {}
+    this.exitedSession = false;
+    this.recapOpen = false;
     this.screen = 'setup';
     this.setupTab = 'floor';
     this.render();
@@ -6410,14 +6462,17 @@ window.addEventListener('DOMContentLoaded', () => {
   PWAManager.init();
 
   const incomingChallenge = ChallengeLinkHelper.decodeFromSearch(window.location.search);
-  const saved = StorageManager.loadActive();
   if (incomingChallenge) {
     UI.incomingChallenge = incomingChallenge;
-    UI.render();
-  } else if (saved) {
-    UI.loadEnvelopeIntoRecap(saved);
-  } else {
-    UI.render();
   }
-  UI.initSplashVideo();
+  UI.screen = 'setup';
+  UI.recapOpen = false;
+  UI.render();
+  UI.initSplashVideo(false);
+});
+
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && !UI.exitedSession && !UI.reducedMotion) {
+    UI.initSplashVideo(false);
+  }
 });

@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9f Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9g Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -851,4 +851,25 @@ html[data-motion="reduced"] *::after {
   ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.14); border-radius: 999px; }
   ::-webkit-scrollbar-thumb { background: rgba(197, 155, 67, 0.42); border-radius: 999px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(226, 192, 112, 0.68); }
+}
+
+/* v5.9g: Exit screen secondary actions */
+.exit-sub-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.exit-sec-btn {
+  flex: 1;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 242, 231, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(247, 242, 231, 0.88);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.exit-sec-btn:active {
+  transform: scale(0.97);
 }

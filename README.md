@@ -1,9 +1,8 @@
-# Dalal Street — Tabletop Edition (v5.9f PWA)
+# Dalal Street — Tabletop Edition (v5.9g PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's Fixed in v5.9f
-- **Eliminated Android Missing-Glyph `[X]` Box:** Replaced Unicode `⏻` with a crisp inline SVG power icon across the Exit Screen, Lobby header, Settings, and Match Menu.
-- **Hard-Hidden `#exit-screen`:** Added `hidden style="display:none"` directly in `index.html` and explicit show/hide toggling in `exitApp()` / `freshRelaunch()` so the Session Ended curtain can never leak onto the Lobby even during partial deploys or slow CSS loads.
-- **Fixed Android `Lock Landscape` Toggle:** Enters fullscreen mode (`requestFullscreen()`) before calling `screen.orientation.lock('landscape')` (required by Chrome Android) and cleanly unlocks/exits fullscreen when toggled off.
-- **Hardened Mobile Video Splash + Replay Button:** Added `🎬 Replay Intro` inside `⚙️ Settings` (runs inside a user tap so sound + haptics play reliably) and tightened video frame reveal (`onplaying` + `ontimeupdate`) so the video never stays stuck invisible.
+## What's Fixed in v5.9g (Mobile Exit, Fresh Start & Splash Reliability)
+- **Identical Session-Ended Screen on Mobile & Desktop:** Removed the automatic `120ms` `window.close()` timer in `exitApp()` so pressing **Exit** on mobile shows the exact **Session Ended** card (*"Your match & career progress are safely saved. You can close or swipe away this window from Recents now."*), with **▶ Fresh Launch (Play Intro)**, **↩ Resume Saved Match** (when a save exists), and an optional **✕ Close Window** button. *(No web app can programmatically remove itself from Android Recents.)*
+- **No More Forced "Previously on Dalal Street…" Popup on Open:** Fresh launches now open cleanly onto the **Lobby** instead of hijacking straight into the Recap card. Saved matches stay in the gold **`SAVED MATCH READY · ▶ RESUME`** banner at the top.
+- **Hardened Mobile Video Splash:** Added `autoplay muted playsinline` on `<video>`, guarded `currentTime = 0` behind `readyState >= 1`, warmed `dalal-street-media-v1` at `500ms` instead of `4500ms`, kept `src` attached across dismissals, extended buffering timeout (`7.5s`), added a `pageshow` (`event.persisted`) bfcache replay hook, and clearly labeled **Reduced Motion (Skips Auto-Intro)** in Settings.
