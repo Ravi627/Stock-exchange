@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9g PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9h PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -109,6 +109,7 @@ const UI = {
   scratchpad: {},
   textSize: 'md',
   reducedMotion: false,
+  introVideoEnabled: true,
   wedgeMarkers: true,
   walkthroughStep: 0,
   stockFilterTab: 'small',
@@ -1551,7 +1552,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9g · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9h · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -4459,8 +4460,12 @@ const UI = {
               <span>👁️ Colorblind Wedge Symbols (● ▲ ■)</span>
               <span class="font-mono-num ${this.wedgeMarkers ? 'text-emerald-700' : 'text-stone-400'}">${this.wedgeMarkers ? 'ON' : 'OFF'}</span>
             </button>
+            <button onclick="UI.toggleIntroVideo()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
+              <span>🎬 Launch Intro Video (Pause on Clash)</span>
+              <span class="font-mono-num ${this.introVideoEnabled ? 'text-emerald-700' : 'text-stone-400'}">${this.introVideoEnabled ? 'ON' : 'OFF'}</span>
+            </button>
             <button onclick="UI.toggleReducedMotion()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
-              <span>✨ Reduced Motion (Skips Auto-Intro)</span>
+              <span>✨ Reduced Motion (Battery Saver)</span>
               <span class="font-mono-num ${this.reducedMotion ? 'text-emerald-700' : 'text-stone-400'}">${this.reducedMotion ? 'ON' : 'OFF'}</span>
             </button>
             <button onclick="UI.toggleLandscapeLock()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
@@ -5416,6 +5421,12 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },
+  toggleIntroVideo() {
+    this.introVideoEnabled = !this.introVideoEnabled;
+    StorageManager.saveSettings({ introVideoEnabled: this.introVideoEnabled });
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
   toggleReducedMotion() {
     this.reducedMotion = !this.reducedMotion;
     document.documentElement.setAttribute('data-motion', this.reducedMotion ? 'reduced' : 'full');
@@ -5679,31 +5690,60 @@ const UI = {
   },
   splashDone: false,
   exitedSession: false,
+  _splashRaf: null,
+  _splashHoldTimer: null,
+  _splashSafetyTimer: null,
+  clearSplashTimers() {
+    if (this._splashRaf) { cancelAnimationFrame(this._splashRaf); this._splashRaf = null; }
+    if (this._splashHoldTimer) { clearTimeout(this._splashHoldTimer); this._splashHoldTimer = null; }
+    if (this._splashSafetyTimer) { clearTimeout(this._splashSafetyTimer); this._splashSafetyTimer = null; }
+  },
+  unmuteSplashAudio(e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const vid = document.getElementById('splash-video');
+    const sndBtn = document.getElementById('splash-sound-btn');
+    if (vid) {
+      try {
+        vid.muted = false;
+        vid.removeAttribute('muted');
+        vid.volume = 0.85;
+        if (vid.paused && !document.getElementById('splash-screen')?.classList.contains('is-paused-hold')) {
+          vid.play().catch(() => {});
+        }
+      } catch (err) {}
+    }
+    if (sndBtn) sndBtn.classList.add('is-hidden');
+  },
   dismissSplash(immediate = false) {
     if (this.splashDone) return;
     this.splashDone = true;
+    this.clearSplashTimers();
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
+    const sndBtn = document.getElementById('splash-sound-btn');
+    if (sndBtn) sndBtn.classList.add('is-hidden');
     if (!el) return;
     if (!immediate && Haptics.enabled) {
       try { Haptics.vibrate([30, 35, 55]); } catch (e) {}
     }
     if (immediate) {
+      el.classList.remove('is-paused-hold');
       el.classList.add('is-instant', 'is-hidden');
       if (vid) { try { vid.pause(); } catch (e) {} }
       return;
     }
     el.classList.add('is-hidden');
     setTimeout(() => {
+      el.classList.remove('is-paused-hold');
       if (vid) { try { vid.pause(); } catch (e) {} }
       el.style.display = 'none';
-    }, 420);
+    }, 480);
   },
   warmSplashCache() {
     try {
       if ('caches' in window && navigator.onLine) {
         caches.open('dalal-street-media-v1').then((c) =>
-          c.match('./assets/splash.mp4').then((hit) => {
+          c.match('./assets/splash.mp4', { ignoreSearch: true }).then((hit) => {
             if (!hit) {
               fetch('./assets/splash.mp4').then((r) => {
                 if (r && r.status === 200) c.put('./assets/splash.mp4', r);
@@ -5717,7 +5757,10 @@ const UI = {
   initSplashVideo(fromUserTap = false) {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
+    const sndBtn = document.getElementById('splash-sound-btn');
     if (!el) return;
+
+    this.clearSplashTimers();
 
     let skipOnce = false;
     if (!fromUserTap) {
@@ -5730,7 +5773,8 @@ const UI = {
       } catch (e) {}
     }
 
-    if (!fromUserTap && (skipOnce || this.reducedMotion)) {
+    // Decoupled from Reduced Motion: plays on every fresh launch whenever Launch Intro Video is ON!
+    if (!fromUserTap && (skipOnce || !this.introVideoEnabled)) {
       this.dismissSplash(true);
       return;
     }
@@ -5738,12 +5782,14 @@ const UI = {
     this.splashDone = false;
     this.exitedSession = false;
     el.style.display = 'flex';
-    el.classList.remove('is-instant', 'is-hidden', 'has-video');
+    el.classList.remove('is-instant', 'is-hidden', 'has-video', 'is-paused-hold');
+    if (sndBtn) sndBtn.classList.add('is-hidden');
 
-    setTimeout(() => this.warmSplashCache(), 500);
+    // Warm offline media cache immediately (non-blocking)
+    this.warmSplashCache();
 
     if (!vid) {
-      setTimeout(() => this.dismissSplash(false), 1100);
+      this._splashSafetyTimer = setTimeout(() => this.dismissSplash(false), 1100);
       return;
     }
 
@@ -5752,13 +5798,17 @@ const UI = {
       vid.load();
     }
 
+    const PAUSE_AT_SEC = 3.05;     // Peak crisp clash + full DALAL STREET lockup (well before 3.42s zoom!)
+    const HOLD_DURATION_MS = 1200; // 1.2s dramatic breathing hold so players register name & vibe
+    const FADE_AT_SEC = 3.68;      // Fade smoothly mid-zoom into the Lobby
+
     let fading = false;
-    let safetyTimer = null;
+    let pausedOnce = false;
+    let inHold = false;
 
     const finishSmooth = () => {
       if (fading) return;
       fading = true;
-      if (safetyTimer) clearTimeout(safetyTimer);
       this.dismissSplash(false);
     };
 
@@ -5766,11 +5816,55 @@ const UI = {
       el.classList.add('has-video');
     };
 
+    const triggerClashHold = () => {
+      if (pausedOnce || fading) return;
+      pausedOnce = true;
+      inHold = true;
+      try { vid.pause(); } catch (e) {}
+      el.classList.add('is-paused-hold');
+      // Subtle impact pulse when the title locks in (if browser permits)
+      if (Haptics.enabled) {
+        try { Haptics.vibrate(25); } catch (e) {}
+      }
+      this._splashHoldTimer = setTimeout(() => {
+        this._splashHoldTimer = null;
+        if (fading || this.splashDone) return;
+        inHold = false;
+        // Keep stage subtle scaled cleanly during zoom-out handoff
+        vid.play().then(() => {
+          watchPlayback();
+        }).catch(() => {
+          // If resume is blocked for any reason, fade straight out smoothly
+          finishSmooth();
+        });
+      }, HOLD_DURATION_MS);
+    };
+
+    const watchPlayback = () => {
+      if (fading || this.splashDone || inHold) return;
+      const t = vid.currentTime || 0;
+      if (t > 0.02 || vid.readyState >= 2) showVideoFrame();
+      if (!pausedOnce && t >= PAUSE_AT_SEC) {
+        triggerClashHold();
+        return;
+      }
+      if (pausedOnce && t >= FADE_AT_SEC) {
+        finishSmooth();
+        return;
+      }
+      this._splashRaf = requestAnimationFrame(watchPlayback);
+    };
+
     vid.onloadeddata = showVideoFrame;
-    vid.onplaying = showVideoFrame;
+    vid.onplaying = () => {
+      showVideoFrame();
+      if (!inHold && !this._splashRaf) watchPlayback();
+    };
     vid.ontimeupdate = () => {
-      if (vid.currentTime > 0.03) showVideoFrame();
-      if (!fading && vid.currentTime >= 3.55) {
+      if (vid.currentTime > 0.02) showVideoFrame();
+      if (!pausedOnce && vid.currentTime >= PAUSE_AT_SEC) {
+        triggerClashHold();
+      } else if (pausedOnce && !inHold && vid.currentTime >= FADE_AT_SEC) {
         finishSmooth();
       }
     };
@@ -5779,42 +5873,52 @@ const UI = {
       setTimeout(finishSmooth, 1200);
     };
 
-    safetyTimer = setTimeout(finishSmooth, 7500);
+    // Generous safety cap covering cold first-time download + 1.2s hold + 4s runtime
+    this._splashSafetyTimer = setTimeout(finishSmooth, 12000);
 
-    const safeSeekStart = () => {
+    // If HTML autoplay already started playing before DOMContentLoaded, reveal immediately!
+    if (vid.readyState >= 2) showVideoFrame();
+
+    const hasGesture = fromUserTap || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+
+    const startMuted = async () => {
       try {
-        if (vid.readyState >= 1) vid.currentTime = 0;
-      } catch (e) {}
+        vid.muted = true;
+        vid.defaultMuted = true;
+        vid.setAttribute('muted', '');
+        if (vid.paused) await vid.play();
+        showVideoFrame();
+        if (sndBtn) sndBtn.classList.remove('is-hidden');
+        watchPlayback();
+      } catch (e) {
+        // Leave fallback crest briefly if Low Power Mode blocks even muted autoplay
+        setTimeout(finishSmooth, 1800);
+      }
     };
 
     const tryPlay = async () => {
-      safeSeekStart();
-      if (fromUserTap) {
+      try {
+        if (vid.readyState >= 1 && (fromUserTap || vid.ended || vid.currentTime > 0.35)) {
+          vid.currentTime = 0;
+        }
+      } catch (e) {}
+
+      if (hasGesture) {
+        // User tapped Fresh Launch / Replay Intro — unmuted audio works reliably
         try {
           vid.muted = false;
+          vid.defaultMuted = false;
           vid.removeAttribute('muted');
           vid.volume = 0.85;
           await vid.play();
           showVideoFrame();
+          if (sndBtn) sndBtn.classList.add('is-hidden');
+          watchPlayback();
           return;
         } catch (e) {}
       }
-      try {
-        vid.muted = false;
-        vid.removeAttribute('muted');
-        vid.volume = 0.85;
-        await vid.play();
-        showVideoFrame();
-      } catch (e) {
-        try {
-          vid.muted = true;
-          vid.setAttribute('muted', '');
-          await vid.play();
-          showVideoFrame();
-        } catch (e2) {
-          setTimeout(finishSmooth, 1500);
-        }
-      }
+      // Cold launch without gesture: play muted immediately so Chrome/Safari NEVER aborts autoplay!
+      await startMuted();
     };
     tryPlay();
   },
@@ -5829,6 +5933,7 @@ const UI = {
     }
     Playback.cancelAll();
     this.stopRaceAnimation();
+    this.clearSplashTimers();
     WakeLockManager.release();
     const vid = document.getElementById('splash-video');
     if (vid) { try { vid.pause(); } catch (e) {} }
@@ -6435,6 +6540,7 @@ window.addEventListener('DOMContentLoaded', () => {
   Haptics.enabled = settings.haptics !== false;
   UI.textSize = settings.textSize || 'md';
   UI.reducedMotion = !!settings.reducedMotion;
+  UI.introVideoEnabled = settings.introVideoEnabled !== false;
   UI.wedgeMarkers = settings.wedgeMarkers !== false;
   document.documentElement.setAttribute('data-text-size', UI.textSize);
   document.documentElement.setAttribute('data-motion', UI.reducedMotion ? 'reduced' : 'full');
@@ -6472,7 +6578,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted && !UI.exitedSession && !UI.reducedMotion) {
+  if (event.persisted && !UI.exitedSession && UI.introVideoEnabled) {
     UI.initSplashVideo(false);
   }
 });

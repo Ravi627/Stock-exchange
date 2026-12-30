@@ -1,7 +1,7 @@
-/* Dalal Street — Tabletop Edition v5.9g (Cloudflare-Safe Bridge Service Worker) */
-const APP_VERSION = '5.9.6';
-const CACHE_NAME = 'dalal-street-v5.9.6';
-const RUNTIME_CACHE = 'dalal-street-runtime-v5.9.6';
+/* Dalal Street — Tabletop Edition v5.9h (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.9.7';
+const CACHE_NAME = 'dalal-street-v5.9.7';
+const RUNTIME_CACHE = 'dalal-street-runtime-v5.9.7';
 const MEDIA_CACHE = 'dalal-street-media-v1';
 
 // NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
@@ -9,11 +9,11 @@ const MEDIA_CACHE = 'dalal-street-media-v1';
 // assets/splash.mp4 is cached lazily (non-blocking) with Range/206 support for iOS Safari.
 const CORE_ASSETS = [
   './',
-  './tailwind-static.css?v=5.9.6',
-  './styles.css?v=5.9.6',
-  './engine.js?v=5.9.6',
-  './meta.js?v=5.9.6',
-  './ui.js?v=5.9.6',
+  './tailwind-static.css?v=5.9.7',
+  './styles.css?v=5.9.7',
+  './engine.js?v=5.9.7',
+  './meta.js?v=5.9.7',
+  './ui.js?v=5.9.7',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -109,7 +109,7 @@ self.addEventListener('fetch', (event) => {
     const rangeHeader = req.headers.get('range');
     event.respondWith((async () => {
       const cache = await caches.open(MEDIA_CACHE);
-      const cached = await cache.match('./assets/splash.mp4');
+      const cached = await cache.match('./assets/splash.mp4', { ignoreSearch: true });
       if (cached) {
         return rangeHeader ? serveCachedVideoRange(cached, rangeHeader) : cached;
       }
