@@ -600,3 +600,108 @@ html[data-motion="reduced"] *::after {
     max-width: 560px;
   }
 }
+
+/* v5.9b: Branded Heritage Dalal Street Splash Screen */
+#splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 32%, var(--felt-mid, #194737) 0%, var(--felt-deep, #12372A) 68%, #091C15 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+  cursor: pointer;
+}
+#splash-screen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.splash-card {
+  text-align: center;
+  padding: 28px 34px;
+  border-radius: 24px;
+  border: 2px solid rgba(197, 155, 67, 0.72);
+  background: rgba(18, 32, 26, 0.82);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  max-width: 310px;
+  width: 84vw;
+}
+.splash-crest {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #F2D68B 0%, #C59B43 58%, #8A641E 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  box-shadow: 0 8px 24px rgba(197, 155, 67, 0.45);
+}
+.splash-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #E2C070;
+}
+.splash-title {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 28px;
+  font-weight: 800;
+  color: #F7F2E7;
+  line-height: 1.1;
+  margin-top: 4px;
+}
+.splash-title span { color: #E2C070; }
+.splash-bar {
+  margin: 16px auto 10px;
+  height: 5px;
+  width: 170px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  border: 1px solid rgba(226, 192, 112, 0.3);
+}
+.splash-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #C59B43, #FFF2B2, #C59B43);
+  transform-origin: left center;
+  animation: splashLoad 0.65s ease-out forwards;
+}
+.splash-ver {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(247, 242, 231, 0.65);
+}
+@keyframes splashLoad {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(1); }
+}
+
+/* v5.9b: Short-Screen Landscape Modal Optimization (Phones ~360-520px tall) */
+@media (orientation: landscape) and (max-height: 540px) {
+  .modal-trade-slip {
+    max-width: 620px !important;
+    max-height: 94dvh !important;
+    overflow-y: auto !important;
+    border-radius: 18px !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+    margin-bottom: 6px !important;
+  }
+  .modal-showdown {
+    max-width: 640px !important;
+    max-height: 94dvh !important;
+    overflow-y: auto !important;
+    padding: 12px 16px !important;
+  }
+  .modal-gazette {
+    max-width: 600px !important;
+    max-height: 94dvh !important;
+    padding: 14px 20px 14px 30px !important;
+  }
+}

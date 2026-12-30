@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.9 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.9b PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -2635,8 +2635,13 @@ class GameEngine {
     let projShortPnL = 0;
     const rows = [];
 
+    // Pass 1: Stocks + Gold Bullion (track stock % moves for NIFTY 50 index projection)
+    let stockPctSum = 0;
+    let stockPctCount = 0;
+
     this.getTradeableIds().forEach(cid => {
       const comp = s.companies[cid];
+      if (!comp || comp.isIndex) return;
       const pos = p.positions[cid];
       const sig = signals[cid] || { sum: 0, count: 0, cards: [] };
       const role = this.getPlayerRole(p.idx, cid);
@@ -2653,7 +2658,6 @@ class GameEngine {
         deltaDisplay = totPct;
       } else if (!comp.suspended) {
         let handNet = sig.sum;
-        // If player holds Chairman/Director seat & has a negative own card, preview best own veto
         if (role && pos.shares > 0) {
           const neg = sig.cards.filter(d => d < 0).sort((a, b) => a - b);
           if (neg.length > 0) {
@@ -2662,7 +2666,8 @@ class GameEngine {
           }
         }
         const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
-        let netDelta = handNet + macroDelta;
+        const flashDelta = (s.currentFlashNews && s.currentFlashNews.companyId === cid) ? s.currentFlashNews.delta : 0;
+        let netDelta = handNet + macroDelta + flashDelta;
         if (comp.circuitBreaker && Math.abs(netDelta) > 15) {
           netDelta = Math.max(-15, Math.min(15, netDelta));
         }
@@ -2673,6 +2678,11 @@ class GameEngine {
           simClose = comp.price + netDelta;
         }
         deltaDisplay = netDelta;
+      }
+
+      if (!comp.isGold && comp.openPrice > 0) {
+        stockPctSum += (((insolvent ? 0 : simClose) - comp.openPrice) / comp.openPrice) * 100;
+        stockPctCount++;
       }
 
       const curVal = (pos?.shares || 0) * comp.price;
@@ -2690,6 +2700,7 @@ class GameEngine {
           name: comp.name,
           color: comp.color,
           isGold: !!comp.isGold,
+          isIndex: false,
           shares: pos?.shares || 0,
           nowPrice: comp.price,
           simPrice: insolvent ? 0 : simClose,
@@ -2701,6 +2712,35 @@ class GameEngine {
         });
       }
     });
+
+    // Pass 2: Project NIFTY 50 Index from simulated board average % move
+    if (s.config.niftyEnabled && s.companies.NIFTY) {
+      const nComp = s.companies.NIFTY;
+      const pos = p.positions.NIFTY;
+      const avgPct = stockPctCount > 0 ? Math.round(stockPctSum / stockPctCount) : 0;
+      const rawDelta = Math.round(((nComp.price * avgPct) / 100) / 5) * 5;
+      const simClose = Math.max(NIFTY_DEF.minPrice, nComp.price + rawDelta);
+      const curVal = (pos?.shares || 0) * nComp.price;
+      const simVal = (pos?.shares || 0) * simClose;
+      projEquity += simVal;
+      if ((pos?.shares || 0) > 0 || avgPct !== 0) {
+        rows.push({
+          id: 'NIFTY',
+          name: nComp.name,
+          color: nComp.color,
+          isGold: false,
+          isIndex: true,
+          shares: pos?.shares || 0,
+          nowPrice: nComp.price,
+          simPrice: simClose,
+          deltaDisplay: avgPct,
+          valDiff: simVal - curVal,
+          insolvent: false,
+          suspended: false,
+          vetoSaved: 0
+        });
+      }
+    }
 
     const marginInterest = (s.config.marginEnabled && p.loan > 0)
       ? Math.max(1000, Math.round((p.loan * MARGIN_INTEREST_RATE) / 1000) * 1000)

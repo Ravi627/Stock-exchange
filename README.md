@@ -1,13 +1,12 @@
-# Stock Exchange — Tabletop Edition (v5.9 PWA)
+# Stock Exchange — Tabletop Edition (v5.9b PWA — Complete Zero-CDN Offline Build)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian **Zephyr Stock Exchange** board game.
 
-## What's New in v5.9
-- **📱 Native-App Touch Lock:** Disables browser text selection, long-press Chrome search/context popups, pull-to-refresh, and double-tap zoom across the game shell (while keeping inputs/scratchpad editable).
-- **🖥️ Dual-Orientation Phone Landscape & Tablet Split-Screen:** Unlocks `manifest.json` orientation (`"any"`) and snaps automatically into a 2-column boardroom layout in landscape (Board + Gold/NIFTY on the left; Player Mats, Callout, and Dock on the right), plus an Android **Lock Landscape** button in `⚙️ Settings`.
-- **🏛️ Chairman Power (Dividend vs. Reinvest):** Free once-per-period boardroom action inside the Trade Slip — choose **💰 Dividend (+₹5/sh cash)** or **📈 Reinvest (+₹5 share price)**.
-- **🔄 Mid-Game Delisting & Fresh IPOs:** In 15–20 round and Endless matches, a company’s 2nd bankruptcy permanently delists it and IPOs a fresh ticker from the 30-stock bench at ₹25–₹40.
-- **🏭 Sector Synergy & 📈 NIFTY 50 Index:** Sector tags across all 30 stocks (+₹20K round-end Sector Dividend for holding 20K+ in 2+ same-sector stocks) + optional **NIFTY 50 Index** asset tracking board average %.
-- **📈 5-Round Price Sparklines & 📽️ Animated Net-Worth Race:** Inline SVG sparklines in the Trade Slip & Share Sheet + playable Endgame Net-Worth Race scrubber (`P0 → Final`).
-- **🗣️ Hinglish Quip Pack & 🌟 Prestige Loop:** Switch AI quips between *Classic*, *Hinglish*, and *Off* in Settings, and Prestige at LVL 10 (`★1, ★2…`) while keeping all unlocks permanently.
-- **🔗 Seeded Challenge Links & 📜 Action-Log Engine Prep:** Deterministic match seeds + silent `actionLog` for `v6.0` readiness + 1-tap WhatsApp Seeded Challenge URLs (`?c=...`).
+## What's New in v5.9b (Native-App Polish & Zero-CDN Offline)
+- **✨ Branded Heritage Launch Splash Screen:** Frame-0 Dalal Street brass emblem & gold shimmer boot veil with instant tap-to-skip (and instant dismiss in Reduced Motion).
+- **⚡ Zero-CDN Static CSS (`tailwind-static.css`):** Replaced Tailwind Play CDN with a compiled, locally cached static stylesheet (~25 KB) for instant cold boots and 100% zero-dependency offline execution.
+- **📱 Screen Wake Lock (`navigator.wakeLock`):** Automatically keeps your screen awake during active matches and Pass & Play Showdowns (toggleable in `⚙️ Settings`).
+- **⌨️ Desktop / Tablet Keyboard Shortcuts:** `1–8` (open stock Trade Slip), `G` (Gold), `N` (NIFTY 50), `Space` (Pass / Next Step), `P` (Pause), `S` (Share Sheet), `A` (ROI Analytics), `Esc` (close active modal).
+- **🔗 Lobby Seeded Challenge Link:** Generate and share a seeded friend challenge directly from the Floor tab before starting a game.
+- **📐 Short-Screen Landscape Modals:** Optimized horizontal Trade Slip, Showdown, and Gazette layouts on ~380px-tall phones in landscape.
+- **📈 NIFTY 50 in “My Hand Only” Simulator & Complete Rulebook Catch-Up** (covering Chairman Power, Sector Synergy, NIFTY 50, Delisting/IPO, and Hotkeys).

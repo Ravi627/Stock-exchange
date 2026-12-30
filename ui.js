@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.9 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.9b PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -955,6 +955,8 @@ const UI = {
       shell.classList.toggle('is-setup-screen', this.screen === 'setup');
       shell.classList.toggle('is-endgame-screen', this.screen === 'endgame');
     }
+    if (this.screen === 'play') WakeLockManager.acquire();
+    else WakeLockManager.release();
     const root = document.getElementById('app-root');
     const modalRoot = document.getElementById('modal-root');
 
@@ -1546,7 +1548,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Stock <span class="text-[#E2C070]">Exchange</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9 · ${s.selectedCompanies.length}-Stock · Auto-Saved</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9b · ${s.selectedCompanies.length}-Stock · Zero-CDN Offline</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -1747,7 +1749,10 @@ const UI = {
                     ? `<span class="text-white/55 text-[9.5px] py-0.5">Classic Rules</span>`
                     : activeChips.map(ch => `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/40 text-[#FFF3CE] font-bold">${ch}</button>`).join('')}
                 </div>
-                <button onclick="UI.resetSetupToDefault()" class="text-[9.5px] font-bold text-white/55 hover:text-rose-300 underline shrink-0">↺ Reset</button>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button onclick="UI.shareLobbyChallenge()" class="text-[9.5px] font-extrabold text-sky-300 hover:text-sky-200 underline" title="Share Seeded Friend Challenge Link & Play">🔗 Challenge</button>
+                  <button onclick="UI.resetSetupToDefault()" class="text-[9.5px] font-bold text-white/55 hover:text-rose-300 underline">↺ Reset</button>
+                </div>
               </div>
             </div>
           ` : this.setupTab === 'rules' ? `
@@ -2007,7 +2012,7 @@ const UI = {
 
     return `
       <div class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onclick="if(event.target===this) UI.closeTradeModal()">
-        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl px-4 pt-3.5 pb-4 pl-7 border-t-4 animate-slide-up shadow-2xl" style="border-top-color:${comp.color}">
+        <div class="modal-trade-slip ledger-paper w-full max-w-[440px] rounded-t-3xl px-4 pt-3.5 pb-4 pl-7 border-t-4 animate-slide-up shadow-2xl" style="border-top-color:${comp.color}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -2697,7 +2702,7 @@ const UI = {
             ${sim.rows.length === 0 ? `<div class="text-[10px] text-stone-500 text-center py-2">Hold shares or price cards to preview settlement impact.</div>` : sim.rows.map(r => `
               <div class="flex items-center justify-between text-[10px] font-mono-num px-2 py-1 rounded bg-white/85 border border-stone-900/10">
                 <div class="min-w-0 truncate pr-1">
-                  <span class="font-extrabold" style="color:${r.color}">${r.isGold ? '🥇GLD' : r.id}</span>
+                  <span class="font-extrabold" style="color:${r.color}">${r.isGold ? '🥇GLD' : r.isIndex ? '📈NFT' : r.id}</span>
                   ${r.shares > 0 ? `<span class="text-stone-600">(${formatShares(r.shares)})</span>` : `<span class="text-stone-400">(0)</span>`}
                   ${r.vetoSaved > 0 ? `<span class="text-[8.5px] text-amber-800 font-bold">⚖️−₹${r.vetoSaved}</span>` : ''}
                 </div>
@@ -2934,7 +2939,7 @@ const UI = {
 
     return `
       <div class="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs flex items-center justify-center p-3">
-        <div class="theme-showdown-card w-full max-w-[425px] rounded-2xl border-2 border-[#C59B43] p-4 shadow-2xl animate-pop-in">
+        <div class="modal-showdown theme-showdown-card w-full max-w-[425px] rounded-2xl border-2 border-[#C59B43] p-4 shadow-2xl animate-pop-in">
           <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-white/15">
             ${this.renderSpeedPills()}
             <div class="flex items-center gap-1">
@@ -3034,7 +3039,7 @@ const UI = {
     const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
     return `
       <div class="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3">
-        <div class="ledger-paper w-full max-w-[420px] max-h-[88dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+        <div class="modal-gazette ledger-paper w-full max-w-[420px] max-h-[88dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="text-center border-b-2 border-stone-900 pb-2">
             <div class="text-[9px] uppercase tracking-[0.25em] font-bold text-stone-600">End of Bargain Period ${s.period}</div>
             <h2 class="font-serif-heritage text-2xl font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
@@ -4191,9 +4196,9 @@ const UI = {
       { icon: '💰', title: '1. Goal & Net Worth', body: 'Finish with the highest <b>Net Worth = Liquid Cash + Share Value − Margin Debt</b> after the final Bargain Period (or hit ₹5 Cr in Endless Mode).' },
       { icon: '🃏', title: '2. Read Your 10-Card Secret Hand', body: 'Every round, each trader receives 10 private cards. Your <b>Hand Signal strip</b> sums your Bull (+₹) and Bear (−₹) cards per stock — buy stocks you hold Bull cards for, and dump or freeze Bear stocks!' },
       { icon: '🏛️', title: '3. Trading Turns & Floor Tape', body: 'You get 3 turns per round (2 in Blitz). Tap any wedge to buy/sell in <b>1K lots</b>. Watch the <b>📡 Floor Tape</b> — if 2 rivals pile into Tata Motors, they probably hold big Bull cards for it!' },
-      { icon: '👑', title: '4. Director (50K) & Chairman (100K)', body: 'Hold <b>50K+ shares</b> to become Director (veto 1 of your own cards at Showdown). Hold <b>100K+ shares</b> (top holder) to become Chairman and veto <b>ANY player’s card</b> — turning losses into blowouts.' },
-      { icon: '💥', title: '5. Showdown, Bankruptcy & Debentures', body: 'After Turn 3, every player’s price cards flip. Net change sets the new price. If a stock hits <b>₹0</b>, all shares wipe out and it resets to ₹20 — unless you vaulted a <b>🛡️ Debenture</b> to reclaim 100% of your cost!' },
-      { icon: '⚡', title: '6. Expansions, Bounties & Campaign', body: 'Add <b>🥇 Gold Bullion</b> (₹25 floor), <b>📰 Market News</b>, <b>🏦 Margin Loans</b> (10% round interest), and up to <b>6 Wild Cards</b> from the 18-card pool. Clear Bounties & the 8-Stage Campaign to unlock themes!' }
+      { icon: '👑', title: '4. Director, Chairman & Boardroom Power', body: 'Hold <b>50K+</b> = Director (veto 1 own card). Hold <b>100K+</b> top stake = Chairman (veto <b>ANY card</b>). Once per period inside the Trade Slip, Chairmen also use <b>🏛️ Boardroom Power</b>: pay <b>💰 ₹5/sh Dividend</b> to all holders OR <b>📈 Reinvest (+₹5 price)</b>!' },
+      { icon: '💥', title: '5. Showdown, Delisting/IPO & Debentures', body: 'After Turn 3, all price cards flip. If a stock hits <b>₹0</b>, shares wipe out and it resets to ₹20 (unless insured by a <b>🛡️ Debenture</b>). In <b>15–20 rnd & Endless</b> matches, a stock’s <b>2nd bankruptcy</b> delists it and launches a <b>🔄 Fresh IPO</b> from the 30-stock bench!' },
+      { icon: '⚡', title: '6. Sectors, NIFTY 50, Gold & Wilds', body: 'Hold <b>20K+ in 2+ same-sector stocks</b> for a <b>🏭 +₹20K Sector Dividend</b> each Gazette! Toggle <b>📈 NIFTY 50</b> (tracks board avg %), <b>🥇 Gold</b> (₹25 floor), <b>📰 Market/Flash News</b>, <b>🏦 Margin</b>, and up to <b>7 Wild Cards</b>.' }
     ];
     const ws = walkthroughSteps[this.walkthroughStep] || walkthroughSteps[0];
 
@@ -4234,10 +4239,10 @@ const UI = {
             </div>
           ` : this.rulesTab === 'rules' ? `
             <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
-              <p><b>1. Tables, 30 Stocks & 8 Scenarios:</b> Solo AI (5 tiers, 14 randomized bots), Pass & Play, or Hybrid. Choose 5–20 rounds, ₹1L–₹10L cash, and 2L/5L/10L share pools.</p>
-              <p><b>2. Precision Trade Slip:</b> Live <b>What-If Preview</b> shows your post-trade Avg Buy, lots left for Director/Chairman, and projected hand swing. Casual mode includes 1-step <b>↩ Undo</b>.</p>
-              <p><b>3. Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 own card). 100K+ top stake = Chairman (veto ANY card). Smart Trump modals show rival holdings before you play shared buffs.</p>
-              <p><b>4. Offline Career & Campaign:</b> Complete Bounties & the 8-Stage Campaign to earn Career XP and unlock Royal Navy, Vintage Sepia, and Gold Bullion Black table themes.</p>
+              <p><b>1. Tables, 30 Stocks & Seeded Links:</b> Solo AI (Adaptive 🦈 Syndicate & 👁️ Dalal God), Pass & Play, Hybrid, or <b>🔗 Seeded Friend Challenges</b> (identical card deals offline!). Rotate phone sideways for Landscape Split-Screen.</p>
+              <p><b>2. Chairman Power & Vetoes:</b> 50K+ = Director (veto 1 own card). 100K+ top stake = Chairman (veto ANY card + free 1/period <b>💰 Dividend ₹5/sh</b> vs. <b>📈 Reinvest +₹5</b> inside the Trade Slip).</p>
+              <p><b>3. Sectors, NIFTY 50 & Delisting/IPO:</b> Holding 20K+ in 2+ stocks of the same sector pays <b>🏭 +₹20K Sector Synergy</b>. Toggle <b>📈 NIFTY 50</b> (board avg index) and <b>🥇 Gold</b>. In 15–20 rnd / Endless games, a 2nd bust delists a stock for a <b>🔄 Fresh IPO</b>.</p>
+              <p><b>4. Desktop / Tablet Hotkeys:</b> Press <b>1–8</b> (stocks), <b>G</b> (Gold), <b>N</b> (NIFTY), <b>Space</b> (Pass / Next Step), <b>P</b> (Pause), <b>S</b> (Share Sheet), <b>A</b> (ROI), <b>Esc</b> (Close modal).</p>
             </div>
           ` : `
             <div class="space-y-3 text-xs">
@@ -4456,6 +4461,10 @@ const UI = {
             <button onclick="UI.toggleHaptics()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
               <span>📳 Haptic Feedback</span>
               <span class="font-mono-num ${Haptics.enabled ? 'text-emerald-700' : 'text-stone-400'}">${Haptics.enabled ? 'ON' : 'OFF'}</span>
+            </button>
+            <button onclick="UI.toggleWakeLock()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
+              <span>🔆 Keep Screen Awake (During Match)</span>
+              <span class="font-mono-num ${WakeLockManager.enabled ? 'text-emerald-700' : 'text-stone-400'}">${WakeLockManager.enabled ? 'ON' : 'OFF'}</span>
             </button>
             <button onclick="UI.toggleWedgeMarkers()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
               <span>👁️ Colorblind Wedge Symbols (● ▲ ■)</span>
@@ -5583,6 +5592,117 @@ const UI = {
     try { window.history.replaceState({}, '', window.location.pathname); } catch (e) {}
     this.render();
   },
+  toggleWakeLock() {
+    WakeLockManager.setEnabled(!WakeLockManager.enabled);
+    StorageManager.saveSettings({ wakeLock: WakeLockManager.enabled });
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  dismissSplash(immediate = false) {
+    const el = document.getElementById('splash-screen');
+    if (!el) return;
+    if (immediate) el.style.transition = 'opacity 0.15s ease, visibility 0.15s ease';
+    el.classList.add('is-hidden');
+  },
+  async shareLobbyChallenge() {
+    const s = this.setup;
+    if (s.selectedCompanies.length !== 6 && s.selectedCompanies.length !== 8) return;
+    SoundFX.playChipClack(); Haptics.tap();
+    if (DYNAMIC_PRESETS.includes(s.preset)) {
+      s.selectedCompanies = generatePresetCompanies(s.preset);
+    }
+    const seedStr = generateMatchSeedStr();
+    const maxSlots = StorageManager.getMaxWildSlots();
+    const cfg = {
+      seedStr,
+      mode: 'ai',
+      playerCount: s.playerCount,
+      difficulty: s.difficulty,
+      totalPeriods: s.totalPeriods,
+      turnsPerRound: s.turnsPerRound || 3,
+      startingCash: s.startingCash,
+      poolMode: s.poolMode,
+      activeCompanyIds: [...s.selectedCompanies],
+      wildPackEnabled: s.wildPackEnabled,
+      enabledWilds: [...s.enabledWilds].slice(0, maxSlots),
+      goldEnabled: !!s.goldEnabled,
+      niftyEnabled: !!s.niftyEnabled,
+      sectorSynergyEnabled: s.sectorSynergyEnabled !== false,
+      chairmanPowerEnabled: s.chairmanPowerEnabled !== false,
+      macroEnabled: !!s.macroEnabled,
+      marginEnabled: !!s.marginEnabled,
+      flashNewsEnabled: !!s.flashNewsEnabled,
+      blindClosingBell: !!s.blindClosingBell,
+      volatilityMult: s.volatilityMult || 1.0,
+      hostName: s.names[0] || 'Your Friend'
+    };
+    const url = ChallengeLinkHelper.encode(cfg);
+    const text = `🔗 Stock Exchange Seeded Challenge! Play my exact ${cfg.totalPeriods}-round deal & stocks (Seed ${seedStr}) offline and compare scorecards: ${url}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Stock Exchange Seeded Challenge', text, url }); } catch (e) {}
+    } else {
+      const copied = await ShareCardBuilder.copyToClipboard(text);
+      this.inviteStatus = copied ? `✓ Challenge Seed ${seedStr} copied — launching same deal!` : `Seed ${seedStr} ready!`;
+      if (!copied) ShareCardBuilder.openWhatsApp(text);
+    }
+    this.startNewGame({
+      ...cfg,
+      names: [...s.names],
+      avatars: [...s.avatars],
+      seats: Array.from({ length: cfg.playerCount }, (_, i) => ({
+        isAI: i > 0,
+        name: i === 0 ? (s.names[0] || 'You') : '',
+        avatar: s.avatars[i] || HUMAN_AVATARS[i % HUMAN_AVATARS.length],
+        aiDifficulty: cfg.difficulty
+      }))
+    });
+  },
+  handleGlobalKeydown(e) {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === 'Escape') {
+      let closed = false;
+      const flags = ['tradeModal', 'misclickModal', 'trumpModal', 'optionModal', 'intelModal', 'peekPlayerIdx'];
+      flags.forEach(f => { if (this[f] !== null && this[f] !== undefined) { this[f] = null; closed = true; } });
+      const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen'];
+      bools.forEach(b => { if (this[b]) { this[b] = false; closed = true; } });
+      if (this.comparePlayerIdx !== null) { this.comparePlayerIdx = null; closed = true; }
+      if (this.avatarPickerSeat !== null) { this.avatarPickerSeat = null; closed = true; }
+      if (closed) { e.preventDefault(); this.render(); }
+      return;
+    }
+
+    if (this.screen !== 'play' || !engine.state) return;
+    const s = engine.state;
+    const key = e.key.toLowerCase();
+
+    if (key === ' ') {
+      if (this.phase === 'showdown' || Playback.waitingForStep) {
+        e.preventDefault();
+        Playback.triggerNext();
+      } else if (this.phase === 'trading' && !this.tradeModal && !this.trumpModal) {
+        const viewer = this.getViewer();
+        const active = engine.getActivePlayer();
+        if (viewer && active && !active.isAI && active.idx === viewer.idx) {
+          e.preventDefault();
+          this.dispatchHumanAction({ type: 'PASS', playerIdx: viewer.idx });
+        }
+      }
+      return;
+    }
+    if (key === 'p') { e.preventDefault(); Playback.togglePause(); return; }
+    if (key === 's' && this.phase === 'trading') { e.preventDefault(); this.shareSheetOpen ? this.closeShareSheet() : this.openShareSheet(); return; }
+    if (key === 'a' && this.phase === 'trading') { e.preventDefault(); this.analyticsOpen ? this.closeAnalytics() : this.openAnalytics(); return; }
+    if (key === 'g' && this.phase === 'trading' && s.config.goldEnabled && s.companies.GOLD) { e.preventDefault(); this.openTradeModal('GOLD'); return; }
+    if (key === 'n' && this.phase === 'trading' && s.config.niftyEnabled && s.companies.NIFTY) { e.preventDefault(); this.openTradeModal('NIFTY'); return; }
+    if (/^[1-8]$/.test(key) && this.phase === 'trading') {
+      const idx = Number(key) - 1;
+      const cid = s.activeCompanyIds[idx];
+      if (cid) { e.preventDefault(); this.openTradeModal(cid); }
+    }
+  },
   acceptIncomingChallenge() {
     const ch = this.incomingChallenge;
     if (!ch) return;
@@ -6020,6 +6140,9 @@ window.addEventListener('DOMContentLoaded', () => {
   ThemeManager.apply(settings.theme);
   SoundFX.setPack(settings.soundPack || (settings.sound === false ? 'off' : 'classic'));
   QuipEngine.pack = settings.quipPack || 'classic';
+  WakeLockManager.setEnabled(settings.wakeLock !== false);
+  WakeLockManager.initVisibilityHook();
+  document.addEventListener('keydown', (e) => UI.handleGlobalKeydown(e));
   Haptics.enabled = settings.haptics !== false;
   UI.textSize = settings.textSize || 'md';
   UI.reducedMotion = !!settings.reducedMotion;
@@ -6059,4 +6182,6 @@ window.addEventListener('DOMContentLoaded', () => {
   } else {
     UI.render();
   }
+  const splashDelay = UI.reducedMotion ? 40 : 620;
+  setTimeout(() => UI.dismissSplash(UI.reducedMotion), splashDelay);
 });
