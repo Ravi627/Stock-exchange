@@ -400,3 +400,88 @@ button:not(:disabled):active {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* v5.8: 3 Unlockable Career Felt Themes */
+[data-theme="navy"] {
+  --bg-outer-top: #0B192C;
+  --bg-outer-bot: #050B14;
+  --felt-deep: #0F2544;
+  --felt-mid: #163661;
+  --felt-light: rgba(37, 86, 150, 0.52);
+  --felt-edge: rgba(12, 30, 56, 0.97);
+  --felt-wedge: #14325A;
+  --felt-ribbon: rgba(10, 24, 46, 0.92);
+  --felt-mat: rgba(18, 43, 78, 0.88);
+  --felt-mat-active: #1D4B8A;
+  --felt-dock: rgba(11, 28, 52, 0.97);
+  --felt-showdown: #10284A;
+  --felt-banner: #193E70;
+  --walnut: #172336;
+  --walnut-top: #1E2E47;
+  --walnut-bot: #0D1624;
+  --walnut-dock-top: #152236;
+  --walnut-dock-bot: #0A121F;
+  --board-frame: #0E1929;
+  --hub-fill: #162438;
+  --cream: #F5F7FA;
+  --cream-dark: #E2E8F0;
+  --ink: #0F172A;
+  --brass: #D4AF5A;
+  --brass-light: #F3D582;
+}
+
+[data-theme="sepia"] {
+  --bg-outer-top: #382819;
+  --bg-outer-bot: #1A120A;
+  --felt-deep: #3E2D1E;
+  --felt-mid: #543D28;
+  --felt-light: rgba(112, 83, 55, 0.52);
+  --felt-edge: rgba(54, 38, 24, 0.97);
+  --felt-wedge: #4D3824;
+  --felt-ribbon: rgba(41, 29, 19, 0.92);
+  --felt-mat: rgba(68, 50, 33, 0.88);
+  --felt-mat-active: #6E5034;
+  --felt-dock: rgba(49, 35, 22, 0.97);
+  --felt-showdown: #42301F;
+  --felt-banner: #5E452D;
+  --walnut: #2E1F13;
+  --walnut-top: #3F2C1B;
+  --walnut-bot: #21150C;
+  --walnut-dock-top: #2B1D11;
+  --walnut-dock-bot: #1B1109;
+  --board-frame: #24170D;
+  --hub-fill: #2E1F13;
+  --cream: #FBF4E4;
+  --cream-dark: #EFE2C4;
+  --ink: #291D12;
+  --brass: #C9963B;
+  --brass-light: #E8BE6B;
+}
+
+[data-theme="goldblack"] {
+  --bg-outer-top: #18140C;
+  --bg-outer-bot: #050402;
+  --felt-deep: #110F0A;
+  --felt-mid: #1C1810;
+  --felt-light: rgba(64, 52, 24, 0.52);
+  --felt-edge: rgba(12, 10, 6, 0.98);
+  --felt-wedge: #18140D;
+  --felt-ribbon: rgba(10, 8, 5, 0.95);
+  --felt-mat: rgba(24, 20, 12, 0.92);
+  --felt-mat-active: #332914;
+  --felt-dock: rgba(14, 12, 8, 0.98);
+  --felt-showdown: #15120B;
+  --felt-banner: #241E12;
+  --walnut: #1C170E;
+  --walnut-top: #292112;
+  --walnut-bot: #0F0C07;
+  --walnut-dock-top: #1C160C;
+  --walnut-dock-bot: #0A0804;
+  --board-frame: #17120A;
+  --hub-fill: #1E180D;
+  --cream: #FDF9EE;
+  --cream-dark: #EFE5C8;
+  --ink: #1C1608;
+  --brass: #E0B44A;
+  --brass-light: #FFE28A;
+}

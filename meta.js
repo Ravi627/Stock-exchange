@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.7b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8 PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -10,30 +10,190 @@
 // ========================================================================
 const THEMES = {
   emerald: {
-    id: 'emerald',
-    name: 'Heritage Emerald',
-    short: 'Emerald',
-    swatch: '#12372A',
-    accent: '#C59B43',
-    themeColor: '#261912'
+    id: 'emerald', name: 'Heritage Emerald', short: 'Emerald',
+    swatch: '#12372A', accent: '#C59B43', themeColor: '#261912', unlockRank: 1
   },
   burgundy: {
-    id: 'burgundy',
-    name: 'Royal Burgundy Club',
-    short: 'Burgundy',
-    swatch: '#471423',
-    accent: '#D4AF5A',
-    themeColor: '#220F11'
+    id: 'burgundy', name: 'Royal Burgundy Club', short: 'Burgundy',
+    swatch: '#471423', accent: '#D4AF5A', themeColor: '#220F11', unlockRank: 1
   },
   amoled: {
-    id: 'amoled',
-    name: 'Midnight Dalal Dark',
-    short: 'AMOLED',
-    swatch: '#000000',
-    accent: '#F3D582',
-    themeColor: '#05070A'
+    id: 'amoled', name: 'Midnight Dalal Dark', short: 'AMOLED',
+    swatch: '#000000', accent: '#F3D582', themeColor: '#05070A', unlockRank: 1
+  },
+  navy: {
+    id: 'navy', name: 'Royal Navy Exchange', short: 'Navy',
+    swatch: '#163661', accent: '#D4AF5A', themeColor: '#0B192C', unlockRank: 3
+  },
+  sepia: {
+    id: 'sepia', name: 'Vintage Sepia Ledger', short: 'Sepia',
+    swatch: '#543D28', accent: '#C9963B', themeColor: '#21150C', unlockRank: 6
+  },
+  goldblack: {
+    id: 'goldblack', name: 'Gold Bullion Black', short: 'Bullion',
+    swatch: '#292112', accent: '#FFE28A', themeColor: '#0F0C07', unlockRank: 9
   }
 };
+
+// ========================================================================
+// 1B. v5.8 BROKER CAREER RANKS (10 TIERS), 8-STAGE CAMPAIGN & BOUNTIES
+// ========================================================================
+const CAREER_RANKS = [
+  { rank: 1,  xp: 0,    icon: '🪪', title: 'Sub-Broker',         unlockTheme: null },
+  { rank: 2,  xp: 200,  icon: '📋', title: 'Floor Clerk',        unlockTheme: null },
+  { rank: 3,  xp: 500,  icon: '🔔', title: 'Ring Trader',        unlockTheme: 'navy' },
+  { rank: 4,  xp: 950,  icon: '📊', title: 'Jobber',             unlockTheme: null },
+  { rank: 5,  xp: 1550, icon: '⚡', title: 'Arbitrageur',        unlockTheme: null },
+  { rank: 6,  xp: 2300, icon: '🏦', title: 'Market Maker',       unlockTheme: 'sepia' },
+  { rank: 7,  xp: 3250, icon: '💼', title: 'Block Dealer',       unlockTheme: null },
+  { rank: 8,  xp: 4400, icon: '🦈', title: 'Syndicate Boss',     unlockTheme: null },
+  { rank: 9,  xp: 5800, icon: '👑', title: 'Dalal St. Legend',   unlockTheme: 'goldblack' },
+  { rank: 10, xp: 7500, icon: '🏛️', title: 'Dalal Street Mogul', unlockTheme: null }
+];
+
+const CAMPAIGN_STAGES = [
+  {
+    id: 1, icon: '🏛️', title: 'Dalal Street Debut', boss: 'Floor Warmup', xpReward: 150,
+    summary: '6 Classic Stocks · 4P · Casual AI · 6 Rnds · ₹5L',
+    config: {
+      mode: 'ai', playerCount: 4, difficulty: 'casual', totalPeriods: 6, turnsPerRound: 3,
+      startingCash: 500000, poolMode: 'classic', activeCompanyIds: [...COMPANY_PRESETS.classic6],
+      wildPackEnabled: false, enabledWilds: [], goldEnabled: false, macroEnabled: false, marginEnabled: false,
+      volatilityMult: 1.0, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 2, icon: '📰', title: 'Ring Road Rally', boss: 'Macro Waves', xpReward: 200,
+    summary: 'Balanced 8 · 5P · Dalal St. Pro · 8 Rnds · Macro ON',
+    config: {
+      mode: 'ai', playerCount: 5, difficulty: 'pro', totalPeriods: 8, turnsPerRound: 3,
+      startingCash: 500000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.balanced8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.classic6.ids], goldEnabled: false, macroEnabled: true, marginEnabled: false,
+      volatilityMult: 1.0, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 3, icon: '🥇', title: 'Safe-Haven Hedge', boss: 'Bullion & Macro', xpReward: 250,
+    summary: 'Balanced 8 · 5P · Dalal St. Pro · 8 Rnds · Gold + Macro',
+    config: {
+      mode: 'ai', playerCount: 5, difficulty: 'pro', totalPeriods: 8, turnsPerRound: 3,
+      startingCash: 500000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.balanced8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.tactical6.ids], goldEnabled: true, macroEnabled: true, marginEnabled: false,
+      volatilityMult: 1.0, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 4, icon: '🪙', title: 'Penny Stock Hustle', boss: '₹1L Micro-Cap Climb', xpReward: 300,
+    summary: 'Penny 8 · 6P · Dalal St. Pro · 10 Rnds · ₹1L + Margin',
+    config: {
+      mode: 'ai', playerCount: 6, difficulty: 'pro', totalPeriods: 10, turnsPerRound: 3,
+      startingCash: 100000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.penny8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.classic6.ids], goldEnabled: false, macroEnabled: false, marginEnabled: true,
+      volatilityMult: 1.0, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 5, icon: '⚡', title: 'Wild Card Warfare', boss: 'Big Bull Chaos', xpReward: 375,
+    summary: 'Tech & Digital 8 · 6P · Big Bull 🔥 · 8 Rnds · Chaos 6',
+    config: {
+      mode: 'ai', playerCount: 6, difficulty: 'bigbull', totalPeriods: 8, turnsPerRound: 3,
+      startingCash: 500000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.tech8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.chaos6.ids], goldEnabled: false, macroEnabled: true, marginEnabled: false,
+      volatilityMult: 1.25, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 6, icon: '📉', title: '2008 Bear Survival', boss: 'Market Meltdown', xpReward: 450,
+    summary: 'Balanced 8 · 6P · Big Bull 🔥 · Bear Deck · Gold+Macro+Margin',
+    config: {
+      mode: 'ai', playerCount: 6, difficulty: 'bigbull', totalPeriods: 8, turnsPerRound: 3,
+      startingCash: 500000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.balanced8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.tactical6.ids], goldEnabled: true, macroEnabled: true, marginEnabled: true,
+      volatilityMult: 1.0, bearTilt: true, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 7, icon: '🦈', title: 'Syndicate Takeover', boss: 'Syndicate Boardroom', xpReward: 550,
+    summary: 'Banking & Infra 8 · 6P · 🦈 Syndicate · 10 Rnds · ₹3L',
+    config: {
+      mode: 'ai', playerCount: 6, difficulty: 'syndicate', totalPeriods: 10, turnsPerRound: 3,
+      startingCash: 300000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.bankInfra8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.boardroom6.ids], goldEnabled: false, macroEnabled: true, marginEnabled: true,
+      volatilityMult: 1.0, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  },
+  {
+    id: 8, icon: '👁️', title: 'The Operator’s Gauntlet', boss: 'Dalal God Final Boss', xpReward: 750,
+    summary: 'Balanced 8 · 6P · 👁️ Dalal God · 10 Rnds · ₹1L · Full Expansions',
+    config: {
+      mode: 'ai', playerCount: 6, difficulty: 'dalalgod', totalPeriods: 10, turnsPerRound: 3,
+      startingCash: 100000, poolMode: 'deep', activeCompanyIds: [...COMPANY_PRESETS.balanced8],
+      wildPackEnabled: true, enabledWilds: [...WILD_DECK_PRESETS.chaos6.ids], goldEnabled: true, macroEnabled: true, marginEnabled: true,
+      volatilityMult: 1.25, bearTilt: false, bullTilt: false, endlessMode: false
+    }
+  }
+];
+
+const BOUNTY_DEFS = [
+  {
+    id: 'DIAMOND_HANDS', icon: '💎', title: 'Diamond Hands', xp: 120,
+    desc: 'Finish a match without selling any shares.',
+    check: (s, won, human) => !(s.matchMetrics?.humanSoldAnyShares)
+  },
+  {
+    id: 'SMALL_CAP_HUSTLER', icon: '🚀', title: 'Small-Cap Hustler', xp: 150,
+    desc: 'Win a match holding only Small-Cap stocks at Endgame.',
+    check: (s, won, human) => {
+      if (!won) return false;
+      const held = s.activeCompanyIds.filter(cid => (human.positions[cid]?.shares || 0) > 0);
+      return held.length > 0 && held.every(cid => s.companies[cid].tier === 'small');
+    }
+  },
+  {
+    id: 'SPLIT_MASTER', icon: '✂️', title: 'Split Master', xp: 140,
+    desc: 'Trigger a 2:1 Stock Split and finish #1.',
+    check: (s, won) => won && !!(s.matchMetrics?.humanTriggeredSplit)
+  },
+  {
+    id: 'BOARDROOM_BOSS', icon: '👑', title: 'Boardroom Boss', xp: 130,
+    desc: 'Hold 2 or more Chairman seats simultaneously.',
+    check: (s) => (s.matchMetrics?.maxSimultaneousChairmanships || 0) >= 2
+  },
+  {
+    id: 'CASH_CUSHION', icon: '💵', title: 'Cash Cushion', xp: 110,
+    desc: 'Win a match with ₹3,00,000+ cash on hand.',
+    check: (s, won, human) => won && human.cash >= 300000
+  },
+  {
+    id: 'BULLION_BARON', icon: '🥇', title: 'Bullion Baron', xp: 130,
+    desc: 'Finish a match holding ₹2,00,000+ in Gold Bullion.',
+    check: (s, won, human) => {
+      if (!s.config.goldEnabled || !s.companies.GOLD) return false;
+      return (human.positions.GOLD?.shares || 0) * s.companies.GOLD.price >= 200000;
+    }
+  },
+  {
+    id: 'VETO_SNIPER', icon: '⚖️', title: 'Veto Sniper', xp: 120,
+    desc: 'Execute at least 1 Showdown Veto and win.',
+    check: (s, won) => won && (s.matchMetrics?.humanVetoesCount || 0) >= 1
+  },
+  {
+    id: 'HIGH_ROLLER', icon: '🏛️', title: 'High Roller', xp: 140,
+    desc: 'Cross ₹25,00,000 Net Worth in a single match.',
+    check: (s, won, human, nw) => nw >= 2500000
+  },
+  {
+    id: 'COMEBACK_KID', icon: '🔥', title: 'Comeback Kid', xp: 150,
+    desc: 'Win a match after dipping below your starting cash.',
+    check: (s, won) => won && !!(s.matchMetrics?.dippedBelowStart)
+  },
+  {
+    id: 'BIG_BULL_HUNTER', icon: '🐂', title: 'Big Bull Hunter', xp: 160,
+    desc: 'Win a Solo match on Big Bull difficulty or higher.',
+    check: (s, won) => won && s.config.mode === 'ai' && (DIFFICULTY_META[s.config.difficulty]?.rank || 1) >= 3
+  }
+];
+const BOUNTY_MAP = Object.fromEntries(BOUNTY_DEFS.map(b => [b.id, b]));
 
 const ThemeManager = {
   current: 'emerald',
@@ -190,6 +350,7 @@ const StorageManager = {
   ACHIEVEMENTS_KEY: 'se_v55_achievements',
   DAILY_KEY:        'se_v55_daily_results',
   PRESETS_KEY:      'se_v56_house_presets',
+  PROGRESSION_KEY:  'se_v58_progression',
 
   // --- Settings (Theme, Haptics, Sound, Custom Player Names & Avatars) ---
   loadSettings() {
@@ -224,7 +385,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.7b',
+        version: '5.8',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -647,6 +808,145 @@ const StorageManager = {
     return list;
   },
 
+  // --- v5.8: Career XP, 10-Tier Rank, 8-Stage Campaign & Rotating Bounties ---
+  loadProgression() {
+    const defaultBounties = ['DIAMOND_HANDS', 'BOARDROOM_BOSS', 'CASH_CUSHION'];
+    const defaults = {
+      xp: 0,
+      campaignCleared: [],
+      activeBounties: defaultBounties,
+      bountiesCompleted: 0,
+      endlessBestPeriod: 0,
+      endlessBestNetWorth: 0
+    };
+    try {
+      const raw = localStorage.getItem(this.PROGRESSION_KEY);
+      if (!raw) return defaults;
+      const p = JSON.parse(raw);
+      const act = Array.isArray(p.activeBounties) && p.activeBounties.length === 3
+        ? p.activeBounties.filter(id => BOUNTY_MAP[id])
+        : defaultBounties;
+      while (act.length < 3) {
+        const next = BOUNTY_DEFS.find(b => !act.includes(b.id));
+        if (next) act.push(next.id); else break;
+      }
+      return {
+        ...defaults,
+        ...p,
+        campaignCleared: Array.isArray(p.campaignCleared) ? p.campaignCleared : [],
+        activeBounties: act
+      };
+    } catch (e) {
+      return defaults;
+    }
+  },
+
+  saveProgression(prog) {
+    try { localStorage.setItem(this.PROGRESSION_KEY, JSON.stringify(prog)); } catch (e) {}
+  },
+
+  getCareerRankInfo(xp = null) {
+    const totalXp = xp !== null ? xp : this.loadProgression().xp;
+    let cur = CAREER_RANKS[0];
+    let next = CAREER_RANKS[1] || null;
+    for (let i = 0; i < CAREER_RANKS.length; i++) {
+      if (totalXp >= CAREER_RANKS[i].xp) {
+        cur = CAREER_RANKS[i];
+        next = CAREER_RANKS[i + 1] || null;
+      }
+    }
+    const span = next ? Math.max(1, next.xp - cur.xp) : 1;
+    const pct = next ? Math.min(100, Math.round(((totalXp - cur.xp) / span) * 100)) : 100;
+    return { xp: totalXp, current: cur, next, pct };
+  },
+
+  isThemeUnlocked(themeId) {
+    const th = THEMES[themeId];
+    if (!th) return false;
+    const req = th.unlockRank || 1;
+    if (req <= 1) return true;
+    return this.getCareerRankInfo().current.rank >= req;
+  },
+
+  awardMatchProgression(state, { won, rank, roiPct, nw, awardsCount = 0 }) {
+    const prog = this.loadProgression();
+    const beforeRank = this.getCareerRankInfo(prog.xp).current.rank;
+    const human = state.players[0];
+
+    const diffMult = [1.0, 1.0, 1.2, 1.45, 1.75, 2.1][DIFFICULTY_META[state.config.difficulty]?.rank || 2] || 1.2;
+    let baseXp = 40 + (won ? 80 : rank === 2 ? 40 : 15) + Math.min(80, Math.max(0, Math.round(roiPct * 0.25))) + (awardsCount * 15);
+    let earnedXp = Math.round(baseXp * diffMult);
+
+    const completedBounties = [];
+    const remaining = [];
+    (prog.activeBounties || []).forEach(bid => {
+      const def = BOUNTY_MAP[bid];
+      if (def && def.check(state, won, human, nw)) {
+        completedBounties.push(def);
+        earnedXp += def.xp;
+        prog.bountiesCompleted = (prog.bountiesCompleted || 0) + 1;
+      } else if (def) {
+        remaining.push(bid);
+      }
+    });
+    const pool = BOUNTY_DEFS.map(b => b.id).filter(id => !remaining.includes(id) && !completedBounties.some(cb => cb.id === id));
+    while (remaining.length < 3 && pool.length > 0) {
+      const pickIdx = Math.floor(Math.random() * pool.length);
+      remaining.push(pool.splice(pickIdx, 1)[0]);
+    }
+    while (remaining.length < 3) {
+      const fallback = BOUNTY_DEFS.find(b => !remaining.includes(b.id));
+      if (fallback) remaining.push(fallback.id); else break;
+    }
+    prog.activeBounties = remaining;
+
+    let campaignClearedStage = null;
+    if (won && state.config.campaignStageId) {
+      const stId = Number(state.config.campaignStageId);
+      const stDef = CAMPAIGN_STAGES.find(st => st.id === stId);
+      if (stDef) {
+        const firstClear = !prog.campaignCleared.includes(stId);
+        if (firstClear) {
+          prog.campaignCleared.push(stId);
+          prog.campaignCleared.sort((a, b) => a - b);
+          earnedXp += stDef.xpReward;
+        }
+        campaignClearedStage = { ...stDef, firstClear };
+      }
+    }
+
+    if (state.config.endlessMode) {
+      if (state.period > (prog.endlessBestPeriod || 0)) prog.endlessBestPeriod = state.period;
+      if (nw > (prog.endlessBestNetWorth || 0)) prog.endlessBestNetWorth = Math.round(nw);
+    }
+
+    prog.xp += earnedXp;
+    this.saveProgression(prog);
+
+    const afterInfo = this.getCareerRankInfo(prog.xp);
+    const leveledUp = afterInfo.current.rank > beforeRank;
+    const newlyUnlockedThemes = [];
+    if (leveledUp) {
+      CAREER_RANKS.forEach(r => {
+        if (r.rank > beforeRank && r.rank <= afterInfo.current.rank && r.unlockTheme && THEMES[r.unlockTheme]) {
+          newlyUnlockedThemes.push(THEMES[r.unlockTheme]);
+        }
+      });
+    }
+
+    return {
+      earnedXp,
+      totalXp: prog.xp,
+      beforeRank,
+      afterRank: afterInfo.current.rank,
+      rankObj: afterInfo.current,
+      leveledUp,
+      newlyUnlockedThemes,
+      completedBounties,
+      campaignClearedStage
+    };
+  },
+
   resetAllProgress() {
     try {
       [
@@ -656,7 +956,8 @@ const StorageManager = {
         this.RECORDS_KEY,
         this.ACHIEVEMENTS_KEY,
         this.DAILY_KEY,
-        this.PRESETS_KEY
+        this.PRESETS_KEY,
+        this.PROGRESSION_KEY
       ].forEach(k => localStorage.removeItem(k));
       return true;
     } catch (e) {
@@ -669,7 +970,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.7b',
+        version: '5.8',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -678,7 +979,8 @@ const StorageManager = {
           records: this.loadRecords(),
           achievements: this.loadAchievements(),
           dailyResults: this.loadDailyResults(),
-          housePresets: this.loadHousePresets()
+          housePresets: this.loadHousePresets(),
+          progression: this.loadProgression()
         }
       };
       const fname = `stock_exchange_full_profile_${getLocalDateKey()}.json`;
@@ -712,6 +1014,7 @@ const StorageManager = {
       if (d.achievements && typeof d.achievements === 'object') localStorage.setItem(this.ACHIEVEMENTS_KEY, JSON.stringify(d.achievements));
       if (d.dailyResults && typeof d.dailyResults === 'object') localStorage.setItem(this.DAILY_KEY, JSON.stringify(d.dailyResults));
       if (Array.isArray(d.housePresets)) localStorage.setItem(this.PRESETS_KEY, JSON.stringify(d.housePresets));
+      if (d.progression && typeof d.progression === 'object') localStorage.setItem(this.PROGRESSION_KEY, JSON.stringify(d.progression));
       return true;
     } catch (e) {
       return false;
@@ -1192,7 +1495,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.7b`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.8`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1278,7 +1581,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.7.1',
+  APP_VERSION: '5.8.0',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1371,7 +1674,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.7b)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.8)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

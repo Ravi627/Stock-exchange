@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.7b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8 PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -34,6 +34,7 @@ const UI = {
     volatilityMult: 1.0,
     bearTilt: false,
     bullTilt: false,
+    endlessMode: false,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
     avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
     seatTypes: [false, true, true, true, true, true, true, true],
@@ -95,6 +96,9 @@ const UI = {
   resetConfirmStage: 0,     // 0 | 1 (double confirm Career Reset in HoF)
   wildLimitNotice: '',
   inviteStatus: '',
+  campaignOpen: false,
+  themeLockNotice: '',
+  endgameProgression: null,
 
   // Showdown & Gazette
   showdown: null,
@@ -156,6 +160,9 @@ const UI = {
       volatilityMult: this.setup.volatilityMult || 1.0,
       bearTilt: !!this.setup.bearTilt,
       bullTilt: !!this.setup.bullTilt,
+      endlessMode: !!this.setup.endlessMode,
+      endlessTarget: 50000000,
+      campaignStageId: null,
       names: [...this.setup.names],
       avatars: [...this.setup.avatars],
       seats: this.buildSeatsFromSetup(),
@@ -735,9 +742,13 @@ const UI = {
     this.render();
   },
 
-  nextAfterGazette() {
+  nextAfterGazette(forceEnd = false) {
     const s = engine.state;
-    if (s.period >= s.config.totalPeriods) {
+    const h0 = s.players[0];
+    const h0Nw = h0 ? engine.getPlayerNetWorth(h0) : 0;
+    const endlessDone = !!s.config.endlessMode && (forceEnd || h0Nw >= (s.config.endlessTarget || 50000000) || h0Nw <= 0);
+    const normalDone = !s.config.endlessMode && s.period >= s.config.totalPeriods;
+    if (normalDone || endlessDone) {
       const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
       const human = s.players[0];
       const rank = ranked.findIndex(p => p.idx === human.idx) + 1;
@@ -810,6 +821,17 @@ const UI = {
         AchievementEngine.checkEndgame(s, won);
       }
 
+      const awardsList = engine.computeMatchAwards();
+      const humanAwards = awardsList.filter(a => a.playerName === human.name).length;
+      const endlessVictory = !!s.config.endlessMode && nw >= (s.config.endlessTarget || 50000000);
+      this.endgameProgression = StorageManager.awardMatchProgression(s, {
+        won: endlessVictory || won,
+        rank,
+        roiPct,
+        nw,
+        awardsCount: humanAwards
+      });
+
       StorageManager.clearActive();
       this.copyStatus = '';
       this.shareStatus = '';
@@ -855,6 +877,7 @@ const UI = {
       if (this.avatarPickerSeat !== null) setupModals += this.renderAvatarPickerModal();
       if (this.recapOpen && engine.state) setupModals += this.renderRecapModal();
       if (this.setupGuideOpen) setupModals += this.renderSetupGuideModal();
+      if (this.campaignOpen) setupModals += this.renderCampaignModal();
       modalRoot.innerHTML = setupModals;
       return;
     }
@@ -978,6 +1001,18 @@ const UI = {
         </div>
         <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
       </div>
+
+      ${s.config.endlessMode ? `
+        <div class="px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
+          <span class="font-extrabold text-indigo-200">♾️ ENDLESS · Wave ${Math.floor((s.period - 1) / 5) + 1} (${(1 + Math.min(1.0, Math.floor((s.period - 1) / 5) * 0.25)).toFixed(2)}× Vol)</span>
+          <span class="font-mono-num font-bold text-[#FFE58F]">Goal: ${formatINR(engine.getPlayerNetWorth(viewer), true)} / ₹5 Cr</span>
+        </div>
+      ` : s.config.campaignStageId ? `
+        <div class="px-3 py-1 bg-purple-950/90 border-b border-purple-400/45 flex items-center justify-between gap-2 text-[10px]">
+          <span class="font-extrabold text-purple-200">🏆 Campaign Stage ${s.config.campaignStageId}/8 · ${CAMPAIGN_STAGES.find(c => c.id === s.config.campaignStageId)?.title || ''}</span>
+          <span class="font-mono-num text-purple-200/80">Finish #1 to Clear</span>
+        </div>
+      ` : ''}
 
       ${s.config.macroEnabled && s.currentMacro ? `
         <div class="px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
@@ -1337,6 +1372,7 @@ const UI = {
       s.goldEnabled ? '🥇 Gold' : null,
       s.macroEnabled ? '📰 Macro' : null,
       s.marginEnabled ? '🏦 Margin' : null,
+      s.endlessMode ? '♾️ Endless' : null,
       s.coachEnabled ? '🎓 Coach' : null,
       s.wildPackEnabled ? `⚡ ${s.enabledWilds.length} Wilds` : null
     ].filter(Boolean);
@@ -1354,7 +1390,7 @@ const UI = {
           <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
-              v5.7b · 24 Stocks & 18 Wilds
+              v5.8 · Career & Campaign
             </span>
             <div class="flex items-center gap-1">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
@@ -1374,9 +1410,14 @@ const UI = {
               <p class="text-[10px] text-[#F7F2E7]/70 mt-0.5">Dalal Street Tabletop · ${s.selectedCompanies.length}-Stock ${s.selectedCompanies.length === 8 ? 'Octagon' : 'Hexagon'}</p>
             </div>
             <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl border border-white/15 shrink-0" title="Table Felt Theme">
-              ${Object.values(THEMES).map(th => `
-                <button onclick="UI.setTheme('${th.id}')" title="${th.name}" class="w-5 h-5 rounded-full border-2 transition-transform ${ThemeManager.current === th.id ? 'border-[#E2C070] scale-110' : 'border-white/30 opacity-75'}" style="background:${th.swatch}"></button>
-              `).join('')}
+              ${Object.values(THEMES).map(th => {
+                const unlocked = StorageManager.isThemeUnlocked(th.id);
+                return `
+                  <button onclick="UI.setTheme('${th.id}')" title="${th.name}${unlocked ? '' : ` (Unlocks Rank ${th.unlockRank})`}" class="relative w-5 h-5 rounded-full border-2 transition-transform flex items-center justify-center text-[8px] ${ThemeManager.current === th.id ? 'border-[#E2C070] scale-110' : unlocked ? 'border-white/30 opacity-85' : 'border-white/15 opacity-45'}" style="background:${th.swatch}">
+                    ${unlocked ? '' : '🔒'}
+                  </button>
+                `;
+              }).join('')}
             </div>
           </div>
 
@@ -1398,6 +1439,53 @@ const UI = {
           ${PWAManager.updateStatus ? `<div class="px-3 py-1.5 rounded-xl bg-sky-950/90 border border-sky-400/50 text-sky-100 text-[10.5px] font-semibold">${PWAManager.updateStatus}</div>` : ''}
 
           ${this.inviteStatus ? `<div class="px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 text-[10.5px] font-semibold">${this.inviteStatus}</div>` : ''}
+
+          ${this.themeLockNotice ? `<div class="px-3 py-1.5 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[10px] font-bold">${this.themeLockNotice}</div>` : ''}
+
+          <!-- 🎖️ Broker Career Rank (XP Ladder) + 8-Stage Campaign Launcher (v5.8) -->
+          ${(() => {
+            const prog = StorageManager.loadProgression();
+            const rInfo = StorageManager.getCareerRankInfo(prog.xp);
+            const activeBounties = (prog.activeBounties || []).map(id => BOUNTY_MAP[id]).filter(Boolean);
+            return `
+              <div class="rounded-xl p-2.5 bg-gradient-to-r from-[#241B12]/95 to-[#162D24]/95 border border-[#C59B43]/65 space-y-2 shadow">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-sm">${rInfo.current.icon}</span>
+                      <span class="text-[11px] font-extrabold text-[#FFF3CE] truncate">Rank ${rInfo.current.rank} · ${rInfo.current.title}</span>
+                    </div>
+                    <div class="mt-1 h-1.5 w-full rounded-full bg-black/45 overflow-hidden border border-white/10">
+                      <div class="h-full bg-gradient-to-r from-[#C59B43] to-[#FFE58F]" style="width:${rInfo.pct}%"></div>
+                    </div>
+                    <div class="mt-0.5 text-[9px] font-mono-num text-white/65">
+                      ${rInfo.next ? `${rInfo.xp.toLocaleString('en-IN')} / ${rInfo.next.xp.toLocaleString('en-IN')} XP${rInfo.next.unlockTheme ? ` · Next unlocks 🎨 ${THEMES[rInfo.next.unlockTheme].short}` : ''}` : `${rInfo.xp.toLocaleString('en-IN')} XP · MAX RANK`}
+                    </div>
+                  </div>
+                  <button onclick="UI.openCampaign()" class="btn-brass px-2.5 py-2 rounded-xl text-[10px] font-extrabold uppercase shrink-0 text-center leading-tight">
+                    🏆 Campaign<br/><span class="font-mono-num text-[9px] opacity-90">${prog.campaignCleared.length}/8 Clear</span>
+                  </button>
+                </div>
+
+                <!-- 🎯 3 Rotating Match Bounties -->
+                <div class="pt-1.5 border-t border-white/10">
+                  <div class="flex items-center justify-between text-[9px] uppercase font-extrabold text-[#E2C070] mb-1">
+                    <span>🎯 Active Bounties (Complete in Any Match)</span>
+                    <span class="font-mono-num text-emerald-300">${prog.bountiesCompleted || 0} Done</span>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1">
+                    ${activeBounties.map(b => `
+                      <div class="p-1.5 rounded-lg bg-black/30 border border-white/10" title="${b.desc}">
+                        <div class="text-[9.5px] font-extrabold text-white truncate">${b.icon} ${b.title}</div>
+                        <div class="text-[8px] text-white/65 leading-tight line-clamp-2 mt-0.5">${b.desc}</div>
+                        <div class="text-[8.5px] font-mono-num font-extrabold text-emerald-300 mt-0.5">+${b.xp} XP</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
 
           <!-- 🎓 Front-and-Center Coach & Setup Guided Tour Bar (Auto-highlighted for newcomers) -->
           <div class="rounded-xl px-2.5 py-2 ${StorageManager.loadStats().gamesPlayed === 0 ? 'bg-gradient-to-r from-sky-900/95 to-indigo-950/95 border-2 border-sky-400/80 shadow-lg' : 'bg-black/25 border border-sky-400/35'} flex items-center justify-between gap-2">
@@ -1631,6 +1719,14 @@ const UI = {
                     <div class="text-[9.5px] text-white/65">Borrow up to 50% equity · 10% interest · Margin-call risk</div>
                   </div>
                   <button onclick="UI.setSetup('marginEnabled', ${!s.marginEnabled})" class="toggle-pill ${s.marginEnabled ? 'is-on-emerald' : ''}" aria-label="Toggle Margin Loans"></button>
+                </div>
+
+                <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold text-indigo-200">♾️ Endless Bull/Bear Mode</div>
+                    <div class="text-[9.5px] text-white/65">Play past Period 10 until ₹5 Cr target or bust · Volatility ramps every 5 rnds</div>
+                  </div>
+                  <button onclick="UI.setSetup('endlessMode', ${!s.endlessMode})" class="toggle-pill ${s.endlessMode ? 'is-on-purple' : ''}" aria-label="Toggle Endless Mode"></button>
                 </div>
 
                 <div class="flex items-center justify-between py-1 border-b border-white/10 gap-2">
@@ -2891,9 +2987,34 @@ const UI = {
             <div class="text-[10px] uppercase font-extrabold text-stone-500 mb-1">Leaderboard</div>
             ${ranked.map((p, i) => `<div class="flex items-center justify-between text-xs py-0.5"><span class="font-bold">#${i + 1} ${p.icon} ${p.name}</span><span class="font-mono-num font-extrabold text-[#194737]">${formatINR(engine.getPlayerNetWorth(p), true)}</span></div>`).join('')}
           </div>
-          <button onclick="UI.nextAfterGazette()" class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase">
-            ${s.period >= s.config.totalPeriods ? 'Crown Dalal Street Tycoon →' : `Deal Period ${s.period + 1} Cards →`}
-          </button>
+          ${(() => {
+            const h0 = s.players[0];
+            const h0Nw = h0 ? engine.getPlayerNetWorth(h0) : 0;
+            const target = s.config.endlessTarget || 50000000;
+            if (s.config.endlessMode) {
+              if (h0Nw >= target) {
+                return `<button onclick="UI.nextAfterGazette(true)" class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase">🏆 ₹5 Cr Target Hit — Claim Endless Victory →</button>`;
+              }
+              if (h0Nw <= 0) {
+                return `<button onclick="UI.nextAfterGazette(true)" class="mt-4 w-full py-3 rounded-xl bg-rose-700 text-white font-extrabold text-xs uppercase">💥 Wiped Out — View Final Ledger →</button>`;
+              }
+              return `
+                <div class="mt-4 space-y-1.5">
+                  <button onclick="UI.nextAfterGazette(false)" class="btn-brass w-full py-3 rounded-xl font-extrabold text-xs uppercase">
+                    ♾️ Deal Period ${s.period + 1} (Wave ${Math.floor(s.period / 5) + 1}) →
+                  </button>
+                  <button onclick="UI.nextAfterGazette(true)" class="w-full py-2 rounded-xl bg-stone-900/12 text-stone-800 font-extrabold text-[11px]">
+                    💰 Cash Out & Retire Now (${formatINR(h0Nw, true)})
+                  </button>
+                </div>
+              `;
+            }
+            return `
+              <button onclick="UI.nextAfterGazette()" class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase">
+                ${s.period >= s.config.totalPeriods ? 'Crown Dalal Street Tycoon →' : `Deal Period ${s.period + 1} Cards →`}
+              </button>
+            `;
+          })()}
         </div>
       </div>
     `;
@@ -2967,6 +3088,32 @@ const UI = {
           ${unlockedNow.length > 0 ? `
             <div class="mt-2 flex flex-wrap gap-1">
               ${unlockedNow.map(b => `<span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#FFF3CE] text-[9.5px] font-extrabold">${b.icon} ${b.title}</span>`).join('')}
+            </div>
+          ` : ''}
+
+          ${this.endgameProgression ? `
+            <div class="mt-2.5 p-2.5 rounded-xl bg-gradient-to-r from-[#194737]/12 to-[#C59B43]/18 border border-[#C59B43]/60 space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-extrabold text-[#1C1917]">${this.endgameProgression.rankObj.icon} Rank ${this.endgameProgression.afterRank} · ${this.endgameProgression.rankObj.title}</span>
+                <span class="font-mono-num font-extrabold text-emerald-800">+${this.endgameProgression.earnedXp} XP</span>
+              </div>
+              ${this.endgameProgression.leveledUp ? `
+                <div class="px-2 py-1 rounded-lg bg-[#194737] text-[#FFE58F] text-[10.5px] font-extrabold">
+                  🎉 RANK UP! Promoted to ${this.endgameProgression.rankObj.title}!
+                  ${this.endgameProgression.newlyUnlockedThemes.length > 0 ? ` · Unlocked 🎨 ${this.endgameProgression.newlyUnlockedThemes.map(t => t.name).join(', ')}!` : ''}
+                </div>
+              ` : ''}
+              ${this.endgameProgression.completedBounties.length > 0 ? `
+                <div class="text-[10.5px] font-bold text-emerald-900">
+                  🎯 Bounties Cleared: ${this.endgameProgression.completedBounties.map(b => `${b.icon} ${b.title} (+${b.xp} XP)`).join(' · ')}
+                </div>
+              ` : ''}
+              ${this.endgameProgression.campaignClearedStage ? `
+                <div class="px-2 py-1.5 rounded-lg bg-purple-900 text-purple-50 text-[10.5px] font-extrabold flex items-center justify-between gap-2">
+                  <span>🏆 Stage ${this.endgameProgression.campaignClearedStage.id} Cleared!${this.endgameProgression.campaignClearedStage.firstClear ? ` (+${this.endgameProgression.campaignClearedStage.xpReward} XP)` : ''}</span>
+                  ${this.endgameProgression.campaignClearedStage.id < 8 ? `<button onclick="UI.startCampaignStage(${this.endgameProgression.campaignClearedStage.id + 1})" class="px-2 py-0.5 rounded bg-[#E2C070] text-[#1C1917] text-[9.5px] font-extrabold">Stage ${this.endgameProgression.campaignClearedStage.id + 1} →</button>` : ''}
+                </div>
+              ` : ''}
             </div>
           ` : ''}
 
@@ -3309,12 +3456,15 @@ const UI = {
             <div class="p-2.5 rounded-xl bg-white/80 border border-stone-900/15">
               <div class="text-[9.5px] uppercase font-extrabold text-stone-500 mb-1.5">🎨 Table Felt Theme</div>
               <div class="grid grid-cols-3 gap-1.5">
-                ${Object.values(THEMES).map(th => `
-                  <button onclick="UI.setTheme('${th.id}')" class="py-1.5 px-1.5 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 border ${ThemeManager.current === th.id ? 'bg-[#1C1917] text-[#E2C070] border-[#C59B43]' : 'bg-white text-stone-800 border-stone-900/15'}">
-                    <span class="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0" style="background:${th.swatch}"></span>
-                    ${th.short}
-                  </button>
-                `).join('')}
+                ${Object.values(THEMES).map(th => {
+                  const unlocked = StorageManager.isThemeUnlocked(th.id);
+                  return `
+                    <button onclick="UI.setTheme('${th.id}')" class="py-1.5 px-1.5 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 border ${ThemeManager.current === th.id ? 'bg-[#1C1917] text-[#E2C070] border-[#C59B43]' : unlocked ? 'bg-white text-stone-800 border-stone-900/15' : 'bg-stone-200/70 text-stone-500 border-stone-900/10 opacity-75'}">
+                      <span class="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0" style="background:${th.swatch}"></span>
+                      ${unlocked ? th.short : `🔒 R${th.unlockRank}`}
+                    </button>
+                  `;
+                }).join('')}
               </div>
             </div>
 
@@ -3648,6 +3798,26 @@ const UI = {
           ` : `
             <!-- Personal Trader Profile & Achievements -->
             <div class="mt-3 space-y-2.5">
+              ${(() => {
+                const prog = StorageManager.loadProgression();
+                const rInfo = StorageManager.getCareerRankInfo(prog.xp);
+                return `
+                  <div class="p-2.5 rounded-xl bg-gradient-to-r from-[#194737] to-[#23392E] text-[#F7F2E7] border border-[#C59B43] space-y-1">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-extrabold">${rInfo.current.icon} Rank ${rInfo.current.rank} · ${rInfo.current.title}</span>
+                      <span class="text-[10px] font-mono-num text-[#FFE58F] font-extrabold">${rInfo.xp.toLocaleString('en-IN')} XP</span>
+                    </div>
+                    <div class="h-1.5 rounded-full bg-black/40 overflow-hidden">
+                      <div class="h-full bg-[#E2C070]" style="width:${rInfo.pct}%"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[9.5px] font-mono-num text-white/80">
+                      <span>🏆 Campaign: ${prog.campaignCleared.length}/8</span>
+                      <span>🎯 Bounties: ${prog.bountiesCompleted || 0}</span>
+                      <span>♾️ Endless Best: P${prog.endlessBestPeriod || 0}</span>
+                    </div>
+                  </div>
+                `;
+              })()}
               <div class="grid grid-cols-4 gap-1.5 font-mono-num text-center">
                 <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15">
                   <div class="text-[8px] uppercase font-bold text-stone-500">Win Rate</div>
@@ -3814,7 +3984,7 @@ const UI = {
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeHowToPlay()">
         <div class="ledger-paper w-full max-w-[424px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.7b</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.8</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
           <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-900/10 mb-3">
@@ -3935,6 +4105,53 @@ const UI = {
               🎓 Apply Beginner Setup & Start with Coach →
             </button>
             <div class="text-[9.5px] text-stone-600 text-center mt-1">6 Classic Stocks · Casual AI (Undo) · Period 1 Floor Coach ON</div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.8: 8-STAGE DALAL STREET CAMPAIGN MODAL ---
+  renderCampaignModal() {
+    const prog = StorageManager.loadProgression();
+    const cleared = prog.campaignCleared || [];
+    const maxCleared = cleared.length > 0 ? Math.max(...cleared) : 0;
+
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeCampaign()">
+        <div class="ledger-paper w-full max-w-[424px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between border-b-2 border-stone-900/20 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Offline Boss Ladder (${cleared.length}/8 Cleared)</div>
+              <h2 class="font-serif-heritage text-xl font-extrabold text-[#1C1917]">🏆 Dalal Street Campaign</h2>
+            </div>
+            <button onclick="UI.closeCampaign()" class="w-8 h-8 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
+          </div>
+          <p class="mt-2 text-[11px] text-stone-700">Finish <b>#1</b> in each handcrafted stage to unlock the next boss and bank huge first-clear Career XP bonuses.</p>
+
+          <div class="mt-3 space-y-2">
+            ${CAMPAIGN_STAGES.map(st => {
+              const isCleared = cleared.includes(st.id);
+              const isUnlocked = st.id === 1 || st.id <= maxCleared + 1;
+              return `
+                <div class="p-2.5 rounded-xl border ${isCleared ? 'bg-emerald-50/90 border-emerald-600/50' : isUnlocked ? 'bg-white/90 border-[#C59B43]' : 'bg-stone-200/60 border-stone-900/10 opacity-60'}">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-extrabold text-[#1C1917] truncate">
+                        ${st.icon} Stage ${st.id}: ${st.title}
+                        ${isCleared ? `<span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-700 text-white text-[8.5px]">✓ CLEAR</span>` : ''}
+                      </div>
+                      <div class="text-[10px] font-semibold text-stone-600">${st.summary}</div>
+                      <div class="text-[9.5px] font-mono-num font-bold text-[#9A6E1C] mt-0.5">Boss: ${st.boss} · First-Clear +${st.xpReward} XP</div>
+                    </div>
+                    <button onclick="UI.startCampaignStage(${st.id})" ${!isUnlocked ? 'disabled' : ''}
+                      class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase ${isUnlocked ? 'bg-[#194737] text-white shadow' : 'bg-stone-300 text-stone-500'}">
+                      ${!isUnlocked ? '🔒 Locked' : isCleared ? 'Replay' : 'Play →'}
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       </div>
@@ -4248,6 +4465,7 @@ const UI = {
       volatilityMult: 1.0,
       bearTilt: false,
       bullTilt: false,
+      endlessMode: false,
       names: savedNames,
       avatars: savedAvatars,
       seatTypes: [false, true, true, true, true, true, true, true],
@@ -4321,10 +4539,43 @@ const UI = {
     this.render();
   },
   setTheme(themeId) {
+    const th = THEMES[themeId];
+    if (th && !StorageManager.isThemeUnlocked(themeId)) {
+      const msg = `🔒 ${th.name} unlocks at Career Rank ${th.unlockRank}! Play matches & Bounties to earn XP.`;
+      this.themeLockNotice = msg;
+      this.matchMenuStatus = msg;
+      Haptics.error();
+      this.render();
+      setTimeout(() => { this.themeLockNotice = ''; if (this.screen === 'setup') this.render(); }, 3200);
+      return;
+    }
+    this.themeLockNotice = '';
     ThemeManager.apply(themeId);
     StorageManager.saveSettings({ theme: themeId });
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
+  },
+  openCampaign() { this.campaignOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeCampaign() { this.campaignOpen = false; this.render(); },
+  startCampaignStage(stageId) {
+    const st = CAMPAIGN_STAGES.find(c => c.id === stageId);
+    if (!st) return;
+    this.campaignOpen = false;
+    const cfg = {
+      ...st.config,
+      campaignStageId: st.id,
+      scenarioId: 'classic',
+      coachEnabled: false,
+      names: [...this.setup.names],
+      avatars: [...this.setup.avatars],
+      seats: Array.from({ length: st.config.playerCount }, (_, i) => ({
+        isAI: i > 0,
+        name: i === 0 ? (this.setup.names[0] || 'You') : '',
+        avatar: this.setup.avatars[i] || HUMAN_AVATARS[i % HUMAN_AVATARS.length],
+        aiDifficulty: st.config.difficulty
+      }))
+    };
+    this.startNewGame(cfg);
   },
   setDockTab(t) { this.dockTab = t; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   openShareSheet() { this.shareSheetOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },

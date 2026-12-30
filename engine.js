@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.7b PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8 PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -748,6 +748,9 @@ class GameEngine {
       volatilityMult = 1.0,
       bearTilt = false,
       bullTilt = false,
+      endlessMode = false,
+      endlessTarget = 50000000,
+      campaignStageId = null,
       scenarioId = 'classic',
       names = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
       avatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
@@ -890,6 +893,9 @@ class GameEngine {
         volatilityMult: Number(volatilityMult) || 1.0,
         bearTilt: !!bearTilt,
         bullTilt: !!bullTilt,
+        endlessMode: !!endlessMode,
+        endlessTarget: Number(endlessTarget) || 50000000,
+        campaignStageId: campaignStageId || null,
         scenarioId: scenarioId || 'classic',
         seats: players.map((p, i) => ({
           isAI: p.isAI,
@@ -943,7 +949,9 @@ class GameEngine {
         hitCrorepati: startingCash >= 10000000,
         fastestCrorepatiPeriod: startingCash >= 10000000 ? 1 : null,
         worstRankAfterP5: 0,
-        lowestMidGameRank: 1
+        lowestMidGameRank: 1,
+        humanSoldAnyShares: false,
+        humanTriggeredSplit: false
       }
     };
 
@@ -983,7 +991,9 @@ class GameEngine {
       hitCrorepati: false,
       fastestCrorepatiPeriod: null,
       worstRankAfterP5: 0,
-      lowestMidGameRank: 1
+      lowestMidGameRank: 1,
+      humanSoldAnyShares: false,
+      humanTriggeredSplit: false
     };
     parsed.matchMetrics = { ...mDef, ...parsed.matchMetrics };
     if (!Array.isArray(parsed.matchMetrics.chairmanCompanies)) parsed.matchMetrics.chairmanCompanies = [];
@@ -1172,7 +1182,9 @@ class GameEngine {
     let uid = 1;
     const cfg = this.state.config;
     const cids = this.state.activeCompanyIds;
-    const volMult = cfg.volatilityMult || 1.0;
+    const endlessWave = cfg.endlessMode ? Math.floor((Math.max(1, this.state.period) - 1) / 5) : 0;
+    const endlessMult = cfg.endlessMode ? (1 + Math.min(1.0, endlessWave * 0.25)) : 1.0;
+    const volMult = (cfg.volatilityMult || 1.0) * endlessMult;
 
     cids.forEach(cid => {
       const def = COMPANY_MAP[cid];
@@ -1361,6 +1373,7 @@ class GameEngine {
         pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
         pos.realizedPnL += pnl;
         if (!comp.isGold) comp.availableShares += qty;
+        if (p.idx === 0 && s.matchMetrics) s.matchMetrics.humanSoldAnyShares = true;
         p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: comp.price });
         if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
         s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: -qty, turn: s.turn });
@@ -1580,6 +1593,7 @@ class GameEngine {
           if (gov.chairmanChanged) {
             events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
           }
+          if (p.idx === 0 && s.matchMetrics) s.matchMetrics.humanTriggeredSplit = true;
           msg = `${p.icon} ${p.name} triggered 2:1 STOCK SPLIT on ${comp.name} — Shares 2×, Price now ₹${newPrice}!`;
           fx = { type: 'buy', companyId: comp.id, color: '#9333EA', badge: `2:1 SPLIT`, fly: `✨ ${comp.id} 2:1` };
         }
@@ -1726,7 +1740,8 @@ class GameEngine {
             pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
             pos.realizedPnL += (comp.price - avg) * qty;
             comp.availableShares += qty;
-            p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: comp.price });
+            if (p.idx === 0 && s.matchMetrics) s.matchMetrics.humanSoldAnyShares = true;
+        p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: comp.price });
             this.updateGovernance(comp.id, p.idx);
           }
           msg = `${p.icon} ${p.name} executed a confidential 🕵️ DARK POOL order off the Floor Tape.`;
