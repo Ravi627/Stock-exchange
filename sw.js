@@ -1,18 +1,19 @@
-/* Dalal Street — Tabletop Edition v5.9c (Cloudflare-Safe Bridge Service Worker) */
-const APP_VERSION = '5.9.2';
-const CACHE_NAME = 'dalal-street-v5.9.2';
-const RUNTIME_CACHE = 'dalal-street-runtime-v5.9.2';
+/* Dalal Street — Tabletop Edition v5.9d (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.9.3';
+const CACHE_NAME = 'dalal-street-v5.9.3';
+const RUNTIME_CACHE = 'dalal-street-runtime-v5.9.3';
+const MEDIA_CACHE = 'dalal-street-media-v1';
 
 // NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
 // Pretty URLs returns a 308 redirect for '/index.html', which Chrome rejects on SW navigate.
 // assets/splash.mp4 is cached lazily (non-blocking) with Range/206 support for iOS Safari.
 const CORE_ASSETS = [
   './',
-  './tailwind-static.css?v=5.9.2',
-  './styles.css?v=5.9.2',
-  './engine.js?v=5.9.2',
-  './meta.js?v=5.9.2',
-  './ui.js?v=5.9.2',
+  './tailwind-static.css?v=5.9.3',
+  './styles.css?v=5.9.3',
+  './engine.js?v=5.9.3',
+  './meta.js?v=5.9.3',
+  './ui.js?v=5.9.3',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -78,7 +79,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== RUNTIME_CACHE)
+          .filter((k) => k !== CACHE_NAME && k !== RUNTIME_CACHE && k !== MEDIA_CACHE)
           .map((k) => caches.delete(k))
       )
     ).then(() => self.clients.claim())
@@ -107,7 +108,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin && url.pathname.endsWith('/assets/splash.mp4')) {
     const rangeHeader = req.headers.get('range');
     event.respondWith((async () => {
-      const cache = await caches.open(RUNTIME_CACHE);
+      const cache = await caches.open(MEDIA_CACHE);
       const cached = await cache.match('./assets/splash.mp4');
       if (cached) {
         return rangeHeader ? serveCachedVideoRange(cached, rangeHeader) : cached;

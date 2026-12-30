@@ -1,12 +1,9 @@
-# Dalal Street — Tabletop Edition (v5.9c PWA)
+# Dalal Street — Tabletop Edition (v5.9d PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's New in v5.9c (Official Rebrand + 4s Video Launch Splash)
-- **Official Rebrand → Dalal Street:** Updated title, `manifest.json`, Lobby header, share scorecards, Gazette PNG, and invite/challenge messages while preserving 100% of existing `localStorage` Career XP, Badges, Records, Mastery, and House Presets.
-- **4-Second Bull vs. Bear Video Launch Splash (`assets/splash.mp4`):**
-  - **Seamless Watermark Mask:** Pixel-calibrated feathered radial `#000000` mask locked to the exact `16:9` video stage hides the bottom-right sparkle across both Portrait and Landscape screens without re-encoding or losing audio.
-  - **Smart Unmuted-First Audio:** Attempts playback with full AAC audio first, falling back cleanly to muted autoplay whenever mobile browser policies block unmuted cold starts.
-  - **Once Per Session · No Tap-to-Skip:** Plays the full 4-second sequence once per app session (frame-0 skip on same-session reloads, instant skip under Reduced Motion) with a smooth `360ms` zoom-out cross-fade into the Lobby and an end-of-splash haptic pulse (when browser-permitted).
-  - **Range-Request-Safe Offline Caching (`sw.js`):** Serves cached `splash.mp4` with HTTP `206 Partial Content` slices so offline video playback works smoothly on both Android Chrome and iOS Safari.
-- **Also fixed:** Updated stale "24 Indian stocks" strings in Guided Tour & Invite copy to **30 Indian stocks**.
+## What's New in v5.9d
+- **Always-On Fresh-Start Video Splash:** Replaced the `sessionStorage` cold-launch gate (which Android Chrome WebAPKs can retain across swipe-away/Close All) with a strict one-shot update-reload flag (`ds_skip_splash_once`). Every fresh start now plays the 4-second Bull vs. Bear intro (with masked watermark & unmuted-first audio), skipping only during *Apply Update* reloads or Reduced Motion.
+- **Persistent Media Cache (`dalal-street-media-v1`):** Keeps `assets/splash.mp4` cached across future app version updates so phones don't re-download the video every patch.
+- **True Zero-Scroll `⚙️ Rules` Tab + Pop-Up House Presets:** Tightened the 2×5 switch grid, compressed Volatility into a single row, and moved **⭐ House Presets** into its own pop-up modal (`renderHousePresetsModal()`) so saving up to 12 presets adds **zero** height to the Rules tab (and House Presets now save/restore all `v5.9` toggles too).
+- **⏻ Force-Exit Button (End Session & Close App):** Available in the Lobby header, `⚙️ Settings`, and `☰ Match Menu`. Auto-saves any live match, clears `sessionStorage`, releases Wake Lock, attempts `window.close()`, and displays a clean **Session Ended** curtain with a **▶ Fresh Launch (Play Intro)** button if the browser/OS blocks programmatic closing.

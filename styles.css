@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9c Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9d Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -749,4 +749,40 @@ html[data-motion="reduced"] *::after {
     max-height: 94dvh !important;
     padding: 14px 20px 14px 30px !important;
   }
+}
+
+/* v5.9d: Clean Exit / Session Ended Screen (Fallback when browser blocks window.close()) */
+.exit-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: radial-gradient(circle at 50% 35%, #163026 0%, #091511 72%, #000000 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+.exit-screen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.exit-note {
+  margin: 14px 0 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(247, 242, 231, 0.8);
+}
+.exit-relaunch-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 245, 209, 0.55);
+  background: linear-gradient(180deg, #F2D68B 0%, #C59B43 60%, #9A6E1C 100%);
+  color: #1C1917;
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
 }

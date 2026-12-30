@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9c PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9d PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -924,13 +924,20 @@ const StorageManager = {
         wildPackEnabled: !!setup.wildPackEnabled,
         enabledWilds: [...setup.enabledWilds],
         goldEnabled: !!setup.goldEnabled,
+        niftyEnabled: !!setup.niftyEnabled,
+        sectorSynergyEnabled: setup.sectorSynergyEnabled !== false,
+        chairmanPowerEnabled: setup.chairmanPowerEnabled !== false,
         macroEnabled: !!setup.macroEnabled,
         marginEnabled: !!setup.marginEnabled,
         coachEnabled: !!setup.coachEnabled,
+        flashNewsEnabled: !!setup.flashNewsEnabled,
+        blindClosingBell: !!setup.blindClosingBell,
+        endlessMode: !!setup.endlessMode,
         volatilityMult: setup.volatilityMult || 1.0,
         bearTilt: !!setup.bearTilt,
         seatTypes: [...setup.seatTypes],
-        seatDiffs: [...setup.seatDiffs]
+        seatDiffs: [...setup.seatDiffs],
+        seatBots: Array.isArray(setup.seatBots) ? [...setup.seatBots] : null
       }
     };
     const filtered = list.filter(p => p.name.toLowerCase() !== clean.toLowerCase());
@@ -1839,7 +1846,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9c`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9d`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1925,7 +1932,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.2',
+  APP_VERSION: '5.9.3',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1970,6 +1977,7 @@ const PWAManager = {
           UI.render();
         } else {
           this._reloading = true;
+          try { sessionStorage.setItem('ds_skip_splash_once', '1'); } catch (e) {}
           window.location.reload();
         }
       });
@@ -2018,7 +2026,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9c)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9d)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
@@ -2055,6 +2063,7 @@ const PWAManager = {
       this.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
     }
     this._reloading = true;
+    try { sessionStorage.setItem('ds_skip_splash_once', '1'); } catch (e) {}
     window.location.reload();
   }
 };

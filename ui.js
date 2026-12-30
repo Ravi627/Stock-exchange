@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9c PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9d PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -113,6 +113,7 @@ const UI = {
   walkthroughStep: 0,
   stockFilterTab: 'small',
   wildDeckModalOpen: false,
+  housePresetsModalOpen: false,
   houseCupOpen: false,
   comparePlayerIdx: null,
   masterySubTab: 'stocks',
@@ -973,6 +974,7 @@ const UI = {
       if (this.settingsOpen) setupModals += this.renderSettingsDrawerModal();
       if (this.bountiesOpen) setupModals += this.renderBountiesModal();
       if (this.wildDeckModalOpen) setupModals += this.renderWildDeckModal();
+      if (this.housePresetsModalOpen) setupModals += this.renderHousePresetsModal();
       if (this.houseCupOpen) setupModals += this.renderHouseCupModal();
       if (this.incomingChallenge) setupModals += this.renderIncomingChallengeModal();
       modalRoot.innerHTML = setupModals;
@@ -1537,7 +1539,7 @@ const UI = {
 
     return `
       <div class="flex-1 flex flex-col min-h-0 animate-fade-in">
-        <div class="flex-1 overflow-y-auto px-3.5 pt-2.5 pb-28 space-y-2">
+        <div class="flex-1 overflow-y-auto px-3.5 pt-2 pb-24 space-y-1.5">
           ${PWAManager.updateReady ? `
             <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold text-center shadow">
               ✨ Update ready — Tap to reload
@@ -1548,12 +1550,13 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9c · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9d · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
-              <button onclick="UI.openSettingsDrawer()" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-[10px] font-bold">⚙️ Settings</button>
+              <button onclick="UI.openSettingsDrawer()" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-[10px] font-bold" title="Settings & Themes">⚙️</button>
               <button onclick="UI.openHowToPlay('walkthrough')" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/50 text-[#FFF3CE] text-[10px] font-extrabold">📖 Rules</button>
+              <button onclick="UI.exitApp()" class="px-2 py-1 rounded-lg bg-rose-950/80 border border-rose-400/50 text-rose-100 text-[10px] font-extrabold" title="End Session & Exit App">⏻ Exit</button>
             </div>
           </div>
 
@@ -1756,70 +1759,51 @@ const UI = {
               </div>
             </div>
           ` : this.setupTab === 'rules' ? `
-            <!-- TAB 2: ZERO-SCROLL 2×4 RULES GRID + WILD DECK MODAL + R7 VOLATILITY -->
-            <div class="space-y-2">
-              <div class="grid grid-cols-2 gap-1.5">
+            <!-- TAB 2: TRUE ZERO-SCROLL RULES GRID + POP-UP WILD DECK & HOUSE PRESETS MODALS -->
+            <div class="space-y-1.5">
+              <div class="grid grid-cols-2 gap-1">
                 ${[
-                  { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion',  sub: '±15–25% · ₹25 floor', on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
-                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',      sub: 'Board avg index',      on: s.niftyEnabled,         cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
-                  { k: 'sectorSynergyEnabled', icon: '🏭', title: 'Sector Bonus',  sub: '2×20K sector → +₹20K', on: s.sectorSynergyEnabled !== false, cls: 'border-emerald-400 bg-emerald-950/55 text-emerald-100' },
-                  { k: 'chairmanPowerEnabled', icon: '🏛️', title: 'Chair Power',   sub: 'Div ₹5 vs Reinvest',   on: s.chairmanPowerEnabled !== false, cls: 'border-[#E2C070] bg-amber-950/55 text-[#FFE58F]' },
-                  { k: 'macroEnabled',         icon: '📰', title: 'Market News',   sub: '1 RBI/SEBI event/rnd', on: s.macroEnabled,         cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
-                  { k: 'marginEnabled',        icon: '🏦', title: 'Bank Margin',   sub: '50% loan · 10% int',   on: s.marginEnabled,        cls: 'border-emerald-400 bg-emerald-950/60 text-emerald-100' },
-                  { k: 'flashNewsEnabled',     icon: '📣', title: 'Flash News',    sub: 'T3 breaking ±₹10',     on: s.flashNewsEnabled,     cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
-                  { k: 'blindClosingBell',     icon: '🔕', title: 'Blind Bell',    sub: 'Final rnd silent tape',on: s.blindClosingBell,     cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
-                  { k: 'endlessMode',          icon: '♾️', title: 'Endless Mode',  sub: 'Past P10 · ₹5 Cr goal',on: s.endlessMode,          cls: 'border-indigo-400 bg-indigo-950/60 text-indigo-100' },
-                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',    sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' }
+                  { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion', sub: '±15–25% · ₹25 floor', on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
+                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',     sub: 'Board avg index',     on: s.niftyEnabled,         cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
+                  { k: 'sectorSynergyEnabled', icon: '🏭', title: 'Sector Bonus', sub: '2×20K → +₹20K',       on: s.sectorSynergyEnabled !== false, cls: 'border-emerald-400 bg-emerald-950/55 text-emerald-100' },
+                  { k: 'chairmanPowerEnabled', icon: '🏛️', title: 'Chair Power',  sub: 'Div ₹5 vs +₹5',       on: s.chairmanPowerEnabled !== false, cls: 'border-[#E2C070] bg-amber-950/55 text-[#FFE58F]' },
+                  { k: 'macroEnabled',         icon: '📰', title: 'Market News',  sub: '1 event/round',       on: s.macroEnabled,         cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
+                  { k: 'marginEnabled',        icon: '🏦', title: 'Bank Margin',  sub: '50% loan · 10% int',  on: s.marginEnabled,        cls: 'border-emerald-400 bg-emerald-950/60 text-emerald-100' },
+                  { k: 'flashNewsEnabled',     icon: '📣', title: 'Flash News',   sub: 'T3 breaking ±₹10',    on: s.flashNewsEnabled,     cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
+                  { k: 'blindClosingBell',     icon: '🔕', title: 'Blind Bell',   sub: 'Final silent tape',   on: s.blindClosingBell,     cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
+                  { k: 'endlessMode',          icon: '♾️', title: 'Endless Mode', sub: '₹5 Cr goal',          on: s.endlessMode,          cls: 'border-indigo-400 bg-indigo-950/60 text-indigo-100' },
+                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',   sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' }
                 ].map(sw => `
-                  <button onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="p-2 rounded-xl border text-left transition-all ${sw.on ? sw.cls : 'bg-black/25 border-white/10 text-white/55'}">
+                  <button onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="px-2 py-1.5 rounded-xl border text-left transition-all ${sw.on ? sw.cls : 'bg-black/25 border-white/10 text-white/55'}">
                     <div class="flex items-center justify-between gap-1">
-                      <span class="text-[11px] font-extrabold truncate">${sw.icon} ${sw.title}</span>
-                      <span class="text-[8.5px] font-mono-num px-1.5 py-0.2 rounded ${sw.on ? 'bg-black/35 text-white' : 'bg-white/10 text-white/45'}">${sw.on ? 'ON' : 'OFF'}</span>
+                      <span class="text-[10.5px] font-extrabold truncate leading-tight">${sw.icon} ${sw.title}</span>
+                      <span class="text-[8px] font-mono-num px-1 py-0.2 rounded shrink-0 ${sw.on ? 'bg-black/35 text-white' : 'bg-white/10 text-white/45'}">${sw.on ? 'ON' : 'OFF'}</span>
                     </div>
-                    <div class="text-[8.5px] opacity-75 truncate mt-0.5">${sw.sub}</div>
+                    <div class="text-[8px] opacity-75 truncate leading-tight mt-0.5">${sw.sub}</div>
                   </button>
                 `).join('')}
               </div>
 
-              <!-- 1-Tap Pop-Up Wild Deck Editor (Keeps Rules Tab Zero-Scroll!) -->
-              <button onclick="UI.openWildDeckModal()" class="w-full py-2 px-3 rounded-xl bg-purple-950/70 border border-purple-400/55 flex items-center justify-between text-[11px] font-extrabold text-purple-100">
-                <span>⚡ Edit Wild Card Deck (${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} Slots${curRank >= 4 ? ' · R4 Bonus!' : ''})</span>
-                <span class="text-purple-200">Edit ▸</span>
-              </button>
+              <!-- Side-by-side Pop-Up Editors: Zero vertical growth regardless of saved Presets count! -->
+              <div class="grid grid-cols-2 gap-1">
+                <button onclick="UI.openWildDeckModal()" class="py-1.5 px-2.5 rounded-xl bg-purple-950/70 border border-purple-400/55 flex items-center justify-between text-[10px] font-extrabold text-purple-100">
+                  <span class="truncate">⚡ Wilds (${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots})</span>
+                  <span class="text-purple-200 shrink-0">Edit ▸</span>
+                </button>
+                <button onclick="UI.openHousePresetsModal()" class="py-1.5 px-2.5 rounded-xl bg-emerald-950/75 border border-emerald-400/55 flex items-center justify-between text-[10px] font-extrabold text-emerald-100">
+                  <span class="truncate">⭐ Presets (${housePresets.length})</span>
+                  <span class="text-emerald-200 shrink-0">Manage ▸</span>
+                </button>
+              </div>
 
-              <!-- Rank 7 Custom Volatility Slider -->
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1">
-                <div class="flex items-center justify-between text-[9.5px] font-extrabold">
-                  <span class="text-[#E2C070]">🎚️ Deck Volatility ${curRank < 7 ? '🔒 Rank 7' : ''}</span>
-                  <span class="font-mono-num text-white">${(s.volatilityMult || 1.0).toFixed(2)}×</span>
-                </div>
-                <div class="grid grid-cols-6 gap-1">
+              <!-- Single-Row Compact Volatility Bar (Rank 7 Unlock) -->
+              <div class="rounded-xl bg-black/25 border border-white/10 px-2 py-1.5 flex items-center gap-1.5">
+                <span class="text-[9px] font-extrabold text-[#E2C070] shrink-0">🎚️ Vol${curRank < 7 ? ' 🔒' : ''}</span>
+                <div class="flex-1 grid grid-cols-6 gap-1">
                   ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map(v => `
                     <button onclick="UI.selectVolatility(${v})" class="py-1 rounded text-[9px] font-mono-num font-bold ${(s.volatilityMult || 1.0) === v ? 'bg-[#C59B43] text-[#1C1917]' : curRank < 7 ? 'bg-black/25 text-white/30' : 'bg-white/10 text-white/75'}">${v}×</button>
                   `).join('')}
                 </div>
-              </div>
-
-              <!-- Compact House Presets Row -->
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
-                <div class="flex gap-1.5">
-                  <input type="text" maxlength="24" value="${this.escapeAttr(this.presetNameInput)}"
-                    oninput="UI.presetNameInput = this.value"
-                    placeholder="Save House Preset…"
-                    class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-black/35 border border-white/20 outline-none text-[11px] font-bold text-[#F7F2E7] placeholder-white/40" />
-                  <button onclick="UI.saveCurrentHousePreset()" class="px-2.5 py-1 rounded-lg bg-[#C59B43] text-[#1C1917] text-[10px] font-extrabold shrink-0">💾 Save</button>
-                </div>
-                ${this.presetNotice ? `<div class="text-[9.5px] font-bold text-emerald-300">${this.presetNotice}</div>` : ''}
-                ${housePresets.length > 0 ? `
-                  <div class="flex gap-1 overflow-x-auto pb-0.5">
-                    ${housePresets.map(hp => `
-                      <div class="shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg bg-white/8 border border-white/15">
-                        <button onclick="UI.loadHousePreset('${hp.id}')" class="text-[10px] font-extrabold text-[#FFF3CE]">⭐ ${this.escapeAttr(hp.name)}</button>
-                        <button onclick="UI.deleteHousePreset('${hp.id}')" class="text-rose-300 text-[9px] font-bold">✕</button>
-                      </div>
-                    `).join('')}
-                  </div>
-                ` : ''}
               </div>
             </div>
           ` : `
@@ -3651,6 +3635,10 @@ const UI = {
               <span>🏳️ Forfeit Match</span>
               <span class="text-[10px] text-rose-700">Logs forfeit + Rival Hands</span>
             </button>
+            <button onclick="UI.exitApp()" class="w-full py-2.5 px-3.5 rounded-xl bg-zinc-950 text-rose-200 border border-rose-500/50 font-extrabold text-xs flex items-center justify-between">
+              <span>⏻ Save & Exit App</span>
+              <span class="text-[10px] text-rose-300">Ends session & closes</span>
+            </button>
           </div>
 
           ${this.matchMenuStatus ? `
@@ -4485,6 +4473,9 @@ const UI = {
             <button onclick="UI.checkAppUpdate()" class="py-2 rounded-xl bg-sky-700/12 border border-sky-700/30 text-sky-950 font-extrabold text-[10.5px]">🔄 Check Update</button>
             <button onclick="UI.triggerImportJSON()" class="py-2 rounded-xl bg-stone-900/10 text-[#1C1917] font-extrabold text-[10.5px]">📥 Import Save/Profile</button>
           </div>
+          <button onclick="UI.exitApp()" class="w-full py-2 rounded-xl bg-rose-700/12 border border-rose-700/40 text-rose-900 font-extrabold text-xs">
+            ⏻ Exit App (End Session)
+          </button>
           ${canInstall ? `
             <button onclick="UI.closeSettingsDrawer(); UI.handleInstallApp()" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold text-xs">
               📲 Install Offline PWA App
@@ -4674,6 +4665,66 @@ const UI = {
           </div>
 
           <button onclick="UI.closeWildDeckModal()" class="w-full py-2.5 rounded-xl bg-[#194737] text-white font-extrabold text-xs uppercase">Done (${s.enabledWilds.length}/${maxSlots})</button>
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.9d: POP-UP HOUSE PRESETS MODAL (UP TO 12 PRESETS, ZERO LOBBY SCROLL!) ---
+  renderHousePresetsModal() {
+    const housePresets = StorageManager.loadHousePresets();
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeHousePresetsModal()">
+        <div class="ledger-paper w-full max-w-[416px] max-h-[82dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-emerald-700 shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-emerald-800">Saved Table Configurations (${housePresets.length}/12)</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">⭐ House Presets</h3>
+            </div>
+            <button onclick="UI.closeHousePresetsModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          <div class="flex gap-1.5">
+            <input type="text" maxlength="24" value="${this.escapeAttr(this.presetNameInput)}"
+              oninput="UI.presetNameInput = this.value"
+              placeholder="Name current setup (e.g. Friday Night)…"
+              class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white border border-stone-900/20 focus:border-emerald-700 outline-none text-xs font-bold text-[#1C1917]" />
+            <button onclick="UI.saveCurrentHousePreset()" class="px-3.5 py-2 rounded-xl bg-[#194737] text-white text-xs font-extrabold shrink-0">💾 Save</button>
+          </div>
+
+          ${this.presetNotice ? `<div class="px-2.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-600/35 text-[10.5px] font-bold text-emerald-900">${this.presetNotice}</div>` : ''}
+
+          <div class="space-y-1.5 max-h-[48dvh] overflow-y-auto pr-0.5">
+            ${housePresets.length === 0 ? `
+              <div class="p-4 rounded-xl bg-white/75 border border-stone-900/10 text-center text-xs text-stone-500">
+                No presets saved yet. Save your favorite seats, rules, and stock lineup above for 1-tap launch!
+              </div>
+            ` : housePresets.map(hp => {
+              const c = hp.config || {};
+              const tags = [
+                `${c.playerCount || 6}P`,
+                `${c.totalPeriods || 10}R`,
+                c.goldEnabled ? '🥇' : null,
+                c.niftyEnabled ? '📈' : null,
+                c.marginEnabled ? '🏦' : null,
+                c.wildPackEnabled ? '⚡' : null
+              ].filter(Boolean).join(' · ');
+              return `
+                <div class="p-2 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between gap-2">
+                  <button onclick="UI.loadHousePreset('${hp.id}')" class="flex-1 min-w-0 text-left">
+                    <div class="text-xs font-extrabold text-[#1C1917] truncate">⭐ ${this.escapeAttr(hp.name)}</div>
+                    <div class="text-[9.5px] font-mono-num text-stone-500 truncate">${tags}</div>
+                  </button>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button onclick="UI.loadHousePreset('${hp.id}')" class="px-2 py-1 rounded-lg bg-[#194737] text-white text-[10px] font-extrabold">Load</button>
+                    <button onclick="UI.deleteHousePreset('${hp.id}')" class="px-2 py-1 rounded-lg bg-rose-700/12 text-rose-800 text-[10px] font-extrabold">✕</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <button onclick="UI.closeHousePresetsModal()" class="w-full py-2 rounded-xl bg-stone-900/10 text-stone-800 font-extrabold text-xs">Done</button>
         </div>
       </div>
     `;
@@ -4952,15 +5003,24 @@ const UI = {
     this.setup.wildPackEnabled = !!c.wildPackEnabled;
     this.setup.enabledWilds = Array.isArray(c.enabledWilds) ? [...c.enabledWilds] : [...WILD_IDS];
     this.setup.goldEnabled = !!c.goldEnabled;
+    this.setup.niftyEnabled = !!c.niftyEnabled;
+    this.setup.sectorSynergyEnabled = c.sectorSynergyEnabled !== false;
+    this.setup.chairmanPowerEnabled = c.chairmanPowerEnabled !== false;
     this.setup.macroEnabled = !!c.macroEnabled;
     this.setup.marginEnabled = !!c.marginEnabled;
     this.setup.coachEnabled = !!c.coachEnabled;
+    this.setup.flashNewsEnabled = !!c.flashNewsEnabled;
+    this.setup.blindClosingBell = !!c.blindClosingBell;
+    this.setup.endlessMode = !!c.endlessMode;
     this.setup.volatilityMult = c.volatilityMult || 1.0;
     this.setup.bearTilt = !!c.bearTilt;
     if (Array.isArray(c.seatTypes) && c.seatTypes.length >= 8) this.setup.seatTypes = [...c.seatTypes];
     if (Array.isArray(c.seatDiffs) && c.seatDiffs.length >= 8) this.setup.seatDiffs = [...c.seatDiffs];
+    if (Array.isArray(c.seatBots) && c.seatBots.length >= 8) this.setup.seatBots = [...c.seatBots];
     this.presetNotice = `✓ Loaded “${preset.name}”`;
+    this.housePresetsModalOpen = false;
     this.setupTab = 'floor';
+    StorageManager.saveSetupPrefs(this.setup);
     SoundFX.playChipClack(); Haptics.trade();
     this.render();
   },
@@ -5376,6 +5436,8 @@ const UI = {
   setStockFilterTab(tab) { this.stockFilterTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   openWildDeckModal() { this.wildDeckModalOpen = true; this.wildLimitNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeWildDeckModal() { this.wildDeckModalOpen = false; this.render(); },
+  openHousePresetsModal() { this.housePresetsModalOpen = true; this.presetNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeHousePresetsModal() { this.housePresetsModalOpen = false; this.render(); },
   selectCashTier(val, reqRank) {
     if (!StorageManager.isRankUnlocked(reqRank)) {
       this.showRankLockNotice(`🔒 ₹${val / 100000}L Whale Cash unlocks at Career Rank ${reqRank}!`);
@@ -5625,18 +5687,32 @@ const UI = {
     const vid = document.getElementById('splash-video');
     if (!el) return;
 
-    let alreadyShown = false;
-    try { alreadyShown = sessionStorage.getItem('ds_splash_shown_v1') === '1'; } catch (e) {}
+    let skipOnce = false;
+    try {
+      sessionStorage.removeItem('ds_splash_shown_v1');
+      if (sessionStorage.getItem('ds_skip_splash_once') === '1') {
+        skipOnce = true;
+        sessionStorage.removeItem('ds_skip_splash_once');
+      }
+    } catch (e) {}
 
-    if (alreadyShown || this.reducedMotion) {
+    if (skipOnce || this.reducedMotion) {
       this.dismissSplash(true);
       return;
     }
-    try { sessionStorage.setItem('ds_splash_shown_v1', '1'); } catch (e) {}
+
+    this.splashDone = false;
+    el.style.display = 'flex';
+    el.classList.remove('is-instant', 'is-hidden', 'has-video');
 
     if (!vid) {
       setTimeout(() => this.dismissSplash(false), 750);
       return;
+    }
+
+    if (!vid.getAttribute('src')) {
+      vid.setAttribute('src', './assets/splash.mp4');
+      vid.load();
     }
 
     let fading = false;
@@ -5649,28 +5725,26 @@ const UI = {
       this.dismissSplash(false);
     };
 
-    vid.addEventListener('playing', () => {
+    vid.onplaying = () => {
       el.classList.add('has-video');
-    }, { once: true });
+    };
 
-    // Start smooth 360ms cross-fade right as the camera zooms past the bull (~3.55s)
-    vid.addEventListener('timeupdate', () => {
+    vid.ontimeupdate = () => {
       if (!fading && vid.currentTime >= 3.55) {
         finishSmooth();
       }
-    });
+    };
 
-    vid.addEventListener('ended', finishSmooth, { once: true });
-    vid.addEventListener('error', () => {
+    vid.onended = finishSmooth;
+    vid.onerror = () => {
       setTimeout(finishSmooth, 550);
-    }, { once: true });
+    };
 
-    // Safety cap so a stalled network never traps the player
     safetyTimer = setTimeout(finishSmooth, 5400);
 
-    // Smart unmuted-first autoplay; immediately falls back to muted if policy blocks audio
     const tryPlay = async () => {
       try {
+        vid.currentTime = 0;
         vid.muted = false;
         vid.volume = 0.85;
         await vid.play();
@@ -5685,16 +5759,52 @@ const UI = {
     };
     tryPlay();
 
-    // Warm offline cache silently for future cold launches (non-blocking)
     setTimeout(() => {
       if ('caches' in window && navigator.onLine) {
-        caches.open('dalal-street-runtime-v5.9.2').then((c) =>
+        caches.open('dalal-street-media-v1').then((c) =>
           c.match('./assets/splash.mp4').then((hit) => {
             if (!hit) fetch('./assets/splash.mp4').then((r) => { if (r && r.status === 200) c.put('./assets/splash.mp4', r); }).catch(() => {});
           })
         ).catch(() => {});
       }
     }, 4500);
+  },
+  exitApp() {
+    if (this.screen === 'play' && engine.state) {
+      try { StorageManager.saveActive(); } catch (e) {}
+    }
+    Playback.cancelAll();
+    this.stopRaceAnimation();
+    WakeLockManager.release();
+    const vid = document.getElementById('splash-video');
+    if (vid) { try { vid.pause(); } catch (e) {} }
+    try { sessionStorage.clear(); } catch (e) {}
+    this.splashDone = false;
+    this.settingsOpen = false;
+    this.matchMenuOpen = false;
+    this.housePresetsModalOpen = false;
+    SoundFX.playCardFlick(); Haptics.tap();
+    const exitEl = document.getElementById('exit-screen');
+    if (exitEl) {
+      exitEl.classList.remove('is-hidden');
+      exitEl.setAttribute('aria-hidden', 'false');
+    }
+    this.render();
+    setTimeout(() => {
+      try { window.close(); } catch (e) {}
+    }, 120);
+  },
+  freshRelaunch() {
+    const exitEl = document.getElementById('exit-screen');
+    if (exitEl) {
+      exitEl.classList.add('is-hidden');
+      exitEl.setAttribute('aria-hidden', 'true');
+    }
+    try { sessionStorage.clear(); } catch (e) {}
+    this.screen = 'setup';
+    this.setupTab = 'floor';
+    this.render();
+    this.initSplashVideo();
   },
   async shareLobbyChallenge() {
     const s = this.setup;
@@ -5758,7 +5868,7 @@ const UI = {
       let closed = false;
       const flags = ['tradeModal', 'misclickModal', 'trumpModal', 'optionModal', 'intelModal', 'peekPlayerIdx'];
       flags.forEach(f => { if (this[f] !== null && this[f] !== undefined) { this[f] = null; closed = true; } });
-      const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen'];
+      const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'housePresetsModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen'];
       bools.forEach(b => { if (this[b]) { this[b] = false; closed = true; } });
       if (this.comparePlayerIdx !== null) { this.comparePlayerIdx = null; closed = true; }
       if (this.avatarPickerSeat !== null) { this.avatarPickerSeat = null; closed = true; }
