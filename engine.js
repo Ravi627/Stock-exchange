@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8c PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.9 PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -23,56 +23,87 @@ const BOARD_GLYPHS = ['●', '▲', '■', '◆', '★', '✚', '⬟', '▼'];
 
 const COMPANY_ROSTER = [
   // Small-Cap / High Beta (₹20–₹35) — 10 Stocks
-  { id: 'WOCK', name: 'Wockhardt',     tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#DC2626', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'PAYT', name: 'Paytm',         tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#0891B2', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'SUZL', name: 'Suzlon',        tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#059669', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'IDEA', name: 'Vodafone Idea', tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#DB2777', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'YESB', name: 'YES Bank',      tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#2563EB', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'NYKA', name: 'Nykaa',         tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#EC4899', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
-  { id: 'ZOMA', name: 'Zomato',        tier: 'small', tierLabel: 'Small', startPrice: 30, color: '#E11D48', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
-  { id: 'IRFC', name: 'IRFC',          tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
-  { id: 'IRCT', name: 'IRCTC',         tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
-  { id: 'PATA', name: 'Patanjali',     tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#CA8A04', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
+  { id: 'WOCK', name: 'Wockhardt',     sector: 'Pharma',   tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#DC2626', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'PAYT', name: 'Paytm',         sector: 'IT',       tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#0891B2', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'SUZL', name: 'Suzlon',        sector: 'Infra',    tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#059669', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'IDEA', name: 'Vodafone Idea', sector: 'IT',       tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#DB2777', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'YESB', name: 'YES Bank',      sector: 'Banking',  tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#2563EB', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'NYKA', name: 'Nykaa',         sector: 'Consumer', tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#EC4899', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'ZOMA', name: 'Zomato',        sector: 'Consumer', tier: 'small', tierLabel: 'Small', startPrice: 30, color: '#E11D48', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
+  { id: 'IRFC', name: 'IRFC',          sector: 'Infra',    tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
+  { id: 'IRCT', name: 'IRCTC',         sector: 'Infra',    tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
+  { id: 'PATA', name: 'Patanjali',     sector: 'Consumer', tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#CA8A04', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
 
   // Mid-Cap / Cyclicals (₹45–₹65) — 10 Stocks
-  { id: 'TISC', name: 'TISCO',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'TREN', name: 'Trent',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#DB2777', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'ONGC', name: 'ONGC',          tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#059669', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'MNML', name: 'Mahindra',      tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#DC2626', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'TAMO', name: 'Tata Motors',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#2563EB', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'ZYDU', name: 'Zydus',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
-  { id: 'SUNP', name: 'Sun Pharma',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 60, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'ADAN', name: 'Adani Power',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'DIXO', name: 'Dixon Tech',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'HALI', name: 'HAL',           tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'TISC', name: 'TISCO',         sector: 'Infra',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'TREN', name: 'Trent',         sector: 'Consumer', tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#DB2777', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'ONGC', name: 'ONGC',          sector: 'Infra',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#059669', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'MNML', name: 'Mahindra',      sector: 'Auto',     tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#DC2626', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'TAMO', name: 'Tata Motors',   sector: 'Auto',     tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#2563EB', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'ZYDU', name: 'Zydus',         sector: 'Pharma',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'SUNP', name: 'Sun Pharma',    sector: 'Pharma',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 60, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'ADAN', name: 'Adani Power',   sector: 'Infra',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'DIXO', name: 'Dixon Tech',    sector: 'IT',       tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'HALI', name: 'HAL',           sector: 'Infra',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
 
   // Blue-Chip Giants (₹75–₹100) — 10 Stocks
-  { id: 'HDFC', name: 'HDFC Bank',     tier: 'blue',  tierLabel: 'Blue',  startPrice: 75, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'RELI', name: 'Reliance',      tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'TCSA', name: 'TCS',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'INFY', name: 'Infosys',       tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'SBIN', name: 'SBI',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#EA580C', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'TITA', name: 'Titan',         tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#DB2777', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'ITCL', name: 'ITC',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 90, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'LART', name: 'L&T',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'AIRT', name: 'Bharti Airtel', tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'BAJF', name: 'Bajaj Finance', tier: 'blue',  tierLabel: 'Blue',  startPrice: 100, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] }
+  { id: 'HDFC', name: 'HDFC Bank',     sector: 'Banking',  tier: 'blue',  tierLabel: 'Blue',  startPrice: 75, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'RELI', name: 'Reliance',      sector: 'Infra',    tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'TCSA', name: 'TCS',           sector: 'IT',       tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'INFY', name: 'Infosys',       sector: 'IT',       tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'SBIN', name: 'SBI',           sector: 'Banking',  tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#EA580C', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'TITA', name: 'Titan',         sector: 'Consumer', tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#DB2777', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'ITCL', name: 'ITC',           sector: 'Consumer', tier: 'blue',  tierLabel: 'Blue',  startPrice: 90, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'LART', name: 'L&T',           sector: 'Infra',    tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'AIRT', name: 'Bharti Airtel', sector: 'IT',       tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'BAJF', name: 'Bajaj Finance', sector: 'Banking',  tier: 'blue',  tierLabel: 'Blue',  startPrice: 100, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] }
 ];
 
 const COMPANY_MAP = Object.fromEntries(COMPANY_ROSTER.map(c => [c.id, c]));
+
+const SECTOR_ICONS = {
+  Banking: '🏦', IT: '💻', Pharma: '💊', Auto: '🚗', Infra: '🏗️', Consumer: '🛍️'
+};
 
 // Safe-Haven Bullion Asset (Minimum ±15% Volatility, Bankruptcy-Proof Floor ₹25)
 const GOLD_DEF = {
   id: 'GOLD',
   name: 'Gold Bullion',
+  sector: 'Bullion',
   tier: 'gold',
   tierLabel: 'Bullion',
   startPrice: 100,
   minPrice: 25,
   color: '#C59B43',
   isGold: true,
+  isIndex: false,
   pctSteps: [15, 15, 20, 20, 25]
 };
+
+// Optional Broad-Market Index Asset (Tracks average % move of active board stocks, Floor ₹25)
+const NIFTY_DEF = {
+  id: 'NIFTY',
+  name: 'NIFTY 50 Index',
+  sector: 'Index',
+  tier: 'index',
+  tierLabel: 'Index',
+  startPrice: 100,
+  minPrice: 25,
+  color: '#0EA5E9',
+  isGold: false,
+  isIndex: true
+};
+
+function isSpecialAsset(comp) {
+  return !!(comp && (comp.isGold || comp.isIndex));
+}
+
+function generateMatchSeedStr() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'SE-';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
 
 const COMPANY_PRESETS = {
   balanced8: ['WOCK', 'ZOMA', 'IRFC', 'TISC', 'ONGC', 'TAMO', 'HDFC', 'RELI'],
@@ -797,6 +828,9 @@ class GameEngine {
       wildPackEnabled = true,
       enabledWilds = [...DEFAULT_WILD_IDS],
       goldEnabled = false,
+      niftyEnabled = false,
+      sectorSynergyEnabled = true,
+      chairmanPowerEnabled = true,
       macroEnabled = false,
       marginEnabled = false,
       coachEnabled = false,
@@ -838,6 +872,8 @@ class GameEngine {
         suspended: false,
         circuitBreaker: false,
         chairmanIdx: null,
+        chairmanPowerUsed: false,
+        bankruptcyCount: 0,
         bankruptThisRound: false
       };
       priceHistory[0][id] = def.startPrice;
@@ -858,7 +894,24 @@ class GameEngine {
       priceHistory[0].GOLD = GOLD_DEF.startPrice;
     }
 
-    const tradeableIds = goldEnabled ? [...activeCompanyIds, 'GOLD'] : [...activeCompanyIds];
+    if (niftyEnabled) {
+      companies.NIFTY = {
+        ...NIFTY_DEF,
+        maxShares: 999999999,
+        price: NIFTY_DEF.startPrice,
+        openPrice: NIFTY_DEF.startPrice,
+        availableShares: 999999999,
+        suspended: false,
+        circuitBreaker: false,
+        chairmanIdx: null,
+        bankruptThisRound: false
+      };
+      priceHistory[0].NIFTY = NIFTY_DEF.startPrice;
+    }
+
+    const tradeableIds = [...activeCompanyIds];
+    if (goldEnabled) tradeableIds.push('GOLD');
+    if (niftyEnabled) tradeableIds.push('NIFTY');
     const players = [];
     const chairmanships = {};
     const vetoesUsed = {};
@@ -870,8 +923,9 @@ class GameEngine {
     const cardCounts = {};
     const stockBankruptcies = {};
     const stockChairs = {};
+    const effectiveSeed = seedStr || generateMatchSeedStr();
     let botCounter = 0;
-    const initRng = seedStr ? createLocalRng(`${seedStr}-BOTS`) : () => Math.random();
+    const initRng = createLocalRng(`${effectiveSeed}-BOTS`);
     const shuffledBotIds = seededShuffle(Array.from({ length: AI_PROFILES.length }, (_, k) => k), initRng);
 
     for (let i = 0; i < playerCount; i++) {
@@ -944,7 +998,7 @@ class GameEngine {
     const aiCount = players.length - humanCount;
     const derivedMode = aiCount === 0 ? 'passplay' : humanCount > 1 ? 'hybrid' : 'ai';
 
-    const rngState = seedStr ? hashStringToUint32(`${seedStr}-DECK`) : null;
+    const rngState = hashStringToUint32(`${effectiveSeed}-DECK`);
 
     this.state = {
       config: {
@@ -960,6 +1014,9 @@ class GameEngine {
         enabledWilds: [...enabledWilds].slice(0, Math.max(6, Number(maxWildSlots) || 6)),
         maxWildSlots: Math.max(6, Number(maxWildSlots) || 6),
         goldEnabled: !!goldEnabled,
+        niftyEnabled: !!niftyEnabled,
+        sectorSynergyEnabled: !!sectorSynergyEnabled,
+        chairmanPowerEnabled: !!chairmanPowerEnabled,
         macroEnabled: !!macroEnabled,
         marginEnabled: !!marginEnabled,
         coachEnabled: !!coachEnabled,
@@ -982,7 +1039,7 @@ class GameEngine {
         })),
         isDaily: !!isDaily,
         dailyDate: dailyDate || null,
-        seedStr: seedStr || null,
+        seedStr: effectiveSeed,
         botProfileIndices: botProfileIndices ? [...botProfileIndices] : null
       },
       rngState,
@@ -991,6 +1048,10 @@ class GameEngine {
       turnIndex: 0,
       turnOrder: [],
       activeCompanyIds: [...activeCompanyIds],
+      delistedIds: [],
+      lastSectorBonuses: [],
+      lastDelistEvents: [],
+      actionLog: [],
       companies,
       players,
       currentMacro: null,
@@ -1117,6 +1178,15 @@ class GameEngine {
       parsed.liveBehavior = { rounds: 0, t1SpendSum: 0, t3CashRatioSum: 0, chairPushCount: 0, honestHits: 0, honestTotal: 0, tierShares: { small: 0, mid: 0, blue: 0 }, marginUseRounds: 0 };
     }
     if (!parsed.proxyVotes) parsed.proxyVotes = {};
+    if (!Array.isArray(parsed.delistedIds)) parsed.delistedIds = [];
+    if (!Array.isArray(parsed.lastSectorBonuses)) parsed.lastSectorBonuses = [];
+    if (!Array.isArray(parsed.lastDelistEvents)) parsed.lastDelistEvents = [];
+    if (!Array.isArray(parsed.actionLog)) parsed.actionLog = [];
+    Object.values(parsed.companies || {}).forEach(c => {
+      if (typeof c.bankruptcyCount !== 'number') c.bankruptcyCount = 0;
+      if (typeof c.chairmanPowerUsed !== 'boolean') c.chairmanPowerUsed = false;
+      if (!c.sector && COMPANY_MAP[c.id]) c.sector = COMPANY_MAP[c.id].sector;
+    });
     (parsed.players || []).forEach(p => {
       if (typeof p.loan !== 'number') p.loan = 0;
       if (typeof p.lastSeenTapeSeq !== 'number') p.lastSeenTapeSeq = 0;
@@ -1131,9 +1201,10 @@ class GameEngine {
   // --- Computed Helpers ---
   getTradeableIds() {
     if (!this.state) return [];
-    return this.state.config.goldEnabled && this.state.companies.GOLD
-      ? [...this.state.activeCompanyIds, 'GOLD']
-      : [...this.state.activeCompanyIds];
+    const ids = [...this.state.activeCompanyIds];
+    if (this.state.config.goldEnabled && this.state.companies.GOLD) ids.push('GOLD');
+    if (this.state.config.niftyEnabled && this.state.companies.NIFTY) ids.push('NIFTY');
+    return ids;
   }
 
   getHumanCount() {
@@ -1193,7 +1264,7 @@ class GameEngine {
 
   getPlayerRole(pIdx, companyId) {
     const comp = this.state.companies[companyId];
-    if (!comp || comp.isGold) return null;
+    if (!comp || isSpecialAsset(comp)) return null;
     if (comp.chairmanIdx === pIdx) return 'chairman';
     if ((this.state.players[pIdx].positions[companyId]?.shares || 0) >= DIRECTOR_THRESHOLD) return 'director';
     return null;
@@ -1247,7 +1318,7 @@ class GameEngine {
 
   updateGovernance(companyId, actorIdx = null) {
     const comp = this.state.companies[companyId];
-    if (!comp || comp.isGold) {
+    if (!comp || isSpecialAsset(comp)) {
       return { announcement: '', prevChairIdx: null, newChairIdx: null, chairmanChanged: false, seizedFromRival: false };
     }
     const prevChairIdx = comp.chairmanIdx;
@@ -1392,6 +1463,23 @@ class GameEngine {
   dispatch(action) {
     const res = this._applyAction(action);
     if (res && res.ok) {
+      if (this.state && Array.isArray(this.state.actionLog)) {
+        const entry = {
+          seq: this.state.actionLog.length + 1,
+          p: this.state.period,
+          t: this.state.turn,
+          type: action.type
+        };
+        if (action.playerIdx !== undefined) entry.pi = action.playerIdx;
+        if (action.companyId) entry.cid = action.companyId;
+        if (action.qty) entry.q = action.qty;
+        if (action.mode) entry.m = action.mode;
+        if (action.cardUid) entry.card = action.cardUid;
+        if (action.targetPlayerIdx !== undefined) entry.tp = action.targetPlayerIdx;
+        if (action.amount) entry.amt = action.amount;
+        this.state.actionLog.push(entry);
+        if (this.state.actionLog.length > 600) this.state.actionLog.shift();
+      }
       this.updateHumanMetricsSnapshot();
       if (action.type !== 'SETTLE_COMPANY' && action.type !== 'SETTLE_GOLD' && typeof this.onStateChange === 'function') {
         this.onStateChange(action, res);
@@ -1413,6 +1501,8 @@ class GameEngine {
         s.floorTape = [];
         s.tapeSeq = 0;
         s.lastMarginNotes = [];
+        s.lastSectorBonuses = [];
+        s.lastDelistEvents = [];
         s.currentFlashNews = null;
         s.periodFlow = {};
         s.proxyVotes = {};
@@ -1422,6 +1512,7 @@ class GameEngine {
           const c = s.companies[cid];
           c.suspended = false;
           c.circuitBreaker = false;
+          c.chairmanPowerUsed = false;
           c.bankruptThisRound = false;
           c.openPrice = c.price;
         });
@@ -1465,14 +1556,15 @@ class GameEngine {
         const qty = Math.floor(action.qty / LOT_SIZE) * LOT_SIZE;
         if (!p || !comp || qty <= 0) return { ok: false };
         const cost = qty * comp.price;
-        if ((!comp.isGold && qty > comp.availableShares) || cost > p.cash) return { ok: false };
+        const isSpec = isSpecialAsset(comp);
+        if ((!isSpec && qty > comp.availableShares) || cost > p.cash) return { ok: false };
 
         const pos = p.positions[comp.id];
-        const hadDir = !comp.isGold && pos.shares >= DIRECTOR_THRESHOLD;
+        const hadDir = !isSpec && pos.shares >= DIRECTOR_THRESHOLD;
         p.cash -= cost;
         pos.shares += qty;
         pos.totalCost += cost;
-        if (!comp.isGold) comp.availableShares -= qty;
+        if (!isSpec) comp.availableShares -= qty;
         p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty, price: comp.price });
         if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
         s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: qty, turn: s.turn });
@@ -1481,12 +1573,12 @@ class GameEngine {
         if (gov.chairmanChanged) {
           events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
         }
-        const govNote = gov.announcement === 'New CHAIRMAN! 👑' ? ' — New CHAIRMAN! 👑' : (!comp.isGold && !hadDir && pos.shares >= DIRECTOR_THRESHOLD ? ' — Now Director! 🏅' : '');
+        const govNote = gov.announcement === 'New CHAIRMAN! 👑' ? ' — New CHAIRMAN! 👑' : (!isSpec && !hadDir && pos.shares >= DIRECTOR_THRESHOLD ? ' — Now Director! 🏅' : '');
 
-        const label = comp.isGold ? '🥇 Gold' : comp.name;
+        const label = comp.isGold ? '🥇 Gold' : comp.isIndex ? '📈 NIFTY 50' : comp.name;
         const msg = `${p.icon} ${p.name} BOUGHT ${qty.toLocaleString('en-IN')} ${label} @ ₹${comp.price} (${formatINR(cost, true)})${govNote}`;
         this.logTape(p, `Bought ${formatShares(qty)} ${comp.id} @ ₹${comp.price}${govNote}`, 'buy');
-        return { ok: true, msg, tone: 'buy', events, fx: { type: 'buy', companyId: comp.isGold ? null : comp.id, color: comp.color, badge: `+${formatShares(qty)} ${comp.isGold ? 'GOLD' : 'BUY'}`, fly: `${comp.isGold ? '🥇' : '📜'} +${formatShares(qty)} ${comp.id}` } };
+        return { ok: true, msg, tone: 'buy', events, fx: { type: 'buy', companyId: isSpec ? null : comp.id, color: comp.color, badge: `+${formatShares(qty)} ${comp.isGold ? 'GOLD' : comp.isIndex ? 'NIFTY' : 'BUY'}`, fly: `${comp.isGold ? '🥇' : comp.isIndex ? '📈' : '📜'} +${formatShares(qty)} ${comp.id}` } };
       }
 
       case 'SELL': {
@@ -1511,7 +1603,8 @@ class GameEngine {
         pos.shares -= qty;
         pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
         pos.realizedPnL += pnl;
-        if (!comp.isGold) comp.availableShares += qty;
+        const isSpec = isSpecialAsset(comp);
+        if (!isSpec) comp.availableShares += qty;
         if (p.idx === 0 && s.matchMetrics) s.matchMetrics.humanSoldAnyShares = true;
         p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: comp.price });
         if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
@@ -1519,10 +1612,10 @@ class GameEngine {
         this.updateGovernance(comp.id);
 
         const pnlTag = pnl >= 0 ? `+${formatINR(pnl, true)}` : formatINR(pnl, true);
-        const label = comp.isGold ? '🥇 Gold' : comp.name;
+        const label = comp.isGold ? '🥇 Gold' : comp.isIndex ? '📈 NIFTY 50' : comp.name;
         const msg = `${p.icon} ${p.name} SOLD ${qty.toLocaleString('en-IN')} ${label} @ ₹${comp.price} (${pnlTag} P&L)`;
         this.logTape(p, `Sold ${formatShares(qty)} ${comp.id} @ ₹${comp.price}`, 'sell');
-        return { ok: true, msg, tone: 'sell', events, fx: { type: 'sell', companyId: comp.isGold ? null : comp.id, color: '#1E776B', badge: `-${formatShares(qty)} SELL`, fly: `💵 +${formatINR(proceeds, true)}` } };
+        return { ok: true, msg, tone: 'sell', events, fx: { type: 'sell', companyId: isSpec ? null : comp.id, color: '#1E776B', badge: `-${formatShares(qty)} SELL`, fly: `💵 +${formatINR(proceeds, true)}` } };
       }
 
       case 'BORROW_MARGIN': {
@@ -1596,7 +1689,7 @@ class GameEngine {
               pos.shares -= qty;
               pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
               pos.realizedPnL += (comp.price - avg) * qty;
-              if (!comp.isGold) comp.availableShares += qty;
+              if (!isSpecialAsset(comp)) comp.availableShares += qty;
               this.updateGovernance(cid);
               const applied = Math.min(p.loan, proceeds);
               p.loan -= applied;
@@ -2009,7 +2102,7 @@ class GameEngine {
               pos.shares -= qty;
               pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
               pos.realizedPnL += (comp.price - avg) * qty;
-              if (!comp.isGold) comp.availableShares += qty;
+              if (!isSpecialAsset(comp)) comp.availableShares += qty;
               this.updateGovernance(cid);
               const take = Math.min(rem, proceeds);
               rem -= take;
@@ -2128,6 +2221,74 @@ class GameEngine {
         return { ok: true, msg, tone: 'brass', events };
       }
 
+      case 'CHAIRMAN_POWER': {
+        if (!s.config.chairmanPowerEnabled) return { ok: false };
+        const p = s.players[action.playerIdx];
+        const comp = s.companies[action.companyId];
+        if (!p || !comp || isSpecialAsset(comp) || comp.chairmanIdx !== p.idx || comp.chairmanPowerUsed) return { ok: false };
+        comp.chairmanPowerUsed = true;
+        const mode = action.mode === 'dividend' ? 'dividend' : 'reinvest';
+        let msg = '';
+        let fx = null;
+        if (mode === 'dividend') {
+          let totalPaid = 0;
+          s.players.forEach(pl => {
+            const sh = pl.positions[comp.id]?.shares || 0;
+            if (sh > 0) {
+              const pay = sh * 5;
+              pl.cash += pay;
+              totalPaid += pay;
+            }
+          });
+          msg = `🏛️ Chairman ${p.icon} ${p.name} declared ₹5/sh BOARD DIVIDEND on ${comp.name} (${formatINR(totalPaid, true)} paid)!`;
+          fx = { type: 'windfall', companyId: comp.id, color: '#15803D', badge: `👑 DIV +₹5/sh`, fly: `💰 ${comp.id} DIV` };
+        } else {
+          comp.price += 5;
+          msg = `🏛️ Chairman ${p.icon} ${p.name} REINVESTED profits in ${comp.name} — share price boosted +₹5 to ₹${comp.price}!`;
+          fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `👑 REINVEST +₹5`, fly: `📈 ${comp.id} +₹5` };
+        }
+        this.logTape(p, mode === 'dividend' ? `Boardroom Dividend ₹5/sh on ${comp.id}` : `Boardroom Reinvest +₹5 on ${comp.id}`, 'brass');
+        return { ok: true, msg, tone: 'brass', fx, events };
+      }
+
+      case 'SETTLE_NIFTY': {
+        const nifty = s.companies.NIFTY;
+        if (!nifty) return { ok: false };
+        const stockResults = Array.isArray(action.stockResults) ? action.stockResults : [];
+        let pctSum = 0;
+        let cnt = 0;
+        stockResults.forEach(r => {
+          if (r && !r.isGold && !r.isIndex && r.open > 0) {
+            const effClose = r.insolvent ? 0 : r.close;
+            pctSum += ((effClose - r.open) / r.open) * 100;
+            cnt++;
+          }
+        });
+        const avgPct = cnt > 0 ? Math.round(pctSum / cnt) : 0;
+        const rawDelta = Math.round(((nifty.price * avgPct) / 100) / 5) * 5;
+        const newPrice = Math.max(NIFTY_DEF.minPrice, nifty.price + rawDelta);
+        const actualDelta = newPrice - nifty.openPrice;
+        nifty.price = newPrice;
+        return {
+          ok: true,
+          events,
+          result: {
+            id: 'NIFTY',
+            name: nifty.name,
+            isIndex: true,
+            open: nifty.openPrice,
+            close: nifty.price,
+            delta: actualDelta,
+            netPct: avgPct,
+            macroDelta: 0,
+            suspended: false,
+            capped: false,
+            insolvent: false,
+            shortNotes: []
+          }
+        };
+      }
+
       case 'SETTLE_GOLD': {
         const comp = s.companies.GOLD;
         if (!comp) return { ok: false };
@@ -2205,9 +2366,11 @@ class GameEngine {
         let insolvent = false;
         const debentureClaimsCreated = [];
 
+        let delistedIpo = null;
         if (newPrice <= 0) {
           insolvent = true;
           comp.bankruptThisRound = true;
+          comp.bankruptcyCount = (comp.bankruptcyCount || 0) + 1;
           if (s.stats && s.stats.stockBankruptcies) s.stats.stockBankruptcies[comp.id] = (s.stats.stockBankruptcies[comp.id] || 0) + 1;
           events.push({ type: 'BANKRUPTCY', companyId: comp.id, companyName: comp.name });
           s.players.forEach(pl => {
@@ -2236,6 +2399,49 @@ class GameEngine {
           comp.availableShares = comp.maxShares;
           comp.chairmanIdx = null;
           comp.price = 20;
+
+          // 🔄 Mid-Game Delisting & Fresh IPO (15–20 rnd or Endless: 2nd bankruptcy delists ticker!)
+          const longMatch = s.config.endlessMode || (s.config.totalPeriods || 10) >= 15;
+          if (longMatch && comp.bankruptcyCount >= 2) {
+            const usedSet = new Set([...s.activeCompanyIds, ...(s.delistedIds || [])]);
+            const bench = COMPANY_ROSTER.filter(c => !usedSet.has(c.id));
+            if (bench.length > 0) {
+              const pick = bench[Math.floor(this.nextRandom() * bench.length)];
+              const ipoPrice = Math.max(25, Math.min(40, Math.round(pick.startPrice / 5) * 5));
+              const slotIdx = s.activeCompanyIds.indexOf(comp.id);
+              if (slotIdx >= 0) {
+                if (!Array.isArray(s.delistedIds)) s.delistedIds = [];
+                s.delistedIds.push(comp.id);
+                s.activeCompanyIds[slotIdx] = pick.id;
+                s.companies[pick.id] = {
+                  ...pick,
+                  color: comp.color,
+                  glyph: comp.glyph,
+                  maxShares: comp.maxShares,
+                  price: ipoPrice,
+                  openPrice: ipoPrice,
+                  availableShares: comp.maxShares,
+                  suspended: false,
+                  circuitBreaker: false,
+                  chairmanIdx: null,
+                  chairmanPowerUsed: false,
+                  bankruptcyCount: 0,
+                  bankruptThisRound: false
+                };
+                s.players.forEach(pl => {
+                  if (!pl.positions[pick.id]) {
+                    pl.positions[pick.id] = { shares: 0, totalCost: 0, realizedPnL: 0 };
+                  }
+                });
+                if (!s.priceHistory[0]) s.priceHistory[0] = {};
+                s.priceHistory[0][pick.id] = ipoPrice;
+                delistedIpo = { oldId: comp.id, oldName: comp.name, newId: pick.id, newName: pick.name, ipoPrice };
+                if (!Array.isArray(s.lastDelistEvents)) s.lastDelistEvents = [];
+                s.lastDelistEvents.push(delistedIpo);
+                shortNotes.push(`🔄 DELISTED ${comp.name} (2nd Bust) → Fresh IPO: ${pick.name} @ ₹${ipoPrice}!`);
+              }
+            }
+          }
         } else {
           comp.price = newPrice;
         }
@@ -2264,7 +2470,7 @@ class GameEngine {
           debentureClaimsCreated,
           result: {
             id: comp.id, name: comp.name, open: comp.openPrice, close: comp.price,
-            delta: netDelta, macroDelta, suspended: false, capped, insolvent, shortNotes
+            delta: netDelta, macroDelta, suspended: false, capped, insolvent, shortNotes, delistedIpo
           }
         };
       }
@@ -2290,6 +2496,36 @@ class GameEngine {
         s.stats.stockChairs[cid] = (s.stats.stockChairs[cid] || 0) + 1;
       }
     });
+
+    // 🏭 Sector Synergy Dividend (+₹20K per sector with 20K+ shares in 2+ companies of that sector)
+    s.lastSectorBonuses = [];
+    if (s.config.sectorSynergyEnabled) {
+      s.players.forEach(pl => {
+        const secMap = {};
+        s.activeCompanyIds.forEach(cid => {
+          const c = s.companies[cid];
+          if (c && c.sector && (pl.positions[cid]?.shares || 0) >= 20000) {
+            if (!secMap[c.sector]) secMap[c.sector] = [];
+            secMap[c.sector].push(c.id);
+          }
+        });
+        Object.entries(secMap).forEach(([sec, cids]) => {
+          if (cids.length >= 2) {
+            const bonus = 20000;
+            pl.cash += bonus;
+            s.lastSectorBonuses.push({
+              playerIdx: pl.idx,
+              playerName: pl.name,
+              icon: pl.icon,
+              sector: sec,
+              sectorIcon: SECTOR_ICONS[sec] || '🏭',
+              stocks: cids,
+              amount: bonus
+            });
+          }
+        });
+      });
+    }
 
     // Biggest stock move this round for Turning Point headline
     const topMove = [...results].filter(r => r.id !== 'GOLD').sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0] || null;
@@ -2923,6 +3159,30 @@ const AIController = {
       };
     }
 
+    // Evaluate NIFTY 50 Index if enabled
+    if (s.config.niftyEnabled && s.companies.NIFTY) {
+      const nComp = s.companies.NIFTY;
+      const stockEvals = s.activeCompanyIds.map(id => evals[id]).filter(Boolean);
+      const avgRoi = stockEvals.length > 0
+        ? stockEvals.reduce((sum, e) => sum + e.expectedROI, 0) / stockEvals.length
+        : 0;
+      const expDelta = Math.round((nComp.price * avgRoi) / 5) * 5;
+      evals.NIFTY = {
+        id: 'NIFTY',
+        isGold: false,
+        isIndex: true,
+        price: nComp.price,
+        suspended: false,
+        available: nComp.availableShares,
+        held: ai.positions.NIFTY?.shares || 0,
+        expectedDelta: expDelta,
+        expectedNewPrice: Math.max(NIFTY_DEF.minPrice, nComp.price + expDelta),
+        expectedROI: avgRoi,
+        buyScore: avgRoi * 0.92,
+        insolvencyDanger: false
+      };
+    }
+
     return evals;
   },
 
@@ -2931,6 +3191,19 @@ const AIController = {
     const diff = ai.aiDifficulty || s.config.difficulty || 'pro';
     const maxTurns = engine.getTurnsPerRound();
     const isFinalTurn = s.turn >= maxTurns;
+
+    // Free Boardroom Action: AI Chairman Power (Dividend ₹5/sh vs Reinvest +₹5 price, once per period)
+    if (s.config.chairmanPowerEnabled && diff !== 'casual') {
+      s.activeCompanyIds.forEach(cid => {
+        const comp = s.companies[cid];
+        if (comp && comp.chairmanIdx === ai.idx && !comp.chairmanPowerUsed) {
+          const mySh = ai.positions[cid]?.shares || 0;
+          const rivalSh = s.players.filter(pl => pl.idx !== ai.idx).reduce((sum, pl) => sum + (pl.positions[cid]?.shares || 0), 0);
+          const pickMode = (ai.cash < 150000 && mySh >= rivalSh) ? 'dividend' : 'reinvest';
+          engine.dispatch({ type: 'CHAIRMAN_POWER', playerIdx: ai.idx, companyId: cid, mode: pickMode });
+        }
+      });
+    }
 
     // Free Bank Action: Repay margin debt if holding idle cash on final turn or borrow on high conviction
     if (s.config.marginEnabled && diff !== 'casual') {
@@ -2978,8 +3251,8 @@ const AIController = {
       .filter(e => e.held > 0 && !e.suspended)
       .sort((a, b) => a.expectedROI - b.expectedROI);
     const worstHeld = heldList[0] || null;
-    const stockHeldList = heldList.filter(e => !e.isGold);
-    const stockBestBuy = buyCandidates.find(e => !e.isGold) || null;
+    const stockHeldList = heldList.filter(e => !e.isGold && !e.isIndex);
+    const stockBestBuy = buyCandidates.find(e => !e.isGold && !e.isIndex) || null;
     const richestCashRival = s.players.filter(p => p.idx !== ai.idx).sort((a, b) => b.cash - a.cash)[0] || null;
 
     // --- v5.7b: SMART AI SUPPORT FOR ALL 12 NEW WILD CARDS ---

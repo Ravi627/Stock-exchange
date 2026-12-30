@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8c PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.9 PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -300,6 +300,7 @@ const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENT_DEFS.map(a => [a.id, a]))
 // 3. CONTEXTUAL AI QUIPS (SHORT 1-LINE SPEECH BUBBLES)
 // ========================================================================
 const QuipEngine = {
+  pack: 'classic', // 'classic' | 'hinglish' | 'off'
   lines: {
     currency_minus: [
       'Oi! Hands off my cash stack — payback next round!',
@@ -341,18 +342,61 @@ const QuipEngine = {
     ]
   },
 
+  hinglishLines: {
+    currency_minus: [
+      'Arre 10% udda diya?! Next round hisaab barabar hoga bhai!',
+      'Cash pe attack? Risk hai toh ishq hai, dekh lena!',
+      'Chillar le gaya tu — main tera Chairman seat uthaunga!',
+      'Rokda kam kiya, par game abhi baaki hai boss!'
+    ],
+    lost_chairman: [
+      'Chairman ki kursi itni sasti nahi milti — wapas lunga!',
+      'Boardroom mein entry maari hai? Dekhte hain kitni der tikte ho!',
+      'Bade operator ban rahe ho? Agle round mein game paltega!',
+      'Kursi garam rakhna bhai, aa raha hoon main!'
+    ],
+    veto: [
+      'VETO! Chairman bolta hai toh market sunta hai!',
+      'Ye card gaya kachre mein — operator game chalu!',
+      'Aise kaise girne doon apna stock? Motion rejected bhai!',
+      '100K shares ka power dekha? Seedha Veto!'
+    ],
+    hostile_block: [
+      'Hostile Block Deal?! Seedha mere shares pe daaka daal diya!',
+      'Broker ko phone laga — yeh toh khullam-khulla takeover hai!',
+      'Aisa mat kar yaar, ab toh personal ho gaya!'
+    ],
+    bankruptcy: [
+      'Paisa double scheme fail — seedha ZERO ho gaya bhai!',
+      'Khatam, tata, bye-bye! Stock doob gaya!',
+      'Acha hua maine pehle hi bech diya — full wipeout!'
+    ],
+    big_round: [
+      'Risk hai toh ishq hai — Lakhs chhap gaye bhai!',
+      'Lala, Dalal Street ka asli Big Bull kaun hai dikh gaya!',
+      'Upper circuit pe upper circuit — full paisa vasool!'
+    ],
+    margin_call: [
+      'Udhaar ka paisa bhaari pad gaya — Margin Call lag gaya!',
+      'Bank wale ghar aa gaye recovery karne — ouch!',
+      'Leverage mein khelna har kisi ke bas ki baat nahi boss!'
+    ]
+  },
+
   lastShownAt: 0,
   dismissTimer: null,
 
   pick(category, seedOffset = 0) {
-    const arr = this.lines[category];
+    if (this.pack === 'off') return '';
+    const bank = this.pack === 'hinglish' ? this.hinglishLines : this.lines;
+    const arr = bank[category] || this.lines[category];
     if (!arr || arr.length === 0) return '';
     const idx = Math.abs(Math.floor((Date.now() / 137 + seedOffset) % arr.length));
     return arr[idx];
   },
 
   show(player, category, customText = null) {
-    if (!player) return;
+    if (!player || this.pack === 'off') return;
     const now = Date.now();
     if (now - this.lastShownAt < 900 && category !== 'veto') return;
     this.lastShownAt = now;
@@ -403,7 +447,7 @@ const StorageManager = {
   loadSettings() {
     const defaultNames = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
     const defaultAvatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'];
-    const defaults = { theme: 'emerald', haptics: true, sound: true, soundPack: 'classic', textSize: 'md', reducedMotion: false, wedgeMarkers: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
+    const defaults = { theme: 'emerald', haptics: true, sound: true, soundPack: 'classic', quipPack: 'classic', textSize: 'md', reducedMotion: false, wedgeMarkers: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
     try {
       const raw = localStorage.getItem(this.SETTINGS_KEY);
       if (!raw) return defaults;
@@ -432,7 +476,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.8c',
+        version: '5.9',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -534,6 +578,9 @@ const StorageManager = {
         wildPackEnabled: !!setupObj.wildPackEnabled,
         enabledWilds: [...(setupObj.enabledWilds || [])],
         goldEnabled: !!setupObj.goldEnabled,
+        niftyEnabled: !!setupObj.niftyEnabled,
+        sectorSynergyEnabled: setupObj.sectorSynergyEnabled !== false,
+        chairmanPowerEnabled: setupObj.chairmanPowerEnabled !== false,
         macroEnabled: !!setupObj.macroEnabled,
         marginEnabled: !!setupObj.marginEnabled,
         coachEnabled: !!setupObj.coachEnabled,
@@ -904,6 +951,8 @@ const StorageManager = {
     const defaultBounties = ['DIAMOND_HANDS', 'BOARDROOM_BOSS', 'CASH_CUSHION'];
     const defaults = {
       xp: 0,
+      prestige: 0,
+      everMaxRank: false,
       campaignCleared: [],
       activeBounties: defaultBounties,
       bountiesCompleted: 0,
@@ -956,7 +1005,20 @@ const StorageManager = {
     if (!th) return false;
     const req = th.unlockRank || 1;
     if (req <= 1) return true;
-    return this.getCareerRankInfo().current.rank >= req;
+    const prog = this.loadProgression();
+    if (prog.everMaxRank || (prog.prestige || 0) > 0) return true;
+    return this.getCareerRankInfo(prog.xp).current.rank >= req;
+  },
+
+  triggerPrestige() {
+    const prog = this.loadProgression();
+    const info = this.getCareerRankInfo(prog.xp);
+    if (info.current.rank < 10) return null;
+    prog.prestige = (prog.prestige || 0) + 1;
+    prog.everMaxRank = true;
+    prog.xp = 0;
+    this.saveProgression(prog);
+    return prog;
   },
 
   awardMatchProgression(state, { won, rank, roiPct, nw, awardsCount = 0 }) {
@@ -1038,12 +1100,14 @@ const StorageManager = {
     };
   },
 
-  // --- v5.8c: Rank Feature Unlocks Helper ---
+  // --- v5.8c/v5.9: Rank Feature Unlocks Helper (Preserved across Prestige!) ---
   getMaxWildSlots() {
-    return this.getCareerRankInfo().current.rank >= 4 ? 7 : 6;
+    return this.isRankUnlocked(4) ? 7 : 6;
   },
   isRankUnlocked(reqRank) {
-    return this.getCareerRankInfo().current.rank >= reqRank;
+    const prog = this.loadProgression();
+    if (prog.everMaxRank || (prog.prestige || 0) > 0) return true;
+    return this.getCareerRankInfo(prog.xp).current.rank >= reqRank;
   },
 
   // --- v5.8c: Adaptive Boss AI Behavior Profile (Operator's Dossier) ---
@@ -1223,7 +1287,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.8c',
+        version: '5.9',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1605,8 +1669,15 @@ const ShareCardBuilder = {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#9A6E1C';
     ctx.font = '800 20px Inter, sans-serif';
-    const isMogulRank = StorageManager.getCareerRankInfo().current.rank >= 10;
-    ctx.fillText(isMogulRank ? '👑  GOLDEN MOGUL SEAL  ·  TYCOON' : '🏆  DALAL STREET TYCOON', heroX + 28, heroY + 42);
+    const progInfo = StorageManager.loadProgression();
+    const prestigeNum = progInfo.prestige || 0;
+    const isMogulRank = StorageManager.isRankUnlocked(10);
+    const sealTitle = prestigeNum > 0
+      ? `🌟 PRESTIGE ★${prestigeNum}  ·  GOLDEN MOGUL SEAL`
+      : isMogulRank
+        ? '👑  GOLDEN MOGUL SEAL  ·  TYCOON'
+        : '🏆  DALAL STREET TYCOON';
+    ctx.fillText(sealTitle, heroX + 28, heroY + 42);
 
     ctx.fillStyle = '#1C1917';
     ctx.font = '800 46px "Playfair Display", Georgia, serif';
@@ -1768,7 +1839,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.8c`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1854,7 +1925,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.8.2',
+  APP_VERSION: '5.9.0',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1947,7 +2018,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.8c)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
@@ -1985,5 +2056,86 @@ const PWAManager = {
     }
     this._reloading = true;
     window.location.reload();
+  }
+};
+
+// ========================================================================
+// 8. v5.9 SEEDED CHALLENGE LINKS (ZERO-SERVER FRIEND BATTLES)
+// ========================================================================
+const ChallengeLinkHelper = {
+  encode(cfg) {
+    if (!cfg) return '';
+    const payload = {
+      v: 1,
+      sd: cfg.seedStr || generateMatchSeedStr(),
+      pc: cfg.playerCount || 6,
+      df: cfg.difficulty || 'pro',
+      tp: cfg.totalPeriods || 10,
+      tr: cfg.turnsPerRound || 3,
+      sc: cfg.startingCash || 500000,
+      pm: cfg.poolMode || 'deep',
+      co: Array.isArray(cfg.activeCompanyIds) ? cfg.activeCompanyIds : [...COMPANY_PRESETS.balanced8],
+      wp: cfg.wildPackEnabled ? 1 : 0,
+      wl: Array.isArray(cfg.enabledWilds) ? cfg.enabledWilds : [],
+      gl: cfg.goldEnabled ? 1 : 0,
+      nf: cfg.niftyEnabled ? 1 : 0,
+      ss: cfg.sectorSynergyEnabled !== false ? 1 : 0,
+      cp: cfg.chairmanPowerEnabled !== false ? 1 : 0,
+      mc: cfg.macroEnabled ? 1 : 0,
+      mg: cfg.marginEnabled ? 1 : 0,
+      fn: cfg.flashNewsEnabled ? 1 : 0,
+      bb: cfg.blindClosingBell ? 1 : 0,
+      vl: cfg.volatilityMult || 1.0,
+      by: (cfg.hostName || '').slice(0, 16)
+    };
+    try {
+      const json = JSON.stringify(payload);
+      const b64 = btoa(unescape(encodeURIComponent(json)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const base = window.location.origin + window.location.pathname;
+      return `${base}?c=${b64}`;
+    } catch (e) {
+      return window.location.origin + window.location.pathname;
+    }
+  },
+
+  decodeFromSearch(searchStr = window.location.search) {
+    try {
+      const params = new URLSearchParams(searchStr);
+      const raw = params.get('c');
+      if (!raw) return null;
+      const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+      const json = decodeURIComponent(escape(atob(b64 + pad)));
+      const p = JSON.parse(json);
+      if (!p || !p.sd || !Array.isArray(p.co)) return null;
+      const validCos = p.co.filter(id => COMPANY_MAP[id]);
+      if (validCos.length !== 6 && validCos.length !== 8) return null;
+      return {
+        seedStr: String(p.sd),
+        mode: 'ai',
+        playerCount: Math.min(8, Math.max(2, Number(p.pc) || 6)),
+        difficulty: DIFFICULTY_META[p.df] ? p.df : 'pro',
+        totalPeriods: Math.min(20, Math.max(5, Number(p.tp) || 10)),
+        turnsPerRound: p.tr === 2 ? 2 : 3,
+        startingCash: Number(p.sc) || 500000,
+        poolMode: ['classic', 'deep', 'mega'].includes(p.pm) ? p.pm : 'deep',
+        activeCompanyIds: validCos,
+        wildPackEnabled: !!p.wp,
+        enabledWilds: Array.isArray(p.wl) ? p.wl.filter(id => TRUMP_DEFS[id]) : [...DEFAULT_WILD_IDS],
+        goldEnabled: !!p.gl,
+        niftyEnabled: !!p.nf,
+        sectorSynergyEnabled: p.ss !== 0,
+        chairmanPowerEnabled: p.cp !== 0,
+        macroEnabled: !!p.mc,
+        marginEnabled: !!p.mg,
+        flashNewsEnabled: !!p.fn,
+        blindClosingBell: !!p.bb,
+        volatilityMult: Number(p.vl) || 1.0,
+        hostName: p.by || 'A Friend'
+      };
+    } catch (e) {
+      return null;
+    }
   }
 };

@@ -88,6 +88,16 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+input, textarea, select, [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 html, body {
@@ -96,7 +106,8 @@ html, body {
   background: radial-gradient(circle at 50% 0%, var(--bg-outer-top) 0%, var(--bg-outer-bot) 100%);
   color: var(--cream);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 .font-serif-heritage { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif; }
@@ -498,4 +509,94 @@ html[data-motion="reduced"] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* v5.9: Dual-Orientation Phone Landscape & Tablet/Desktop Split-Screen Layout */
+.play-grid-shell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.play-right-col {
+  display: contents;
+}
+
+@media (orientation: landscape) and (min-width: 640px) {
+  #app-shell.is-play-screen {
+    max-width: min(1140px, 100vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  #app-shell.is-play-screen .play-grid-shell {
+    display: grid;
+    grid-template-columns: minmax(270px, 44%) minmax(320px, 56%);
+    gap: 8px;
+    padding: 6px 10px 8px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    align-items: stretch;
+  }
+
+  #app-shell.is-play-screen .play-left-col {
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 !important;
+    overflow-y: auto;
+    min-height: 0;
+  }
+
+  #app-shell.is-play-screen .play-left-col svg {
+    max-height: calc(100dvh - 140px);
+    max-width: 100%;
+    width: auto;
+  }
+
+  #app-shell.is-play-screen .play-right-col {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 1.5px solid rgba(197, 155, 67, 0.35);
+    background: rgba(0, 0, 0, 0.22);
+  }
+
+  #app-shell.is-play-screen .play-dock {
+    position: static !important;
+    transform: none !important;
+    left: auto !important;
+    bottom: auto !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin-top: auto;
+    border-radius: 0 0 12px 12px;
+  }
+
+  #app-shell.is-play-screen .play-dock .theme-dock-body {
+    min-height: 110px;
+    max-height: 36dvh;
+    overflow-y: auto;
+  }
+
+  #app-shell.is-play-screen .play-ribbon {
+    max-height: 28dvh;
+    overflow-y: auto;
+  }
+
+  #app-shell.is-setup-screen,
+  #app-shell.is-endgame-screen {
+    max-width: 560px;
+  }
+
+  #app-shell.is-setup-screen .setup-sticky-dock {
+    max-width: 560px;
+  }
 }

@@ -1,12 +1,13 @@
-# Stock Exchange — Tabletop Edition (v5.8c PWA — Final Offline Milestone)
+# Stock Exchange — Tabletop Edition (v5.9 PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian **Zephyr Stock Exchange** board game.
 
-## What's New in v5.8c
-- **Upgraded Broker Level Shield (`LVL X`):** Metallic level shield, rank title, gold XP bar & Next Unlock chip right in the lobby header.
-- **Zero-Scroll `⚙️ Rules` & `🏢 Stocks` Tabs:** Tight 2×4 rules switch grid + pop-up **⚡ Edit Wild Deck** modal, plus tier-filtered 30-stock picker (`Small | Mid | Blue | Picked`) and **Dynamic Random Presets** (auto-shuffling stocks every new match).
-- **Adaptive Boss AI (Syndicate & Dalal God) + 👁️ Operator’s Dossier:** Casual/Pro/Big Bull stay rule-based. **🦈 Syndicate** applies ~35% cross-match behavioral counter-weighting, while **👁️ Dalal God** runs ~80% dual-layer adaptation (cross-match + live in-match post-Showdown Tape Honesty & intent reading). Inspect or reset memory anytime in Hall of Fame → Profile.
-- **Rank 1–10 Functional Unlocks:** R2 VIP Avatars (+6) · R3 Royal Navy · R4 7th Wild Slot · R5 ₹25L/₹50L Whale Cash · R6 Vintage Sepia · R7 Custom Volatility Slider · R8 Manual Bot Picker · R9 Gold Bullion Black · R10 Golden Mogul Seal.
-- **36 Achievement Badges (+12)** & **11 Endgame Awards (+5:** *Comeback King, Floor Day-Trader, Wild Card Menace, Cash Hoarder, Gold Bug*).
-- **Gameplay Twists & Modes:** **📣 Mid-Round Flash News** (Turn 3 breaking ±₹10 ticker), **🔕 Blind Closing Bell** (final period tape silence), and **🏅 House Cup (3-Match Tournament)**.
-- **Endgame & Archives:** **📰 Match Turning Point**, **🏅 MVP Trade**, **👁️ Post-Match Boss Read**, **⚖️ Rival H2H Compare**, **🃏 Card & Stock Mastery Ledger**, and **🎲 Quick Rematch (Shuffled Bots)**.
+## What's New in v5.9
+- **📱 Native-App Touch Lock:** Disables browser text selection, long-press Chrome search/context popups, pull-to-refresh, and double-tap zoom across the game shell (while keeping inputs/scratchpad editable).
+- **🖥️ Dual-Orientation Phone Landscape & Tablet Split-Screen:** Unlocks `manifest.json` orientation (`"any"`) and snaps automatically into a 2-column boardroom layout in landscape (Board + Gold/NIFTY on the left; Player Mats, Callout, and Dock on the right), plus an Android **Lock Landscape** button in `⚙️ Settings`.
+- **🏛️ Chairman Power (Dividend vs. Reinvest):** Free once-per-period boardroom action inside the Trade Slip — choose **💰 Dividend (+₹5/sh cash)** or **📈 Reinvest (+₹5 share price)**.
+- **🔄 Mid-Game Delisting & Fresh IPOs:** In 15–20 round and Endless matches, a company’s 2nd bankruptcy permanently delists it and IPOs a fresh ticker from the 30-stock bench at ₹25–₹40.
+- **🏭 Sector Synergy & 📈 NIFTY 50 Index:** Sector tags across all 30 stocks (+₹20K round-end Sector Dividend for holding 20K+ in 2+ same-sector stocks) + optional **NIFTY 50 Index** asset tracking board average %.
+- **📈 5-Round Price Sparklines & 📽️ Animated Net-Worth Race:** Inline SVG sparklines in the Trade Slip & Share Sheet + playable Endgame Net-Worth Race scrubber (`P0 → Final`).
+- **🗣️ Hinglish Quip Pack & 🌟 Prestige Loop:** Switch AI quips between *Classic*, *Hinglish*, and *Off* in Settings, and Prestige at LVL 10 (`★1, ★2…`) while keeping all unlocks permanently.
+- **🔗 Seeded Challenge Links & 📜 Action-Log Engine Prep:** Deterministic match seeds + silent `actionLog` for `v6.0` readiness + 1-tap WhatsApp Seeded Challenge URLs (`?c=...`).
