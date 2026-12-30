@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9m Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9n Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -1197,5 +1197,23 @@ html[data-motion="reduced"] .splash-gate-btn {
   #app-shell.is-play-screen .share-cert {
     width: 126px !important;
     padding: 5px 6px !important;
+  }
+}
+
+/* v5.9n: Portrait order fix — always show player/bot summary ribbon & callout above the board! */
+@media (orientation: portrait), (max-width: 639px) {
+  #app-shell.is-play-screen .play-ribbon {
+    order: 1;
+  }
+  #app-shell.is-play-screen .play-callout {
+    order: 2;
+  }
+  #app-shell.is-play-screen .play-left-col {
+    order: 3;
+    padding-top: 6px !important;
+    padding-bottom: 168px !important;
+  }
+  #app-shell.is-play-screen .play-dock {
+    order: 4;
   }
 }

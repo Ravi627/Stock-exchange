@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9m PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9n PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1056,6 +1056,9 @@ const UI = {
               <button onclick="Playback.triggerNext()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${Playback.waitingForStep ? 'bg-[#E2C070] text-[#1C1917] animate-pulse' : 'bg-white/15 text-white'}">
                 Next ⏭
               </button>
+              <button onclick="UI.skipToMyTurn()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-[#C59B43]/85 text-[#1C1917] border border-[#F3D582]/70" title="Skip remaining AI turns until your turn or Showdown">
+                Skip ⏩
+              </button>
             ` : ''}
           </div>
         </div>
@@ -1148,7 +1151,7 @@ const UI = {
             </div>
             <div class="flex items-center gap-1 shrink-0">
               ${showUndo ? `<button onclick="UI.performCasualUndo()" class="px-2 py-1 rounded bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/60 text-[10px] font-extrabold text-amber-100" title="Undo last move (Casual mode)">↩ Undo</button>` : ''}
-              ${isMyTurn ? `<button onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="relative overflow-hidden px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white">${this.iosTapticOverlay()}Pass</button>` : ''}
+              ${isMyTurn ? `<button onclick="UI.dispatchHumanAction({type:'PASS', playerIdx:${viewer.idx}})" class="relative overflow-hidden px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-bold text-white">${this.iosTapticOverlay()}Pass</button>` : (active.isAI && this.phase === 'trading' ? `<button onclick="UI.skipToMyTurn()" class="px-2.5 py-1 rounded bg-[#C59B43] hover:bg-[#E2C070] text-[10px] font-extrabold text-[#1C1917]" title="Fast-forward AI turns to your turn">To My Turn ⏩</button>` : '')}
             </div>
             <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
           </div>
@@ -1553,7 +1556,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9m · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9n · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -5359,6 +5362,42 @@ const UI = {
   setSpeed(sp) {
     this.speed = sp;
     if (this.screen === 'play' && engine.state && this.phase !== 'showdown') StorageManager.saveActive();
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  skipToMyTurn() {
+    if (this.screen !== 'play' || this.phase !== 'trading' || !engine.state) return;
+    Playback.cancelAll();
+    Playback.paused = false;
+    Playback.waitingForStep = false;
+    let guard = 0;
+    let lastMsg = '';
+    while (guard++ < 40 && this.phase === 'trading' && engine.state) {
+      const p = engine.getActivePlayer();
+      if (!p || !p.isAI) break;
+      const action = AIController.chooseAction(engine, p);
+      if (!action) {
+        engine.applyAction({ type: 'PASS', playerIdx: p.idx });
+        lastMsg = `${p.name} passed.`;
+      } else {
+        const res = engine.applyAction(action);
+        lastMsg = (res && res.summary) ? res.summary : `${p.name} acted.`;
+      }
+      if (engine.isPeriodTradingComplete()) {
+        this.callout = { text: 'Trading round complete — starting Showdown…', tone: 'brass' };
+        StorageManager.saveActive();
+        SoundFX.playBell(); Haptics.tap();
+        this.startShowdown();
+        return;
+      }
+    }
+    const nextActive = engine.getActivePlayer();
+    if (nextActive && !nextActive.isAI) {
+      this.callout = { text: `Skipped AI turns — Your turn, ${nextActive.name}!${lastMsg ? ' (' + lastMsg + ')' : ''}`, tone: 'brass' };
+    } else if (lastMsg) {
+      this.callout = { text: lastMsg, tone: 'neutral' };
+    }
+    StorageManager.saveActive();
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },
