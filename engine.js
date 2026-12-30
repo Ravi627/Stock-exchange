@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8b PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -19,36 +19,44 @@ const BOARD_PALETTE = [
   '#CA8A04'  // Mustard Gold
 ];
 
+const BOARD_GLYPHS = ['●', '▲', '■', '◆', '★', '✚', '⬟', '▼'];
+
 const COMPANY_ROSTER = [
-  // Small-Cap / High Beta (₹20–₹35) — 8 Stocks
+  // Small-Cap / High Beta (₹20–₹35) — 10 Stocks
   { id: 'WOCK', name: 'Wockhardt',     tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#DC2626', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
   { id: 'PAYT', name: 'Paytm',         tier: 'small', tierLabel: 'Small', startPrice: 20, color: '#0891B2', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
   { id: 'SUZL', name: 'Suzlon',        tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#059669', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
   { id: 'IDEA', name: 'Vodafone Idea', tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#DB2777', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
   { id: 'YESB', name: 'YES Bank',      tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#2563EB', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
+  { id: 'NYKA', name: 'Nykaa',         tier: 'small', tierLabel: 'Small', startPrice: 25, color: '#EC4899', steps: [5, 5, 10, 10, 15, 15, 20, 25] },
   { id: 'ZOMA', name: 'Zomato',        tier: 'small', tierLabel: 'Small', startPrice: 30, color: '#E11D48', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
   { id: 'IRFC', name: 'IRFC',          tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
   { id: 'IRCT', name: 'IRCTC',         tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
+  { id: 'PATA', name: 'Patanjali',     tier: 'small', tierLabel: 'Small', startPrice: 35, color: '#CA8A04', steps: [5, 10, 10, 15, 15, 20, 20, 25] },
 
-  // Mid-Cap / Cyclicals (₹45–₹65) — 8 Stocks
+  // Mid-Cap / Cyclicals (₹45–₹65) — 10 Stocks
   { id: 'TISC', name: 'TISCO',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#EA580C', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
   { id: 'TREN', name: 'Trent',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 45, color: '#DB2777', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
   { id: 'ONGC', name: 'ONGC',          tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#059669', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
+  { id: 'MNML', name: 'Mahindra',      tier: 'mid',   tierLabel: 'Mid',   startPrice: 50, color: '#DC2626', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
   { id: 'TAMO', name: 'Tata Motors',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#2563EB', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
   { id: 'ZYDU', name: 'Zydus',         tier: 'mid',   tierLabel: 'Mid',   startPrice: 55, color: '#7C3AED', steps: [5, 10, 10, 15, 15, 20, 25, 30] },
   { id: 'SUNP', name: 'Sun Pharma',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 60, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'ADAN', name: 'Adani Power',   tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'DIXO', name: 'Dixon Tech',    tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'HALI', name: 'HAL',           tier: 'mid',   tierLabel: 'Mid',   startPrice: 65, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
 
-  // Blue-Chip Giants (₹75–₹100) — 8 Stocks
+  // Blue-Chip Giants (₹75–₹100) — 10 Stocks
   { id: 'HDFC', name: 'HDFC Bank',     tier: 'blue',  tierLabel: 'Blue',  startPrice: 75, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'RELI', name: 'Reliance',      tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'TCSA', name: 'TCS',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 80, color: '#0891B2', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'INFY', name: 'Infosys',       tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#059669', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'SBIN', name: 'SBI',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#EA580C', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'TITA', name: 'Titan',         tier: 'blue',  tierLabel: 'Blue',  startPrice: 85, color: '#DB2777', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
   { id: 'ITCL', name: 'ITC',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 90, color: '#CA8A04', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'LART', name: 'L&T',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#DB2777', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
-  { id: 'BAJF', name: 'Bajaj Finance', tier: 'blue',  tierLabel: 'Blue',  startPrice: 100, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] }
+  { id: 'LART', name: 'L&T',           tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#2563EB', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'AIRT', name: 'Bharti Airtel', tier: 'blue',  tierLabel: 'Blue',  startPrice: 95, color: '#DC2626', steps: [5, 10, 15, 15, 20, 20, 25, 30] },
+  { id: 'BAJF', name: 'Bajaj Finance', tier: 'blue',  tierLabel: 'Blue',  startPrice: 100, color: '#7C3AED', steps: [5, 10, 15, 15, 20, 20, 25, 30] }
 ];
 
 const COMPANY_MAP = Object.fromEntries(COMPANY_ROSTER.map(c => [c.id, c]));
@@ -338,13 +346,20 @@ const BANKNOTES = [
 ];
 
 const AI_PROFILES = [
-  { name: 'Vikram', tag: 'The Shark',          icon: '🦈', style: 'bigbull' },
-  { name: 'Meera',  tag: 'The Analyst',        icon: '📐', style: 'quant' },
-  { name: 'Kabir',  tag: 'The Bluffer',        icon: '🎭', style: 'operator' },
-  { name: 'Ananya', tag: 'The Value Hunter',   icon: '💎', style: 'valueshark' },
-  { name: 'Rohan',  tag: 'The Momentum Rider', icon: '🚀', style: 'tapereader' },
-  { name: 'Priya',  tag: 'The Contrarian',     icon: '⚡', style: 'contrarian' },
-  { name: 'Dev',    tag: 'The Big Bull',       icon: '🐂', style: 'boardroom' }
+  { name: 'Vikram',    tag: 'The Shark',          icon: '🦈', style: 'bigbull' },
+  { name: 'Meera',     tag: 'The Analyst',        icon: '📐', style: 'quant' },
+  { name: 'Kabir',     tag: 'The Bluffer',        icon: '🎭', style: 'operator' },
+  { name: 'Ananya',    tag: 'The Value Hunter',   icon: '💎', style: 'valueshark' },
+  { name: 'Rohan',     tag: 'The Tape Rider',     icon: '🚀', style: 'tapereader' },
+  { name: 'Priya',     tag: 'The Contrarian',     icon: '⚡', style: 'contrarian' },
+  { name: 'Dev',       tag: 'Boardroom Boss',     icon: '🐂', style: 'boardroom' },
+  { name: 'Aarav',     tag: 'Flash Jobber',       icon: '🔥', style: 'bigbull' },
+  { name: 'Nisha',     tag: 'Chairman Hunter',    icon: '👑', style: 'boardroom' },
+  { name: 'Siddharth', tag: 'Deep Value',         icon: '🏛️', style: 'valueshark' },
+  { name: 'Kavya',     tag: 'Momentum Queen',     icon: '📈', style: 'tapereader' },
+  { name: 'Arjun',     tag: 'Short Specialist',   icon: '📉', style: 'contrarian' },
+  { name: 'Tara',      tag: 'Dark Pool Ace',      icon: '🕵️', style: 'operator' },
+  { name: 'Vivek',     tag: 'Risk Quant',         icon: '🧮', style: 'quant' }
 ];
 
 const DIFFICULTY_META = {
@@ -519,7 +534,13 @@ function getDailyMarketConfig(dateKey = getLocalDateKey()) {
 // ========================================================================
 const SoundFX = {
   enabled: true,
+  pack: 'classic', // 'classic' | 'quiet' | 'off'
   ctx: null,
+  vol() { return this.pack === 'quiet' ? 0.35 : 1.0; },
+  setPack(p) {
+    this.pack = ['classic', 'quiet', 'off'].includes(p) ? p : 'classic';
+    this.enabled = this.pack !== 'off';
+  },
   init() {
     if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -538,7 +559,7 @@ const SoundFX = {
       filter.type = 'bandpass';
       filter.frequency.setValueAtTime(1850, now);
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.setValueAtTime(0.2 * this.vol(), now);
       src.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
       src.start(now);
     } catch (e) {}
@@ -557,7 +578,7 @@ const SoundFX = {
       filter.type = 'highpass';
       filter.frequency.setValueAtTime(2400, now);
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.setValueAtTime(0.11 * this.vol(), now);
       src.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
       src.start(now);
     } catch (e) {}
@@ -572,7 +593,7 @@ const SoundFX = {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(1150, now);
       osc.frequency.exponentialRampToValueAtTime(380, now + 0.05);
-      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.setValueAtTime(0.2 * this.vol(), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
       osc.connect(gain); gain.connect(this.ctx.destination);
       osc.start(now); osc.stop(now + 0.065);
@@ -588,7 +609,7 @@ const SoundFX = {
       osc.type = 'square';
       osc.frequency.setValueAtTime(220, now);
       osc.frequency.exponentialRampToValueAtTime(70, now + 0.12);
-      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.setValueAtTime(0.18 * this.vol(), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
       osc.connect(gain); gain.connect(this.ctx.destination);
       osc.start(now); osc.stop(now + 0.15);
@@ -604,7 +625,7 @@ const SoundFX = {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(520, now);
       osc.frequency.exponentialRampToValueAtTime(720, now + 0.08);
-      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.setValueAtTime(0.11 * this.vol(), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       osc.connect(gain); gain.connect(this.ctx.destination);
       osc.start(now); osc.stop(now + 0.095);
@@ -620,7 +641,7 @@ const SoundFX = {
         const gain = this.ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(idx === 0 ? 0.12 : 0.045, now);
+        gain.gain.setValueAtTime((idx === 0 ? 0.12 : 0.045) * this.vol(), now);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.68);
         osc.connect(gain); gain.connect(this.ctx.destination);
         osc.start(now); osc.stop(now + 0.7);
@@ -761,7 +782,7 @@ class GameEngine {
       botProfileIndices = null
     } = config;
 
-    const maxShares = poolMode === 'deep' ? 500000 : 200000;
+    const maxShares = poolMode === 'mega' ? 1000000 : poolMode === 'deep' ? 500000 : 200000;
     const companies = {};
     const priceHistory = { 0: {} };
 
@@ -770,6 +791,7 @@ class GameEngine {
       companies[id] = {
         ...def,
         color: BOARD_PALETTE[idx % BOARD_PALETTE.length],
+        glyph: BOARD_GLYPHS[idx % BOARD_GLYPHS.length],
         maxShares,
         price: def.startPrice,
         openPrice: def.startPrice,
@@ -804,6 +826,8 @@ class GameEngine {
     const marginBorrowed = {};
     const bankruptcyHits = {};
     let botCounter = 0;
+    const initRng = seedStr ? createLocalRng(`${seedStr}-BOTS`) : () => Math.random();
+    const shuffledBotIds = seededShuffle(Array.from({ length: AI_PROFILES.length }, (_, k) => k), initRng);
 
     for (let i = 0; i < playerCount; i++) {
       const seatCfg = Array.isArray(seats) && seats[i] ? seats[i] : null;
@@ -816,7 +840,7 @@ class GameEngine {
           ? seatCfg.aiProfileIdx % AI_PROFILES.length
           : (Array.isArray(botProfileIndices) && botProfileIndices[botCounter] !== undefined
               ? botProfileIndices[botCounter]
-              : botCounter % AI_PROFILES.length);
+              : shuffledBotIds[botCounter % shuffledBotIds.length]);
         prof = AI_PROFILES[pIdx];
         aiDiff = (seatCfg && seatCfg.aiDifficulty) || difficulty;
         botCounter++;
@@ -2484,8 +2508,23 @@ const AIController = {
       const expectedNewPrice = comp.price + expectedDelta;
       let expectedROI = expectedDelta / Math.max(comp.price, 10);
 
-      if (ai.aiStyle === 'valueshark' && comp.price <= 40 && expectedDelta > 0) expectedROI += 0.12;
-      if (ai.aiStyle === 'contrarian' && comp.price <= comp.startPrice && expectedDelta >= 0) expectedROI += 0.08;
+      // Polished Persona-Specific Strategy Weights (v5.8b)
+      if (ai.aiStyle === 'valueshark') {
+        if (comp.price <= comp.startPrice && expectedDelta >= 0) expectedROI += 0.16;
+        else if (comp.price <= 40 && expectedDelta > 0) expectedROI += 0.12;
+      }
+      if (ai.aiStyle === 'contrarian') {
+        if (comp.price <= comp.startPrice * 0.85 && expectedDelta >= -5) expectedROI += 0.14;
+        if (comp.price >= comp.startPrice * 1.4 && expectedDelta <= 0) expectedROI -= 0.10;
+      }
+      if (ai.aiStyle === 'tapereader') {
+        const lastHist = s.ledgerHistory && s.ledgerHistory[s.ledgerHistory.length - 1];
+        const prevGain = lastHist && lastHist.prices && lastHist.prices[cid] ? lastHist.prices[cid].delta : 0;
+        if (prevGain > 0 && rivalBuyers >= rivalSellers) expectedROI += 0.11;
+      }
+      if (ai.aiStyle === 'quant' && expectedNewPrice <= 15) {
+        expectedROI -= 0.15;
+      }
       if (diff === 'casual') expectedROI += (engine.nextRandom() - 0.5) * 0.18;
 
       let govBonus = 0;
@@ -2495,7 +2534,10 @@ const AIController = {
         if (held + maxAfford >= CHAIRMAN_THRESHOLD) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.45;
         else if (held + maxAfford >= DIRECTOR_THRESHOLD) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.3;
       }
-      if ((ai.aiStyle === 'boardroom' || ai.aiStyle === 'bigbull' || isApex) && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0.04) {
+      if (ai.aiStyle === 'boardroom') {
+        if (held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0.01) govBonus += 0.24;
+        else if (held + maxAfford >= DIRECTOR_THRESHOLD && expectedROI > 0.02) govBonus += 0.14;
+      } else if ((ai.aiStyle === 'bigbull' || isApex) && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0.04) {
         govBonus += isApex ? 0.18 : 0.12;
       }
       if (isApex && comp.chairmanIdx === 0 && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0) {
@@ -2524,6 +2566,9 @@ const AIController = {
       const handPct = signals.GOLD ? signals.GOLD.sum : 0;
       const macroPct = s.config.macroEnabled ? getMacroGoldPct(s.currentMacro) : 0;
       let expectedPct = handPct + macroPct;
+      if (ai.aiStyle === 'contrarian' && s.config.macroEnabled && s.currentMacro && s.currentMacro.stockDelta < 0) {
+        expectedPct += 10;
+      }
       if (diff === 'casual') expectedPct += (engine.nextRandom() - 0.5) * 20;
       const expectedROI = expectedPct / 100;
       const expectedDelta = Math.round((g.price * expectedROI) / 5) * 5;
@@ -2652,14 +2697,14 @@ const AIController = {
       return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: mergerCard.uid, companyId: worstHeld.id, targetCompanyId: stockBestBuy.id };
     }
     const darkCard = trumps.find(t => t.trumpId === 'DARK_POOL');
-    if (darkCard && stockBestBuy && stockBestBuy.expectedROI > 0.1 && ai.cash >= stockBestBuy.price * LOT_SIZE && stockBestBuy.available >= LOT_SIZE) {
+    if (darkCard && stockBestBuy && stockBestBuy.expectedROI > (ai.aiStyle === 'operator' ? 0.04 : 0.1) && ai.cash >= stockBestBuy.price * LOT_SIZE && stockBestBuy.available >= LOT_SIZE) {
       const qty = Math.min(25000, stockBestBuy.available, Math.floor(ai.cash / stockBestBuy.price / LOT_SIZE) * LOT_SIZE);
       if (qty >= LOT_SIZE) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: darkCard.uid, companyId: stockBestBuy.id, mode: 'buy', qty };
     }
     const rumorCard = trumps.find(t => t.trumpId === 'RUMOR_MILL');
     if (rumorCard && richestCashRival) {
       const myNeg = ai.hand.filter(c => c.type === 'price' && c.delta < 0).length;
-      if (myNeg >= 2 && richestCashRival.hand.some(c => c.type === 'price')) {
+      if (myNeg >= (ai.aiStyle === 'operator' ? 1 : 2) && richestCashRival.hand.some(c => c.type === 'price')) {
         return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: rumorCard.uid, targetPlayerIdx: richestCashRival.idx };
       }
     }

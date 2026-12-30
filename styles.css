@@ -485,3 +485,17 @@ button:not(:disabled):active {
   --brass: #E0B44A;
   --brass-light: #FFE28A;
 }
+
+/* v5.8b: Text Size & Reduced Motion Accessibility Controls */
+html[data-text-size="sm"] { font-size: 14.5px; }
+html[data-text-size="md"] { font-size: 16px; }
+html[data-text-size="lg"] { font-size: 17.8px; }
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

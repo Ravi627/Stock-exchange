@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.8 PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.8b PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -206,6 +206,34 @@ const ThemeManager = {
   }
 };
 
+const CARD_RULEBOOK_META = {
+  RIGHTS_ISSUE:      { timing: 'Any Turn',      tip: 'Check Rival Holdings first — only pop when you own the biggest stack!' },
+  SHARE_SUSPENDED:   { timing: 'Turn 2–3',      tip: 'Freeze a stock when your hand holds heavy Bear cards on your biggest holding.' },
+  LOAN_MATURED:      { timing: 'Turn 1',        tip: 'Play on Turn 1 so you can deploy the extra ₹1L immediately into a surging stock.' },
+  CURRENCY_PLUS:     { timing: 'Cash-Heavy',    tip: 'Play BEFORE buying shares — it pays +10% of your current liquid cash pile.' },
+  CURRENCY_MINUS:    { timing: 'Turn 3',        tip: 'Target whoever is hoarding cash for a late-turn Chairman snipe.' },
+  DEBENTURE:         { timing: 'Vault (Any)',   tip: 'Vault early when playing risky ₹20–₹30 Small-Caps to insure against ₹0 bankruptcy.' },
+  OPTION_CONTRACT:   { timing: 'Vault (3 Rnd)', tip: 'Lock a cheap stock today to buy 25K later, OR lock a peak price to sell ALL if it crashes.' },
+  CIRCUIT_BREAKER:   { timing: 'Turn 2–3',      tip: 'Use defensively to survive a −₹40 crash, or offensively to cap a rival’s +₹45 rally.' },
+  STOCK_SPLIT:       { timing: 'Any Turn',      tip: 'Doubles everyone’s shares — instant shortcut to jump from 50K Director to 100K Chairman!' },
+  DIVIDEND_PAYOUT:   { timing: 'After Buying',  tip: 'Buy up shares first, then trigger Dividend when you out-own rivals on that ticker.' },
+  HOSTILE_BLOCK:     { timing: 'Turn 2–3',      tip: 'Steals up to 20K directly from the Chairman even if the Bank share pool is completely empty.' },
+  INSIDER_PEEK:      { timing: 'Turn 1–2',      tip: 'Peek the leader’s hand early so you can trade ahead of their hidden Bull or Bear bombs.' },
+  SHORT_SELL:        { timing: 'Turn 2–3',      tip: 'Best paired with Bear cards in your hand — auto-settles at Showdown for huge cash swings.' },
+  DOUBLE_ACTION:     { timing: 'Any Turn',      tip: 'Sell a dying stock and immediately buy a surging stock in one turn before rivals react.' },
+  PROXY_VOTE:        { timing: 'Turn 1–3',      tip: 'Cheap way to cancel a −₹25 card at Showdown without spending lakhs to buy 50K shares.' },
+  IPO_ALLOTMENT:     { timing: 'Late Game',     tip: 'Huge value when a ₹25 Small-Cap has rallied to ₹110 — grab 20K shares back at ₹25!' },
+  DARK_POOL:         { timing: 'Turn 1–2',      tip: 'Hide a massive 25K buy or dump from the Floor Tape so AI bots and rivals can’t copy you.' },
+  TENDER_BUYBACK:    { timing: 'Turn 2–3',      tip: 'Exit up to 20K shares at +25% premium right before a Bear Showdown wipes out the stock.' },
+  RUMOR_MILL:        { timing: 'Turn 1–2',      tip: 'Play when your hand is full of Bear cards to swap them directly onto the Net Worth leader.' },
+  STOP_LOSS:         { timing: 'Vault (3 Rnd)', tip: 'Put on your biggest volatile stock — if it drops ₹15+, you auto-exit at Opening Price!' },
+  PROMOTER_FREEZE:   { timing: 'Turn 2',        tip: 'Freeze a cash-rich rival right before Turn 3 so they can’t spend their stack or dump losers.' },
+  QIP_ANCHOR:        { timing: 'After Buying',  tip: 'Buy first, then pop QIP to instantly raise the stock +₹10 and starve rivals of Bank shares.' },
+  MERGER_SWAP:       { timing: 'Turn 1–2',      tip: 'Zero-cash rotation: leap straight out of a Bear stock into a Bull stock in a single move.' },
+  IT_RAID:           { timing: 'Mid–Late Game', tip: 'Save for later rounds when #1 has a huge Net Worth — 5% tax hits hardest near the finish.' },
+  DELISTING_SQUEEZE: { timing: 'Chairman Only', tip: 'Drain 10K shares from every rival right before a huge Bull Showdown to lock in a blowout.' }
+};
+
 // ========================================================================
 // 2. DALAL STREET ACHIEVEMENTS / BADGES
 // ========================================================================
@@ -351,12 +379,13 @@ const StorageManager = {
   DAILY_KEY:        'se_v55_daily_results',
   PRESETS_KEY:      'se_v56_house_presets',
   PROGRESSION_KEY:  'se_v58_progression',
+  SETUP_PREFS_KEY:  'se_v58b_setup_prefs',
 
   // --- Settings (Theme, Haptics, Sound, Custom Player Names & Avatars) ---
   loadSettings() {
     const defaultNames = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
     const defaultAvatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'];
-    const defaults = { theme: 'emerald', haptics: true, sound: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
+    const defaults = { theme: 'emerald', haptics: true, sound: true, soundPack: 'classic', textSize: 'md', reducedMotion: false, wedgeMarkers: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
     try {
       const raw = localStorage.getItem(this.SETTINGS_KEY);
       if (!raw) return defaults;
@@ -385,7 +414,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.8',
+        version: '5.8b',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -458,6 +487,47 @@ const StorageManager = {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return fname;
+  },
+
+  // --- v5.8b: Setup Toggle & Match Preferences Retention ---
+  loadSetupPrefs() {
+    try {
+      const raw = localStorage.getItem(this.SETUP_PREFS_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  saveSetupPrefs(setupObj) {
+    if (!setupObj) return;
+    try {
+      const snap = {
+        mode: setupObj.mode,
+        scenarioId: setupObj.scenarioId,
+        playerCount: setupObj.playerCount,
+        difficulty: setupObj.difficulty,
+        totalPeriods: setupObj.totalPeriods,
+        turnsPerRound: setupObj.turnsPerRound,
+        startingCash: setupObj.startingCash,
+        poolMode: setupObj.poolMode,
+        preset: setupObj.preset,
+        selectedCompanies: [...(setupObj.selectedCompanies || [])],
+        wildPackEnabled: !!setupObj.wildPackEnabled,
+        enabledWilds: [...(setupObj.enabledWilds || [])],
+        goldEnabled: !!setupObj.goldEnabled,
+        macroEnabled: !!setupObj.macroEnabled,
+        marginEnabled: !!setupObj.marginEnabled,
+        coachEnabled: !!setupObj.coachEnabled,
+        endlessMode: !!setupObj.endlessMode,
+        volatilityMult: setupObj.volatilityMult || 1.0,
+        bearTilt: !!setupObj.bearTilt,
+        bullTilt: !!setupObj.bullTilt,
+        seatTypes: [...(setupObj.seatTypes || [])],
+        seatDiffs: [...(setupObj.seatDiffs || [])]
+      };
+      localStorage.setItem(this.SETUP_PREFS_KEY, JSON.stringify(snap));
+    } catch (e) {}
   },
 
   // --- Career Stats & Personal Trader Profile ---
@@ -970,7 +1040,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.8',
+        version: '5.8b',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -980,7 +1050,8 @@ const StorageManager = {
           achievements: this.loadAchievements(),
           dailyResults: this.loadDailyResults(),
           housePresets: this.loadHousePresets(),
-          progression: this.loadProgression()
+          progression: this.loadProgression(),
+          setupPrefs: this.loadSetupPrefs()
         }
       };
       const fname = `stock_exchange_full_profile_${getLocalDateKey()}.json`;
@@ -1015,6 +1086,7 @@ const StorageManager = {
       if (d.dailyResults && typeof d.dailyResults === 'object') localStorage.setItem(this.DAILY_KEY, JSON.stringify(d.dailyResults));
       if (Array.isArray(d.housePresets)) localStorage.setItem(this.PRESETS_KEY, JSON.stringify(d.housePresets));
       if (d.progression && typeof d.progression === 'object') localStorage.setItem(this.PROGRESSION_KEY, JSON.stringify(d.progression));
+      if (d.setupPrefs && typeof d.setupPrefs === 'object') localStorage.setItem(this.SETUP_PREFS_KEY, JSON.stringify(d.setupPrefs));
       return true;
     } catch (e) {
       return false;
@@ -1495,7 +1567,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.8`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.8b`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1581,7 +1653,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.8.0',
+  APP_VERSION: '5.8.1',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1674,7 +1746,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.8)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.8b)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
