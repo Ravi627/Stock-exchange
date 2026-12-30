@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9k PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9m PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -476,7 +476,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.9k',
+        version: '5.9m',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -1294,7 +1294,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.9k',
+        version: '5.9m',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1846,7 +1846,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9k`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9m`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1932,7 +1932,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.10',
+  APP_VERSION: '5.9.12',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2026,7 +2026,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9k)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9m)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

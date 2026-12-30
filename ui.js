@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9k PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9m PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1553,7 +1553,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9k · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9m · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -5720,11 +5720,135 @@ const UI = {
   _splashHoldTimer: null,
   _splashSafetyTimer: null,
   _splashVolRaf: null,
+  _splashVfcId: null,
+  _splashWmPlan: null,
+  _getSplashWmPlan() {
+    if (this._splashWmPlan) return this._splashWmPlan;
+    const W = 52, H = 52, N = W * H;
+    const b64 = 'AAAAAAAAAAAADwAAAAAAAfwAAAAAAB/AAAAAAAP8AAAAAAA/wAAAAAAD/AAAAAAAf+AAAAAAB/4AAAAAAP/wAAAAAA//gAAAAAH/+AAAAAA//8AAAAAH//4AAAAAf//wAAAAD///AAAAA////AAAAH///+AAAA////+AAAf////+AAB/////4AAf/////4AP//////8D///////8f///////5////////n///////+f///////5////////A///////wAf/////4AA/////+AAA/////wAAA////8AAAB////gAAAD///8AAAAH///AAAAAP//8AAAAAf//gAAAAA//8AAAAAB//gAAAAAD/8AAAAAAP/wAAAAAAf/AAAAAAB/4AAAAAAD/AAAAAAAP8AAAAAAA/gAAAAAAB+AAAAAAAH4AAAAAAAfgAAAAAAAAAAAA=';
+    const bin = atob(b64);
+    const mask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      mask[i] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+    }
+    const known = new Uint8Array(N);
+    const rem = new Uint8Array(N);
+    let remCount = 0;
+    for (let i = 0; i < N; i++) {
+      if (mask[i]) { rem[i] = 1; remCount++; }
+      else { known[i] = 1; }
+    }
+    // Precompute exact outside-in onion peel BFS order + Gauss-Seidel indices ONCE (zero allocation per frame!)
+    const dyArr = [-1, 1, 0, 0, -1, -1, 1, 1];
+    const dxArr = [0, 0, -1, 1, -1, 1, -1, 1];
+    const wtArr = [1, 1, 1, 1, 0.7071, 0.7071, 0.7071, 0.7071];
+    const peelPixels = [];
+    const peelNbrStart = [];
+    const peelNbrLen = [];
+    const allNbrIdx = [];
+    const allNbrWt = [];
+    let guard = 0;
+    while (remCount > 0 && guard++ < 40) {
+      const batch = [];
+      for (let y = 1; y < H - 1; y++) {
+        const rowOff = y * W;
+        for (let x = 1; x < W - 1; x++) {
+          const idx = rowOff + x;
+          if (!rem[idx]) continue;
+          const nStart = allNbrIdx.length;
+          let nLen = 0;
+          for (let k = 0; k < 8; k++) {
+            const nIdx = (y + dyArr[k]) * W + (x + dxArr[k]);
+            if (known[nIdx]) {
+              allNbrIdx.push(nIdx);
+              allNbrWt.push(wtArr[k]);
+              nLen++;
+            }
+          }
+          if (nLen > 0) batch.push({ idx, nStart, nLen });
+        }
+      }
+      if (batch.length === 0) break;
+      for (let b = 0; b < batch.length; b++) {
+        const it = batch[b];
+        peelPixels.push(it.idx);
+        peelNbrStart.push(it.nStart);
+        peelNbrLen.push(it.nLen);
+        known[it.idx] = 1;
+        rem[it.idx] = 0;
+        remCount--;
+      }
+    }
+    this._splashWmPlan = {
+      roiX: 1134, roiY: 574, W, H, N,
+      peelPixels: new Int16Array(peelPixels),
+      peelNbrStart: new Int32Array(peelNbrStart),
+      peelNbrLen: new Uint8Array(peelNbrLen),
+      nbrIdx: new Int16Array(allNbrIdx),
+      nbrWt: new Float32Array(allNbrWt),
+      rBuf: new Float32Array(N),
+      gBuf: new Float32Array(N),
+      bBuf: new Float32Array(N)
+    };
+    return this._splashWmPlan;
+  },
+  _inpaintWmROI(imgData) {
+    const p = this._getSplashWmPlan();
+    const d = imgData.data;
+    const r = p.rBuf, g = p.gBuf, b = p.bBuf;
+    const N = p.N, W = p.W;
+    for (let i = 0; i < N; i++) {
+      const o = i * 4;
+      r[i] = d[o]; g[i] = d[o + 1]; b[i] = d[o + 2];
+    }
+    // Pass 1: Onion-peel weighted boundary propagation
+    const pp = p.peelPixels, ps = p.peelNbrStart, pl = p.peelNbrLen;
+    const ni = p.nbrIdx, nw = p.nbrWt;
+    const count = pp.length;
+    for (let j = 0; j < count; j++) {
+      const dst = pp[j];
+      const st = ps[j];
+      const ln = pl[j];
+      let sr = 0, sg = 0, sb = 0, sw = 0;
+      for (let k = 0; k < ln; k++) {
+        const src = ni[st + k];
+        const wt = nw[st + k];
+        sr += r[src] * wt; sg += g[src] * wt; sb += b[src] * wt; sw += wt;
+      }
+      if (sw > 0) {
+        const inv = 1 / sw;
+        r[dst] = sr * inv; g[dst] = sg * inv; b[dst] = sb * inv;
+      }
+    }
+    // Pass 2: 18 Gauss-Seidel harmonic smoothing iterations (matches OpenCV Telea visually!)
+    for (let it = 0; it < 18; it++) {
+      for (let j = 0; j < count; j++) {
+        const idx = pp[j];
+        r[idx] = (r[idx - W] + r[idx + W] + r[idx - 1] + r[idx + 1]) * 0.25;
+        g[idx] = (g[idx - W] + g[idx + W] + g[idx - 1] + g[idx + 1]) * 0.25;
+        b[idx] = (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]) * 0.25;
+      }
+    }
+    for (let j = 0; j < count; j++) {
+      const idx = pp[j];
+      const o = idx * 4;
+      d[o]     = r[idx] < 0 ? 0 : (r[idx] > 255 ? 255 : (r[idx] + 0.5) | 0);
+      d[o + 1] = g[idx] < 0 ? 0 : (g[idx] > 255 ? 255 : (g[idx] + 0.5) | 0);
+      d[o + 2] = b[idx] < 0 ? 0 : (b[idx] > 255 ? 255 : (b[idx] + 0.5) | 0);
+    }
+  },
   clearSplashTimers() {
     if (this._splashRaf) { cancelAnimationFrame(this._splashRaf); this._splashRaf = null; }
     if (this._splashHoldTimer) { clearTimeout(this._splashHoldTimer); this._splashHoldTimer = null; }
     if (this._splashSafetyTimer) { clearTimeout(this._splashSafetyTimer); this._splashSafetyTimer = null; }
     if (this._splashVolRaf) { cancelAnimationFrame(this._splashVolRaf); this._splashVolRaf = null; }
+    if (this._splashVfcId) {
+      const vid = document.getElementById('splash-video');
+      if (vid && typeof vid.cancelVideoFrameCallback === 'function') {
+        try { vid.cancelVideoFrameCallback(this._splashVfcId); } catch (e) {}
+      }
+      this._splashVfcId = null;
+    }
   },
   startIntroFromTapGate(e) {
     if (e && e.stopPropagation) e.stopPropagation();
@@ -5752,15 +5876,13 @@ const UI = {
       if (vid) { try { vid.pause(); vid.volume = 0.85; } catch (e) {} }
       return;
     }
-    // Visual fade (600ms ease-out + subtle scale zoom) paired with smooth cosine audio fade-out!
     el.classList.add('is-hidden');
-    const FADE_MS = 600;
+    const FADE_MS = 450;
     const startVol = (vid && typeof vid.volume === 'number' && !vid.muted) ? vid.volume : 0;
     const t0 = performance.now();
     const rampDown = (now) => {
       const p = Math.min(1, (now - t0) / FADE_MS);
       if (vid && startVol > 0 && !vid.muted && !vid.paused) {
-        // Smooth cosine curve avoids abrupt end-clipping
         const factor = 0.5 * (1 + Math.cos(Math.PI * p));
         try { vid.volume = Math.max(0, startVol * factor); } catch (e) {}
       }
@@ -5794,6 +5916,7 @@ const UI = {
   initSplashVideo(fromUserTap = false) {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
+    const cvs = document.getElementById('splash-canvas');
     const gate = document.getElementById('splash-tap-gate');
     if (!el) return;
 
@@ -5818,7 +5941,7 @@ const UI = {
     this.splashDone = false;
     this.exitedSession = false;
     el.style.display = 'flex';
-    el.classList.remove('is-instant', 'is-hidden', 'has-video');
+    el.classList.remove('is-instant', 'is-hidden', 'has-video', 'has-canvas');
 
     this.warmSplashCache();
 
@@ -5840,11 +5963,39 @@ const UI = {
       vid.load();
     }
 
-    // Option A: Pure native 1.0x speed (zero playbackRate hacks, zero stutter!).
-    // Natural gong/title hold runs ~3.3s–4.9s, then 600ms audio + visual zoom cross-fade completes at ~5.5s
-    // right as the bull zoom-in peaks and safely before the hard black cut at 5.83s.
-    const FADE_AT_SEC = 4.90;
+    // Option A: Pure native 1.0x speed, live canvas watermark inpaint (zero black hole!),
+    // 600ms cosine audio + zoom cross-fade starting at 4.90s before the 5.83s hard black cut.
+    const FADE_AT_SEC = 5.30;
     let fading = false;
+    let canvasFailed = false;
+    let ctx = null;
+    if (cvs) {
+      try {
+        ctx = cvs.getContext('2d', { willReadFrequently: true });
+        this._getSplashWmPlan();
+      } catch (e) {
+        canvasFailed = true;
+      }
+    }
+
+    const paintCleanFrame = () => {
+      if (!ctx || canvasFailed || vid.readyState < 2) return false;
+      try {
+        ctx.drawImage(vid, 0, 0, 1280, 720);
+        const plan = this._getSplashWmPlan();
+        const roi = ctx.getImageData(plan.roiX, plan.roiY, plan.W, plan.H);
+        this._inpaintWmROI(roi);
+        ctx.putImageData(roi, plan.roiX, plan.roiY);
+        el.classList.add('has-canvas');
+        el.classList.add('has-video');
+        return true;
+      } catch (err) {
+        canvasFailed = true;
+        el.classList.remove('has-canvas');
+        el.classList.add('has-video');
+        return false;
+      }
+    };
 
     const finishSmooth = () => {
       if (fading) return;
@@ -5852,13 +6003,8 @@ const UI = {
       this.dismissSplash(false);
     };
 
-    const showVideoFrame = () => {
-      el.classList.add('has-video');
-    };
-
-    const handleTimeline = () => {
+    const checkTime = () => {
       const t = vid.currentTime || 0;
-      if (t > 0.02 || vid.readyState >= 2) showVideoFrame();
       if (t >= FADE_AT_SEC) {
         finishSmooth();
         return true;
@@ -5866,19 +6012,43 @@ const UI = {
       return false;
     };
 
-    const syncTimeline = () => {
-      if (fading || this.splashDone) return;
-      if (handleTimeline()) return;
-      this._splashRaf = requestAnimationFrame(syncTimeline);
+    const useVfc = typeof vid.requestVideoFrameCallback === 'function';
+    const onVideoFrame = () => {
+      if (this.splashDone && !this._splashVolRaf) return;
+      paintCleanFrame();
+      if (!fading && checkTime()) {
+        // Keep painting cleanly while volume + CSS zoom fade runs!
+        if (this._splashVolRaf && useVfc) {
+          this._splashVfcId = vid.requestVideoFrameCallback(onVideoFrame);
+        }
+        return;
+      }
+      if (useVfc) {
+        this._splashVfcId = vid.requestVideoFrameCallback(onVideoFrame);
+      }
     };
 
-    vid.onloadeddata = showVideoFrame;
+    const syncRafFallback = () => {
+      if (this.splashDone && !this._splashVolRaf) return;
+      paintCleanFrame();
+      checkTime();
+      this._splashRaf = requestAnimationFrame(syncRafFallback);
+    };
+
+    vid.onloadeddata = () => {
+      if (!paintCleanFrame() && canvasFailed) el.classList.add('has-video');
+    };
     vid.onplaying = () => {
-      showVideoFrame();
-      if (!this._splashRaf) syncTimeline();
+      paintCleanFrame();
+      if (useVfc) {
+        if (!this._splashVfcId) this._splashVfcId = vid.requestVideoFrameCallback(onVideoFrame);
+      } else {
+        if (!this._splashRaf) syncRafFallback();
+      }
     };
     vid.ontimeupdate = () => {
-      handleTimeline();
+      if (canvasFailed) el.classList.add('has-video');
+      checkTime();
     };
     vid.onended = finishSmooth;
     vid.onerror = () => {
@@ -5886,7 +6056,7 @@ const UI = {
     };
 
     this._splashSafetyTimer = setTimeout(finishSmooth, 12000);
-    if (vid.readyState >= 2) showVideoFrame();
+    if (vid.readyState >= 2) paintCleanFrame();
 
     const tryPlay = async () => {
       try {
@@ -5903,16 +6073,24 @@ const UI = {
         vid.removeAttribute('muted');
         vid.volume = 0.85;
         await vid.play();
-        showVideoFrame();
-        syncTimeline();
+        paintCleanFrame();
+        if (useVfc && !this._splashVfcId) {
+          this._splashVfcId = vid.requestVideoFrameCallback(onVideoFrame);
+        } else if (!useVfc && !this._splashRaf) {
+          syncRafFallback();
+        }
       } catch (e) {
         try {
           vid.muted = true;
           vid.defaultMuted = true;
           vid.setAttribute('muted', '');
           await vid.play();
-          showVideoFrame();
-          syncTimeline();
+          paintCleanFrame();
+          if (useVfc && !this._splashVfcId) {
+            this._splashVfcId = vid.requestVideoFrameCallback(onVideoFrame);
+          } else if (!useVfc && !this._splashRaf) {
+            syncRafFallback();
+          }
         } catch (e2) {
           setTimeout(finishSmooth, 1500);
         }
