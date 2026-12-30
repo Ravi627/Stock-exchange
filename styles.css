@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9d Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9f Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -785,4 +785,70 @@ html[data-motion="reduced"] *::after {
   font-size: 12.5px;
   letter-spacing: 0.03em;
   cursor: pointer;
+}
+
+/* v5.9e: Restored .splash-card for #exit-screen Session Ended overlay */
+.splash-card {
+  text-align: center;
+  padding: 28px 34px;
+  border-radius: 24px;
+  border: 2px solid rgba(197, 155, 67, 0.72);
+  background: rgba(18, 32, 26, 0.88);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
+  max-width: 330px;
+  width: 86vw;
+}
+
+/* v5.9e: Bulletproof Hand Signal Summary Strip (never collapses to 1 vertical column!) */
+.signal-strip {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.375rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.signal-strip[data-count="7"] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.signal-strip[data-count="8"] { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.signal-strip[data-count="9"] { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.signal-strip[data-count="10"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (min-width: 640px) {
+  .signal-strip[data-count="10"] { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+}
+
+/* v5.9e: Desktop & Wide Landscape Board/Dock Polish */
+@media (orientation: landscape) and (min-width: 900px) {
+  #app-shell.is-play-screen {
+    max-width: min(1240px, 100vw);
+  }
+  #app-shell.is-play-screen .play-grid-shell {
+    grid-template-columns: minmax(360px, 46%) minmax(420px, 54%);
+    gap: 12px;
+    padding: 8px 14px 12px;
+  }
+  #app-shell.is-play-screen .play-left-col svg {
+    max-width: min(520px, 100%) !important;
+    max-height: calc(100dvh - 155px);
+    width: 100%;
+    height: auto;
+  }
+  #app-shell.is-play-screen .play-dock .theme-dock-body {
+    max-height: 46dvh;
+  }
+  #app-shell.is-play-screen .hand-card-row {
+    padding-top: 7px !important;
+  }
+  #app-shell.is-setup-screen,
+  #app-shell.is-endgame-screen {
+    max-width: 600px;
+  }
+  #app-shell.is-setup-screen .setup-sticky-dock {
+    max-width: 600px;
+  }
+}
+
+/* Subtle dark scrollbar polish on desktop browsers */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.14); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb { background: rgba(197, 155, 67, 0.42); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(226, 192, 112, 0.68); }
 }

@@ -1,4 +1,4 @@
-/* Dalal Street v5.9d — Zero-CDN Static Utility CSS (Compiled & Verified) */
+/* Dalal Street v5.9f — Zero-CDN Static Utility CSS (Compiled & Verified) */
 *,::before,::after{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}
 html{line-height:1.5;-webkit-text-size-adjust:100%;tab-size:4}
 body{margin:0;line-height:inherit}
@@ -672,3 +672,11 @@ table{text-indent:0;border-color:inherit;border-collapse:collapse}
 .bg-rose-950\/80{background-color:rgb(76 5 25 / 0.8)}
 .border-rose-400\/50{border-color:rgb(251 113 133 / 0.5)}
 .bg-rose-950\/75{background-color:rgb(76 5 25 / 0.75)}
+.grid-cols-8{grid-template-columns:repeat(8,minmax(0,1fr))}
+.grid-cols-9{grid-template-columns:repeat(9,minmax(0,1fr))}
+.grid-cols-10{grid-template-columns:repeat(10,minmax(0,1fr))}
+.border-emerald-700{border-color:rgb(4 120 87)}
+.focus\:border-emerald-700:focus{border-color:rgb(4 120 87)}
+.max-w-\[416px\]{max-width:416px}
+@media (min-width:640px){.sm\:rounded-2xl{border-radius:1rem}}
+@media (min-width:640px){.sm\:mb-0{margin-bottom:0px}}

@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9d PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9f PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1324,7 +1324,7 @@ const UI = {
     const s = engine.state;
     const signals = AIController.getHandSignals(engine, viewer);
     const tradeIds = engine.getTradeableIds();
-    const cols = tradeIds.length === 9 ? 'grid-cols-9' : tradeIds.length === 8 ? 'grid-cols-8' : tradeIds.length === 7 ? 'grid-cols-7' : 'grid-cols-6';
+    const cols = tradeIds.length === 10 ? 'grid-cols-10' : tradeIds.length === 9 ? 'grid-cols-9' : tradeIds.length === 8 ? 'grid-cols-8' : tradeIds.length === 7 ? 'grid-cols-7' : 'grid-cols-6';
     const v = viewer.vault;
     const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || (v.stopLosses && v.stopLosses.length > 0) || v.pendingClaims.length > 0 || v.intel.length > 0;
 
@@ -1360,13 +1360,14 @@ const UI = {
         </div>
       ` : ''}
 
-      <div class="grid ${cols} gap-1 mb-1.5">
+      <div class="signal-strip grid ${cols} gap-1 mb-1.5" data-count="${tradeIds.length}">
         ${tradeIds.map(cid => {
           const sig = signals[cid] || { sum: 0, count: 0 };
           const isG = cid === 'GOLD';
+          const isN = cid === 'NIFTY';
           return `
-            <div class="rounded px-0.5 py-0.5 text-center border ${isG ? 'bg-amber-900/50 border-[#E2C070]/60' : 'bg-black/25 border-white/10'}">
-              <div class="text-[7.5px] font-bold ${isG ? 'text-[#FFE58F]' : 'text-white/75'} truncate">${isG ? '🥇GLD' : cid}</div>
+            <div class="rounded px-0.5 py-0.5 text-center border ${isG ? 'bg-amber-900/50 border-[#E2C070]/60' : isN ? 'bg-sky-950/65 border-sky-400/50' : 'bg-black/25 border-white/10'}">
+              <div class="text-[7.5px] font-bold ${isG ? 'text-[#FFE58F]' : isN ? 'text-sky-200' : 'text-white/75'} truncate">${isG ? '🥇GLD' : isN ? '📈NFT' : cid}</div>
               <div class="text-[9px] font-mono-num font-bold ${sig.sum > 0 ? 'text-emerald-300' : sig.sum < 0 ? 'text-rose-300' : 'text-white/40'}">
                 ${sig.count === 0 ? '—' : `${sig.sum > 0 ? '+' : ''}${sig.sum}${isG ? '%' : ''}`}
               </div>
@@ -1375,7 +1376,7 @@ const UI = {
         }).join('')}
       </div>
 
-      <div class="flex gap-2 overflow-x-auto pb-1 pt-0.5 px-0.5">
+      <div class="hand-card-row flex gap-2 overflow-x-auto pb-1 pt-1 px-0.5">
         ${viewer.hand.map(card => {
           if (card.type === 'trump') {
             const t = TRUMP_DEFS[card.trumpId];
@@ -1550,13 +1551,13 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9d · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9f · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
               <button onclick="UI.openSettingsDrawer()" class="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-[10px] font-bold" title="Settings & Themes">⚙️</button>
               <button onclick="UI.openHowToPlay('walkthrough')" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/50 text-[#FFF3CE] text-[10px] font-extrabold">📖 Rules</button>
-              <button onclick="UI.exitApp()" class="px-2 py-1 rounded-lg bg-rose-950/80 border border-rose-400/50 text-rose-100 text-[10px] font-extrabold" title="End Session & Exit App">⏻ Exit</button>
+              <button onclick="UI.exitApp()" class="px-2 py-1 rounded-lg bg-rose-950/80 border border-rose-400/50 text-rose-100 text-[10px] font-extrabold" title="End Session & Exit App"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px;margin-right:3px" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>Exit</button>
             </div>
           </div>
 
@@ -1995,8 +1996,8 @@ const UI = {
     const stepAmounts = [1000, 2000, 3000, 5000, 10000, 20000];
 
     return `
-      <div class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end justify-center" onclick="if(event.target===this) UI.closeTradeModal()">
-        <div class="modal-trade-slip ledger-paper w-full max-w-[440px] rounded-t-3xl px-4 pt-3.5 pb-4 pl-7 border-t-4 animate-slide-up shadow-2xl" style="border-top-color:${comp.color}">
+      <div class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) UI.closeTradeModal()">
+        <div class="modal-trade-slip ledger-paper w-full max-w-[440px] rounded-t-3xl sm:rounded-2xl px-4 pt-3.5 pb-4 pl-7 border-t-4 animate-slide-up shadow-2xl" style="border-top-color:${comp.color}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -2305,8 +2306,8 @@ const UI = {
     const isWild = t.category === 'wild';
 
     return `
-      <div class="fixed inset-0 z-40 bg-black/75 flex items-end justify-center" onclick="if(event.target===this) UI.closeTrumpModal()">
-        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl p-5 pl-8 border-t-4 ${isWild ? 'border-purple-600' : 'border-[#C59B43]'} animate-slide-up">
+      <div class="fixed inset-0 z-40 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) UI.closeTrumpModal()">
+        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl sm:rounded-2xl p-5 pl-8 border-t-4 ${isWild ? 'border-purple-600' : 'border-[#C59B43]'} animate-slide-up">
           <div class="flex items-center justify-between">
             <span class="text-[10px] font-extrabold uppercase tracking-widest ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Dalal Street Wild Card' : '★ Classic Trump Card'}</span>
             <button onclick="UI.closeTrumpModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
@@ -3636,7 +3637,7 @@ const UI = {
               <span class="text-[10px] text-rose-700">Logs forfeit + Rival Hands</span>
             </button>
             <button onclick="UI.exitApp()" class="w-full py-2.5 px-3.5 rounded-xl bg-zinc-950 text-rose-200 border border-rose-500/50 font-extrabold text-xs flex items-center justify-between">
-              <span>⏻ Save & Exit App</span>
+              <span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px;margin-right:3px" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>Save & Exit App</span>
               <span class="text-[10px] text-rose-300">Ends session & closes</span>
             </button>
           </div>
@@ -4473,9 +4474,10 @@ const UI = {
             <button onclick="UI.checkAppUpdate()" class="py-2 rounded-xl bg-sky-700/12 border border-sky-700/30 text-sky-950 font-extrabold text-[10.5px]">🔄 Check Update</button>
             <button onclick="UI.triggerImportJSON()" class="py-2 rounded-xl bg-stone-900/10 text-[#1C1917] font-extrabold text-[10.5px]">📥 Import Save/Profile</button>
           </div>
-          <button onclick="UI.exitApp()" class="w-full py-2 rounded-xl bg-rose-700/12 border border-rose-700/40 text-rose-900 font-extrabold text-xs">
-            ⏻ Exit App (End Session)
-          </button>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="UI.replayIntroSplash()" class="py-2 rounded-xl bg-amber-600/20 border border-amber-700/40 text-amber-950 font-extrabold text-[10.5px]">🎬 Replay Intro</button>
+            <button onclick="UI.exitApp()" class="py-2 rounded-xl bg-rose-700/12 border border-rose-700/40 text-rose-900 font-extrabold text-[10.5px]"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px;margin-right:3px" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>Exit App</button>
+          </div>
           ${canInstall ? `
             <button onclick="UI.closeSettingsDrawer(); UI.handleInstallApp()" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold text-xs">
               📲 Install Offline PWA App
@@ -5580,21 +5582,36 @@ const UI = {
   },
   async toggleLandscapeLock() {
     this.orientationNotice = '';
-    if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      try {
-        if (!this.landscapeLocked) {
+    try {
+      if (!this.landscapeLocked) {
+        // Chrome Android requires Fullscreen before screen.orientation.lock('landscape') is permitted
+        const el = document.documentElement;
+        if (!document.fullscreenElement && el.requestFullscreen) {
+          try { await el.requestFullscreen({ navigationUI: 'hide' }); } catch (fe) {
+            try { await el.requestFullscreen(); } catch (fe2) {}
+          }
+        }
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
           await screen.orientation.lock('landscape');
           this.landscapeLocked = true;
-        } else {
-          if (typeof screen.orientation.unlock === 'function') screen.orientation.unlock();
-          this.landscapeLocked = false;
+          SoundFX.playChipClack(); Haptics.tap();
+          this.render();
+          return;
         }
+      } else {
+        if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try { screen.orientation.unlock(); } catch (ue) {}
+        }
+        if (document.fullscreenElement && document.exitFullscreen) {
+          try { await document.exitFullscreen(); } catch (ee) {}
+        }
+        this.landscapeLocked = false;
         SoundFX.playChipClack(); Haptics.tap();
         this.render();
         return;
-      } catch (e) {}
-    }
-    this.orientationNotice = 'ℹ️ Rotate your phone sideways — dual-orientation split-screen activates automatically!';
+      }
+    } catch (e) {}
+    this.orientationNotice = 'ℹ️ Enable Auto-rotate on your phone (and reinstall home-screen app once if installed before v5.9).';
     this.render();
   },
   scrubRaceRound(val) {
@@ -5682,21 +5699,23 @@ const UI = {
       el.style.display = 'none';
     }, 420);
   },
-  initSplashVideo() {
+  initSplashVideo(fromUserTap = false) {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
     if (!el) return;
 
     let skipOnce = false;
-    try {
-      sessionStorage.removeItem('ds_splash_shown_v1');
-      if (sessionStorage.getItem('ds_skip_splash_once') === '1') {
-        skipOnce = true;
-        sessionStorage.removeItem('ds_skip_splash_once');
-      }
-    } catch (e) {}
+    if (!fromUserTap) {
+      try {
+        sessionStorage.removeItem('ds_splash_shown_v1');
+        if (sessionStorage.getItem('ds_skip_splash_once') === '1') {
+          skipOnce = true;
+          sessionStorage.removeItem('ds_skip_splash_once');
+        }
+      } catch (e) {}
+    }
 
-    if (skipOnce || this.reducedMotion) {
+    if (!fromUserTap && (skipOnce || this.reducedMotion)) {
       this.dismissSplash(true);
       return;
     }
@@ -5725,11 +5744,13 @@ const UI = {
       this.dismissSplash(false);
     };
 
-    vid.onplaying = () => {
+    const showVideoFrame = () => {
       el.classList.add('has-video');
     };
 
+    vid.onplaying = showVideoFrame;
     vid.ontimeupdate = () => {
+      if (vid.currentTime > 0.05) showVideoFrame();
       if (!fading && vid.currentTime >= 3.55) {
         finishSmooth();
       }
@@ -5737,23 +5758,28 @@ const UI = {
 
     vid.onended = finishSmooth;
     vid.onerror = () => {
-      setTimeout(finishSmooth, 550);
+      setTimeout(finishSmooth, 700);
     };
 
-    safetyTimer = setTimeout(finishSmooth, 5400);
+    safetyTimer = setTimeout(finishSmooth, 6000);
 
+    // Smart unmuted-first autoplay; falls back cleanly to muted on cold mobile launches
     const tryPlay = async () => {
       try {
         vid.currentTime = 0;
         vid.muted = false;
+        vid.removeAttribute('muted');
         vid.volume = 0.85;
         await vid.play();
+        showVideoFrame();
       } catch (e) {
         try {
           vid.muted = true;
+          vid.setAttribute('muted', '');
           await vid.play();
+          showVideoFrame();
         } catch (e2) {
-          setTimeout(finishSmooth, 700);
+          setTimeout(finishSmooth, 900);
         }
       }
     };
@@ -5768,6 +5794,11 @@ const UI = {
         ).catch(() => {});
       }
     }, 4500);
+  },
+  replayIntroSplash() {
+    this.settingsOpen = false;
+    this.render();
+    this.initSplashVideo(true);
   },
   exitApp() {
     if (this.screen === 'play' && engine.state) {
@@ -5786,6 +5817,8 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     const exitEl = document.getElementById('exit-screen');
     if (exitEl) {
+      exitEl.hidden = false;
+      exitEl.style.display = 'flex';
       exitEl.classList.remove('is-hidden');
       exitEl.setAttribute('aria-hidden', 'false');
     }
@@ -5799,12 +5832,14 @@ const UI = {
     if (exitEl) {
       exitEl.classList.add('is-hidden');
       exitEl.setAttribute('aria-hidden', 'true');
+      exitEl.hidden = true;
+      exitEl.style.display = 'none';
     }
     try { sessionStorage.clear(); } catch (e) {}
     this.screen = 'setup';
     this.setupTab = 'floor';
     this.render();
-    this.initSplashVideo();
+    this.initSplashVideo(true);
   },
   async shareLobbyChallenge() {
     const s = this.setup;

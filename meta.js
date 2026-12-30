@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9d PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9f PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -1846,7 +1846,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9d`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9f`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1932,7 +1932,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.3',
+  APP_VERSION: '5.9.5',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2026,7 +2026,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9d)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9f)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
