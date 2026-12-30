@@ -1,9 +1,9 @@
-# Dalal Street — Tabletop Edition (v5.9j PWA)
+# Dalal Street — Tabletop Edition (v5.9k PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What Changed in v5.9j (Tap-to-Enter Poster as the Sole Launch Flow)
-- **Single Unified Launch Flow:** Removed the 3-way `Launch Intro Mode` picker from `⚙️ Settings` and removed the muted fallback `Tap for sound` pill. Every fresh launch opens directly onto the watermark-free **`▶ TAP TO ENTER`** clash poster so a single genuine tap starts the `4s` intro video with full audio and haptics from frame 1.
-- **Frame-0 Poster Ready:** Made `#splash-tap-gate` visible by default in `index.html` (auto-hidden only on `PWAManager.applyUpdate()` reloads via `ds_skip_splash_once`), raised poster vibrancy (`opacity: 0.94`), added a subtle brass CTA pulse (respects Reduced Motion), and positioned the CTA pill cleanly in landscape (`max-height: 560px`) so it doesn't crowd the title.
-- **Direct Playback From User Taps:** `▶ TAP TO ENTER`, **🎬 Replay Intro**, and **▶ Fresh Launch (Play Intro)** launch the unmuted `0.5×` slow-mo clash-hold intro directly without prompting twice.
-- **Keyboard Support on Desktop:** Pressing `Space` or `Enter` on the Tap-to-Enter screen launches the intro cleanly.
+## What Changed in v5.9k (Minimal Tap-to-Enter Icon + 6s Native 1.0× Intro)
+- **Minimal Tap-to-Enter Screen:** Replaced the video freeze-frame poster with the **Dalal Street app icon** (`icons/icon-512.png`) and a single **`TAP TO ENTER`** button on pure `#000000` — removed `"Full Audio & Haptics"`, extra labels, and `assets/splash-poster.jpg`.
+- **6-Second Intro Video at Pure `1.0×` Speed (Option A):** Switched `assets/splash.mp4` to the 6-second clash animation (`Bull_and_bear_collision_animation_66125752.mp4`, ~4.48 MB) and removed all `0.5×` `playbackRate` switching so audio plays natively without pitch-stretching hiccups.
+- **Smooth Audio & Visual Fade-Out (`4.90s → 5.50s`):** Holds cleanly through the natural gong decay while **`DALAL STREET / TABLETOP EDITION`** stays razor sharp, then smoothly cosine-ramps `vid.volume` from `0.85 → 0` over `600ms` in sync with a subtle CSS zoom-in (`scale: 1 → 1.07`) and opacity fade into the Lobby right before the `5.83s` hard black cut.
+- **Auto-Refreshes Old Cached 4s Video:** `warmSplashCache()` detects the old `3,645,413`-byte 4s file in `dalal-street-media-v1` and replaces it automatically with the new 6s file while online.

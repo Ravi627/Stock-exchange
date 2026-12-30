@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9j Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9k Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -611,7 +611,7 @@ html[data-motion="reduced"] *::after {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: opacity 0.36s ease, visibility 0.36s ease;
+  transition: opacity 0.6s ease-out, visibility 0.6s ease-out;
   pointer-events: auto;
 }
 #splash-screen.is-instant {
@@ -878,14 +878,10 @@ html[data-motion="reduced"] *::after {
 .splash-video-stage {
   transform-origin: center center;
   will-change: transform, opacity;
+  transition: opacity 0.16s ease, transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
 }
-#splash-screen.is-paused-hold .splash-video-stage {
-  animation: splashClashHold 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes splashClashHold {
-  0%   { transform: scale(1); filter: brightness(1) contrast(1); }
-  45%  { transform: scale(1.032); filter: brightness(1.07) contrast(1.04); }
-  100% { transform: scale(1.045); filter: brightness(1.04) contrast(1.03); }
+#splash-screen.is-hidden .splash-video-stage {
+  transform: scale(1.07);
 }
 /* v5.9i: Portrait default — semantic wrappers are transparent to flex flow */
 .setup-grid-shell,
@@ -897,87 +893,71 @@ html[data-motion="reduced"] *::after {
   display: contents;
 }
 
-/* v5.9i: Replace frozen pause styling with subtle 0.5x slow-mo glow + Tap-to-Enter gate */
-#splash-screen.is-slowmo .splash-video-stage {
-  filter: brightness(1.06) contrast(1.04);
-  transition: filter 0.35s ease;
-}
+/* v5.9k: Minimal Tap-to-Enter Gate (Dalal Street icon + button only, pure #000000 background) */
 .splash-tap-gate {
   position: fixed;
   inset: 0;
   z-index: 10001;
   background: #000000;
   border: 0;
-  padding: 0;
+  padding: 24px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 28px;
   cursor: pointer;
-  transition: opacity 0.2s ease, visibility 0.2s ease;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
 }
 .splash-tap-gate.is-hidden {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
-.splash-gate-img {
-  width: min(100vw, calc(100dvh * 16 / 9));
-  height: min(100dvh, calc(100vw * 9 / 16));
-  object-fit: cover;
-  opacity: 0.94;
+.splash-gate-icon {
+  width: min(176px, 46vw);
+  height: min(176px, 46vw);
+  border-radius: 36px;
+  object-fit: contain;
   display: block;
-}
-.splash-gate-cta {
-  position: absolute;
-  bottom: max(22px, 8dvh);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72), 0 0 38px rgba(197, 155, 67, 0.22);
 }
 .splash-gate-btn {
-  padding: 10px 26px;
+  padding: 12px 32px;
   border-radius: 999px;
   background: linear-gradient(180deg, #F4D88D 0%, #C59B43 60%, #8E681E 100%);
   color: #1C1917;
   font-weight: 900;
   font-size: 13.5px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
   border: 1.5px solid rgba(255, 248, 220, 0.75);
-  box-shadow: 0 8px 28px rgba(197, 155, 67, 0.52);
+  box-shadow: 0 8px 28px rgba(197, 155, 67, 0.45);
   animation: splashGatePulse 2.1s ease-in-out infinite;
 }
+.splash-tap-gate:active .splash-gate-btn {
+  transform: scale(0.96);
+}
 @keyframes splashGatePulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 8px 26px rgba(197, 155, 67, 0.45); }
-  50%      { transform: scale(1.035); box-shadow: 0 10px 34px rgba(244, 216, 141, 0.72); }
+  0%, 100% { transform: scale(1); box-shadow: 0 8px 26px rgba(197, 155, 67, 0.42); }
+  50%      { transform: scale(1.03); box-shadow: 0 10px 34px rgba(244, 216, 141, 0.68); }
 }
 html[data-motion="reduced"] .splash-gate-btn {
   animation: none !important;
 }
 @media (orientation: landscape) and (max-height: 560px) {
-  .splash-gate-cta {
-    bottom: max(10px, env(safe-area-inset-bottom));
-    gap: 3px;
+  .splash-tap-gate {
+    gap: 18px;
+    padding: 14px;
+  }
+  .splash-gate-icon {
+    width: min(132px, 38dvh);
+    height: min(132px, 38dvh);
+    border-radius: 28px;
   }
   .splash-gate-btn {
-    padding: 7px 20px;
-    font-size: 12px;
+    padding: 9px 26px;
+    font-size: 12.5px;
   }
-  .splash-gate-sub {
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.65);
-    font-size: 9px;
-  }
-}
-.splash-gate-sub {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: rgba(247, 242, 231, 0.8);
-  text-transform: uppercase;
 }
 
 /* =====================================================================

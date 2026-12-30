@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9j PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9k PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -1553,7 +1553,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9j · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9k · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -5719,10 +5719,12 @@ const UI = {
   _splashRaf: null,
   _splashHoldTimer: null,
   _splashSafetyTimer: null,
+  _splashVolRaf: null,
   clearSplashTimers() {
     if (this._splashRaf) { cancelAnimationFrame(this._splashRaf); this._splashRaf = null; }
     if (this._splashHoldTimer) { clearTimeout(this._splashHoldTimer); this._splashHoldTimer = null; }
     if (this._splashSafetyTimer) { clearTimeout(this._splashSafetyTimer); this._splashSafetyTimer = null; }
+    if (this._splashVolRaf) { cancelAnimationFrame(this._splashVolRaf); this._splashVolRaf = null; }
   },
   startIntroFromTapGate(e) {
     if (e && e.stopPropagation) e.stopPropagation();
@@ -5746,30 +5748,44 @@ const UI = {
       try { Haptics.vibrate([30, 35, 55]); } catch (e) {}
     }
     if (immediate) {
-      el.classList.remove('is-slowmo');
       el.classList.add('is-instant', 'is-hidden');
-      if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
+      if (vid) { try { vid.pause(); vid.volume = 0.85; } catch (e) {} }
       return;
     }
+    // Visual fade (600ms ease-out + subtle scale zoom) paired with smooth cosine audio fade-out!
     el.classList.add('is-hidden');
-    setTimeout(() => {
-      el.classList.remove('is-slowmo');
-      if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
-      el.style.display = 'none';
-    }, 480);
+    const FADE_MS = 600;
+    const startVol = (vid && typeof vid.volume === 'number' && !vid.muted) ? vid.volume : 0;
+    const t0 = performance.now();
+    const rampDown = (now) => {
+      const p = Math.min(1, (now - t0) / FADE_MS);
+      if (vid && startVol > 0 && !vid.muted && !vid.paused) {
+        // Smooth cosine curve avoids abrupt end-clipping
+        const factor = 0.5 * (1 + Math.cos(Math.PI * p));
+        try { vid.volume = Math.max(0, startVol * factor); } catch (e) {}
+      }
+      if (p < 1) {
+        this._splashVolRaf = requestAnimationFrame(rampDown);
+      } else {
+        this._splashVolRaf = null;
+        if (vid) {
+          try { vid.pause(); vid.volume = 0.85; } catch (e) {}
+        }
+        el.style.display = 'none';
+      }
+    };
+    this._splashVolRaf = requestAnimationFrame(rampDown);
   },
   warmSplashCache() {
     try {
       if ('caches' in window && navigator.onLine) {
         caches.open('dalal-street-media-v1').then((c) => {
-          ['./assets/splash.mp4', './assets/splash-poster.jpg'].forEach((asset) => {
-            c.match(asset, { ignoreSearch: true }).then((hit) => {
-              if (!hit) {
-                fetch(asset).then((r) => {
-                  if (r && r.status === 200) c.put(asset, r);
-                }).catch(() => {});
-              }
-            });
+          c.match('./assets/splash.mp4', { ignoreSearch: true }).then((hit) => {
+            if (!hit || hit.headers.get('content-length') === '3645413') {
+              fetch('./assets/splash.mp4', { cache: 'no-cache' }).then((r) => {
+                if (r && r.status === 200) c.put('./assets/splash.mp4', r);
+              }).catch(() => {});
+            }
           });
         }).catch(() => {});
       }
@@ -5802,11 +5818,11 @@ const UI = {
     this.splashDone = false;
     this.exitedSession = false;
     el.style.display = 'flex';
-    el.classList.remove('is-instant', 'is-hidden', 'has-video', 'is-slowmo');
+    el.classList.remove('is-instant', 'is-hidden', 'has-video');
 
     this.warmSplashCache();
 
-    // Sole cold-start flow: always show Tap-to-Enter poster gate so the player's real tap enables audio + haptics from frame 1
+    // Sole cold-start flow: minimal Dalal Street icon + TAP TO ENTER button
     if (!fromUserTap) {
       if (gate) gate.classList.remove('is-hidden');
       return;
@@ -5824,27 +5840,15 @@ const UI = {
       vid.load();
     }
 
-    // Smooth 0.5x slow-motion clash & title hold (keeps audio & sparks alive without freezing)
-    const SLOW_START_SEC = 2.55;
-    const SLOW_END_SEC = 3.38;
-    const SLOW_RATE = 0.5;
-    const FADE_AT_SEC = 3.68;
-
+    // Option A: Pure native 1.0x speed (zero playbackRate hacks, zero stutter!).
+    // Natural gong/title hold runs ~3.3s–4.9s, then 600ms audio + visual zoom cross-fade completes at ~5.5s
+    // right as the bull zoom-in peaks and safely before the hard black cut at 5.83s.
+    const FADE_AT_SEC = 4.90;
     let fading = false;
-    let inSlowMo = false;
-    let slowDone = false;
-
-    try {
-      vid.playbackRate = 1.0;
-      vid.defaultPlaybackRate = 1.0;
-      if ('preservesPitch' in vid) vid.preservesPitch = true;
-      else if ('webkitPreservesPitch' in vid) vid.webkitPreservesPitch = true;
-    } catch (e) {}
 
     const finishSmooth = () => {
       if (fading) return;
       fading = true;
-      try { vid.playbackRate = 1.0; } catch (e) {}
       this.dismissSplash(false);
     };
 
@@ -5855,19 +5859,6 @@ const UI = {
     const handleTimeline = () => {
       const t = vid.currentTime || 0;
       if (t > 0.02 || vid.readyState >= 2) showVideoFrame();
-      if (!inSlowMo && !slowDone && t >= SLOW_START_SEC && t < SLOW_END_SEC) {
-        inSlowMo = true;
-        try { vid.playbackRate = SLOW_RATE; } catch (e) {}
-        el.classList.add('is-slowmo');
-        if (Haptics.enabled) {
-          try { Haptics.vibrate(25); } catch (e) {}
-        }
-      } else if (inSlowMo && t >= SLOW_END_SEC) {
-        inSlowMo = false;
-        slowDone = true;
-        el.classList.remove('is-slowmo');
-        try { vid.playbackRate = 1.0; } catch (e) {}
-      }
       if (t >= FADE_AT_SEC) {
         finishSmooth();
         return true;
@@ -5904,8 +5895,9 @@ const UI = {
         }
       } catch (e) {}
 
-      // Genuine user tap: play with full audio immediately; fall back to muted only if a restrictive WebView blocks audio
       try {
+        vid.playbackRate = 1.0;
+        vid.defaultPlaybackRate = 1.0;
         vid.muted = false;
         vid.defaultMuted = false;
         vid.removeAttribute('muted');
@@ -5942,7 +5934,7 @@ const UI = {
     this.clearSplashTimers();
     WakeLockManager.release();
     const vid = document.getElementById('splash-video');
-    if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
+    if (vid) { try { vid.pause(); vid.volume = 0.85; } catch (e) {} }
     try { sessionStorage.clear(); } catch (e) {}
     this.splashDone = false;
     this.exitedSession = true;
