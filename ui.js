@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9h PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9i PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -110,6 +110,7 @@ const UI = {
   textSize: 'md',
   reducedMotion: false,
   introVideoEnabled: true,
+  introMode: 'auto', // 'auto' | 'tap' | 'off'
   wedgeMarkers: true,
   walkthroughStep: 0,
   stockFilterTab: 'small',
@@ -1010,8 +1011,8 @@ const UI = {
       ` : ''}
 
       <!-- Walnut Top HUD -->
-      <header class="walnut-bar sticky top-0 z-30 px-2.5 pt-1.5 pb-1.5 space-y-1.5">
-        <div class="flex items-center justify-between gap-1">
+      <header class="play-header walnut-bar sticky top-0 z-30 px-2.5 pt-1.5 pb-1.5 space-y-1.5">
+        <div class="play-header-grp-a flex items-center justify-between gap-1">
           <div class="flex items-center gap-1 min-w-0">
             <span class="px-2 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[10px] font-bold font-mono-num shrink-0">
               P${s.period}/${s.config.totalPeriods} · T${Math.min(s.turn, engine.getTurnsPerRound())}/${engine.getTurnsPerRound()}
@@ -1044,7 +1045,7 @@ const UI = {
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-1.5">
+        <div class="play-header-grp-b flex items-center justify-between gap-1.5">
           ${this.renderSpeedPills()}
           <div class="flex items-center gap-1">
             <button onclick="Playback.togglePause()" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${Playback.paused ? 'bg-amber-400 text-[#1C1917] border-amber-200' : 'bg-white/10 text-white border-white/15'}">
@@ -1136,7 +1137,7 @@ const UI = {
           </section>
 
           <!-- Live Floor Callout Banner -->
-          <div class="relative px-3 py-2 text-[11px] font-semibold flex items-center justify-between gap-1.5 border-b border-white/15 ${
+          <div class="play-callout relative px-3 py-2 text-[11px] font-semibold flex items-center justify-between gap-1.5 border-b border-white/15 ${
             this.callout.tone === 'buy' ? 'bg-emerald-900/85 text-emerald-50' :
             this.callout.tone === 'sell' ? 'bg-rose-950/90 text-rose-50' :
             this.callout.tone === 'brass' ? 'bg-[#C59B43]/25 text-[#FFF3CE]' :
@@ -1383,7 +1384,7 @@ const UI = {
             const t = TRUMP_DEFS[card.trumpId];
             const isWild = t.category === 'wild';
             return `
-              <button onclick="UI.openTrumpModal('${card.uid}')" class="playing-card ${isWild ? 'playing-card-wild' : 'playing-card-classic'} shrink-0 w-[88px] h-[94px] rounded-xl p-2 flex flex-col justify-between text-left">
+              <button onclick="UI.openTrumpModal('${card.uid}')" class="playing-card playing-card-trump ${isWild ? 'playing-card-wild' : 'playing-card-classic'} shrink-0 w-[88px] h-[94px] rounded-xl p-2 flex flex-col justify-between text-left">
                 <div class="text-[8px] font-extrabold uppercase tracking-wider ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Wild' : '★ Classic'}</div>
                 <div class="text-[10px] font-extrabold leading-tight text-[#1C1917]">${t.title}</div>
                 <div class="text-[8px] font-bold ${isWild ? 'text-purple-900 bg-purple-500/20' : 'text-[#8A641E] bg-[#C59B43]/20'} rounded px-1 py-0.5 text-center">${t.short}</div>
@@ -1404,7 +1405,7 @@ const UI = {
             const comp = s.companies[card.companyId];
             const bull = card.delta > 0;
             return `
-              <button onclick="UI.openTradeModal('${comp.id}')" class="playing-card shrink-0 w-[74px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
+              <button onclick="UI.openTradeModal('${comp.id}')" class="playing-card playing-card-stock shrink-0 w-[74px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
                 <div class="px-1 py-1 text-[8.5px] font-extrabold text-white text-center truncate w-full" style="background:${comp.color}">${comp.name}</div>
                 <div class="flex-1 flex flex-col items-center justify-center w-full">
                   <span class="text-base font-extrabold font-mono-num ${bull ? 'text-emerald-700' : 'text-rose-700'}">${bull ? '+' : ''}₹${card.delta}</span>
@@ -1540,8 +1541,10 @@ const UI = {
       : COMPANY_ROSTER.filter(c => c.tier === this.stockFilterTab);
 
     return `
-      <div class="flex-1 flex flex-col min-h-0 animate-fade-in">
-        <div class="flex-1 overflow-y-auto px-3.5 pt-2 pb-24 space-y-1.5">
+      <div class="setup-outer flex-1 flex flex-col min-h-0 animate-fade-in">
+        <div class="setup-scroll flex-1 overflow-y-auto px-3.5 pt-2 pb-24 space-y-1.5">
+          <div class="setup-grid-shell">
+            <div class="setup-left-col">
           ${PWAManager.updateReady ? `
             <button onclick="PWAManager.applyUpdate()" class="w-full py-1.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold text-center shadow">
               ✨ Update ready — Tap to reload
@@ -1552,7 +1555,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9h · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9i · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -1595,7 +1598,7 @@ const UI = {
           ` : ''}
 
           <!-- Compact 3-Card Hub: Campaign · House Cup · Daily -->
-          <div class="grid grid-cols-3 gap-1.5">
+          <div class="setup-hub-row grid grid-cols-3 gap-1.5">
             <button onclick="UI.openCampaign()" class="p-2 rounded-xl bg-black/30 border border-[#C59B43]/50 text-left">
               <div class="text-[10px] font-extrabold text-[#FFE58F] truncate">🏆 Campaign</div>
               <div class="text-[9px] font-mono-num text-white/75">${prog.campaignCleared.length}/8 Bosses</div>
@@ -1610,6 +1613,8 @@ const UI = {
             </button>
           </div>
 
+            </div>
+            <div class="setup-right-col">
           <!-- 3-Tab Clean Setup Navigation -->
           <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/35 border border-white/15">
             <button onclick="UI.setSetupTab('floor')" class="py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${this.setupTab === 'floor' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">
@@ -1625,7 +1630,7 @@ const UI = {
 
           ${this.setupTab === 'floor' ? `
             <!-- TAB 1: CLEAN 1-SCREEN FLOOR SETUP -->
-            <div class="space-y-2">
+            <div class="setup-floor-pane space-y-2">
               <div class="flex gap-1 overflow-x-auto pb-0.5">
                 ${housePresets.map(hp => `
                   <button onclick="UI.loadHousePreset('${hp.id}')" class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold border border-emerald-400/55 bg-emerald-950/75 text-emerald-100">
@@ -1762,7 +1767,7 @@ const UI = {
             </div>
           ` : this.setupTab === 'rules' ? `
             <!-- TAB 2: TRUE ZERO-SCROLL RULES GRID + POP-UP WILD DECK & HOUSE PRESETS MODALS -->
-            <div class="space-y-1.5">
+            <div class="setup-rules-pane space-y-1.5">
               <div class="grid grid-cols-2 gap-1">
                 ${[
                   { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion', sub: '±15–25% · ₹25 floor', on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
@@ -1848,7 +1853,7 @@ const UI = {
                 `).join('')}
               </div>
 
-              <div class="grid grid-cols-2 gap-1">
+              <div class="setup-stocks-grid grid grid-cols-2 gap-1">
                 ${stockList.length === 0 ? `<div class="col-span-2 text-center text-[10px] text-white/50 py-4">No stocks picked yet — tap Small, Mid, or Blue above.</div>` :
                   stockList.map(c => {
                     const sel = s.selectedCompanies.includes(c.id);
@@ -1863,6 +1868,8 @@ const UI = {
               </div>
             </div>
           `}
+            </div>
+          </div>
         </div>
 
         <!-- Clean Sticky Bottom Hub Dock -->
@@ -4394,8 +4401,8 @@ const UI = {
     const canInstall = PWAManager.canShowInstallButton();
     return `
       <div class="fixed inset-0 z-[60] bg-black/80 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeSettingsDrawer()">
-        <div class="ledger-paper w-full max-w-[410px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-3">
-          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+        <div class="modal-settings ledger-paper w-full max-w-[410px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-3">
+          <div class="settings-hdr flex items-center justify-between border-b border-stone-900/15 pb-2">
             <div>
               <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Tabletop Preferences</div>
               <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">⚙️ Settings & Themes</h3>
@@ -4405,6 +4412,8 @@ const UI = {
 
           ${this.themeLockNotice ? `<div class="p-2 rounded-lg bg-amber-100 border border-amber-500 text-[10px] font-bold text-amber-950">${this.themeLockNotice}</div>` : ''}
 
+          <div class="settings-grid">
+            <div class="settings-col-l space-y-2.5">
           <div>
             <div class="text-[9.5px] uppercase font-extrabold text-stone-600 mb-1.5">🎨 Table Felt Theme (6)</div>
             <div class="grid grid-cols-3 gap-1.5">
@@ -4447,6 +4456,16 @@ const UI = {
             </div>
           </div>
 
+            <div>
+              <div class="text-[9.5px] uppercase font-extrabold text-stone-600 mb-1.5">🎬 Launch Intro Mode</div>
+              <div class="grid grid-cols-3 gap-1">
+                ${[{id:'auto',l:'▶ Auto 0.5×'},{id:'tap',l:'🔊 Tap Start'},{id:'off',l:'Off'}].map(im => `
+                  <button onclick="UI.setIntroMode('${im.id}')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold border ${this.introMode === im.id ? 'bg-[#194737] text-white border-[#194737]' : 'bg-white text-stone-800 border-stone-900/15'}">${im.l}</button>
+                `).join('')}
+              </div>
+            </div>
+            </div>
+            <div class="settings-col-r space-y-1.5">
           <div class="space-y-1.5">
             <button onclick="UI.toggleHaptics()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
               <span>📳 Haptic Feedback</span>
@@ -4459,10 +4478,6 @@ const UI = {
             <button onclick="UI.toggleWedgeMarkers()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
               <span>👁️ Colorblind Wedge Symbols (● ▲ ■)</span>
               <span class="font-mono-num ${this.wedgeMarkers ? 'text-emerald-700' : 'text-stone-400'}">${this.wedgeMarkers ? 'ON' : 'OFF'}</span>
-            </button>
-            <button onclick="UI.toggleIntroVideo()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
-              <span>🎬 Launch Intro Video (Pause on Clash)</span>
-              <span class="font-mono-num ${this.introVideoEnabled ? 'text-emerald-700' : 'text-stone-400'}">${this.introVideoEnabled ? 'ON' : 'OFF'}</span>
             </button>
             <button onclick="UI.toggleReducedMotion()" class="w-full py-2 px-3 rounded-xl bg-white/90 border border-stone-900/15 flex items-center justify-between text-xs font-bold text-[#1C1917]">
               <span>✨ Reduced Motion (Battery Saver)</span>
@@ -4488,6 +4503,8 @@ const UI = {
               📲 Install Offline PWA App
             </button>
           ` : ''}
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -4682,7 +4699,7 @@ const UI = {
     const housePresets = StorageManager.loadHousePresets();
     return `
       <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeHousePresetsModal()">
-        <div class="ledger-paper w-full max-w-[416px] max-h-[82dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-emerald-700 shadow-2xl animate-pop-in space-y-2.5">
+        <div class="modal-presets ledger-paper w-full max-w-[416px] max-h-[82dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-emerald-700 shadow-2xl animate-pop-in space-y-2.5">
           <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
             <div>
               <div class="text-[9px] uppercase tracking-widest font-extrabold text-emerald-800">Saved Table Configurations (${housePresets.length}/12)</div>
@@ -5421,11 +5438,15 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },
-  toggleIntroVideo() {
-    this.introVideoEnabled = !this.introVideoEnabled;
-    StorageManager.saveSettings({ introVideoEnabled: this.introVideoEnabled });
+  setIntroMode(mode) {
+    this.introMode = ['auto', 'tap', 'off'].includes(mode) ? mode : 'auto';
+    this.introVideoEnabled = this.introMode !== 'off';
+    StorageManager.saveSettings({ introMode: this.introMode, introVideoEnabled: this.introVideoEnabled });
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
+  },
+  toggleIntroVideo() {
+    this.setIntroMode(this.introMode === 'off' ? 'auto' : 'off');
   },
   toggleReducedMotion() {
     this.reducedMotion = !this.reducedMotion;
@@ -5591,23 +5612,47 @@ const UI = {
       this.render();
     }
   },
+  _sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+  _syncOrientationState() {
+    const isFs = !!document.fullscreenElement;
+    const isLand = (screen.orientation && screen.orientation.type)
+      ? screen.orientation.type.startsWith('landscape')
+      : (window.innerWidth > window.innerHeight);
+    this.landscapeLocked = isFs && isLand;
+  },
   async toggleLandscapeLock() {
     this.orientationNotice = '';
+    const isCurrentlyLand = (screen.orientation && screen.orientation.type)
+      ? screen.orientation.type.startsWith('landscape')
+      : (window.innerWidth > window.innerHeight);
+
     try {
-      if (!this.landscapeLocked) {
-        // Chrome Android requires Fullscreen before screen.orientation.lock('landscape') is permitted
+      if (!this.landscapeLocked || !isCurrentlyLand) {
         const el = document.documentElement;
         if (!document.fullscreenElement && el.requestFullscreen) {
-          try { await el.requestFullscreen({ navigationUI: 'hide' }); } catch (fe) {
-            try { await el.requestFullscreen(); } catch (fe2) {}
-          }
+          try { await el.requestFullscreen({ navigationUI: 'hide' }); }
+          catch (fe) { try { await el.requestFullscreen(); } catch (fe2) {} }
+          // Wait for Android Chrome's fullscreen transition to settle before locking orientation
+          await this._sleep(220);
         }
         if (screen.orientation && typeof screen.orientation.lock === 'function') {
-          await screen.orientation.lock('landscape');
-          this.landscapeLocked = true;
-          SoundFX.playChipClack(); Haptics.tap();
-          this.render();
-          return;
+          let locked = false;
+          try {
+            await screen.orientation.lock('landscape');
+            locked = true;
+          } catch (le1) {
+            await this._sleep(360);
+            try {
+              await screen.orientation.lock('landscape');
+              locked = true;
+            } catch (le2) {}
+          }
+          if (locked) {
+            this.landscapeLocked = true;
+            SoundFX.playChipClack(); Haptics.tap();
+            this.render();
+            return;
+          }
         }
       } else {
         if (screen.orientation && typeof screen.orientation.unlock === 'function') {
@@ -5622,7 +5667,8 @@ const UI = {
         return;
       }
     } catch (e) {}
-    this.orientationNotice = 'ℹ️ Enable Auto-rotate on your phone (and reinstall home-screen app once if installed before v5.9).';
+    this._syncOrientationState();
+    this.orientationNotice = 'ℹ️ Turn Auto-rotate ON in phone settings. If installed before v5.9, uninstall & re-add the home-screen app once to refresh orientation.';
     this.render();
   },
   scrubRaceRound(val) {
@@ -5705,14 +5751,19 @@ const UI = {
     if (vid) {
       try {
         vid.muted = false;
+        vid.defaultMuted = false;
         vid.removeAttribute('muted');
         vid.volume = 0.85;
-        if (vid.paused && !document.getElementById('splash-screen')?.classList.contains('is-paused-hold')) {
-          vid.play().catch(() => {});
-        }
+        if (vid.paused) vid.play().catch(() => {});
       } catch (err) {}
     }
     if (sndBtn) sndBtn.classList.add('is-hidden');
+  },
+  startIntroFromTapGate(e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const gate = document.getElementById('splash-tap-gate');
+    if (gate) gate.classList.add('is-hidden');
+    this.initSplashVideo(true);
   },
   dismissSplash(immediate = false) {
     if (this.splashDone) return;
@@ -5721,36 +5772,40 @@ const UI = {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
     const sndBtn = document.getElementById('splash-sound-btn');
+    const gate = document.getElementById('splash-tap-gate');
     if (sndBtn) sndBtn.classList.add('is-hidden');
+    if (gate) gate.classList.add('is-hidden');
     if (!el) return;
     if (!immediate && Haptics.enabled) {
       try { Haptics.vibrate([30, 35, 55]); } catch (e) {}
     }
     if (immediate) {
-      el.classList.remove('is-paused-hold');
+      el.classList.remove('is-slowmo');
       el.classList.add('is-instant', 'is-hidden');
-      if (vid) { try { vid.pause(); } catch (e) {} }
+      if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
       return;
     }
     el.classList.add('is-hidden');
     setTimeout(() => {
-      el.classList.remove('is-paused-hold');
-      if (vid) { try { vid.pause(); } catch (e) {} }
+      el.classList.remove('is-slowmo');
+      if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
       el.style.display = 'none';
     }, 480);
   },
   warmSplashCache() {
     try {
       if ('caches' in window && navigator.onLine) {
-        caches.open('dalal-street-media-v1').then((c) =>
-          c.match('./assets/splash.mp4', { ignoreSearch: true }).then((hit) => {
-            if (!hit) {
-              fetch('./assets/splash.mp4').then((r) => {
-                if (r && r.status === 200) c.put('./assets/splash.mp4', r);
-              }).catch(() => {});
-            }
-          })
-        ).catch(() => {});
+        caches.open('dalal-street-media-v1').then((c) => {
+          ['./assets/splash.mp4', './assets/splash-poster.jpg'].forEach((asset) => {
+            c.match(asset, { ignoreSearch: true }).then((hit) => {
+              if (!hit) {
+                fetch(asset).then((r) => {
+                  if (r && r.status === 200) c.put(asset, r);
+                }).catch(() => {});
+              }
+            });
+          });
+        }).catch(() => {});
       }
     } catch (e) {}
   },
@@ -5758,6 +5813,7 @@ const UI = {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
     const sndBtn = document.getElementById('splash-sound-btn');
+    const gate = document.getElementById('splash-tap-gate');
     if (!el) return;
 
     this.clearSplashTimers();
@@ -5773,8 +5829,7 @@ const UI = {
       } catch (e) {}
     }
 
-    // Decoupled from Reduced Motion: plays on every fresh launch whenever Launch Intro Video is ON!
-    if (!fromUserTap && (skipOnce || !this.introVideoEnabled)) {
+    if (!fromUserTap && (skipOnce || this.introMode === 'off')) {
       this.dismissSplash(true);
       return;
     }
@@ -5782,11 +5837,17 @@ const UI = {
     this.splashDone = false;
     this.exitedSession = false;
     el.style.display = 'flex';
-    el.classList.remove('is-instant', 'is-hidden', 'has-video', 'is-paused-hold');
+    el.classList.remove('is-instant', 'is-hidden', 'has-video', 'is-slowmo');
     if (sndBtn) sndBtn.classList.add('is-hidden');
+    if (gate) gate.classList.add('is-hidden');
 
-    // Warm offline media cache immediately (non-blocking)
     this.warmSplashCache();
+
+    // Tap-to-Enter mode guarantees full unmuted audio + real haptics on first genuine tap!
+    if (!fromUserTap && this.introMode === 'tap') {
+      if (gate) gate.classList.remove('is-hidden');
+      return;
+    }
 
     if (!vid) {
       this._splashSafetyTimer = setTimeout(() => this.dismissSplash(false), 1100);
@@ -5798,17 +5859,27 @@ const UI = {
       vid.load();
     }
 
-    const PAUSE_AT_SEC = 3.05;     // Peak crisp clash + full DALAL STREET lockup (well before 3.42s zoom!)
-    const HOLD_DURATION_MS = 1200; // 1.2s dramatic breathing hold so players register name & vibe
-    const FADE_AT_SEC = 3.68;      // Fade smoothly mid-zoom into the Lobby
+    // Smooth 0.5x slow-motion clash & title hold (NEVER calls vid.pause(), so audio + sparks stay alive!)
+    const SLOW_START_SEC = 2.55;  // Title locked & crisp, sparks/flare active
+    const SLOW_END_SEC = 3.38;    // Right before 3.42s zoom dive
+    const SLOW_RATE = 0.5;        // Audible pitch-preserved slow-mo floor in Chromium!
+    const FADE_AT_SEC = 3.68;     // Fade smoothly mid-zoom into the Lobby
 
     let fading = false;
-    let pausedOnce = false;
-    let inHold = false;
+    let inSlowMo = false;
+    let slowDone = false;
+
+    try {
+      vid.playbackRate = 1.0;
+      vid.defaultPlaybackRate = 1.0;
+      if ('preservesPitch' in vid) vid.preservesPitch = true;
+      else if ('webkitPreservesPitch' in vid) vid.webkitPreservesPitch = true;
+    } catch (e) {}
 
     const finishSmooth = () => {
       if (fading) return;
       fading = true;
+      try { vid.playbackRate = 1.0; } catch (e) {}
       this.dismissSplash(false);
     };
 
@@ -5816,67 +5887,57 @@ const UI = {
       el.classList.add('has-video');
     };
 
-    const triggerClashHold = () => {
-      if (pausedOnce || fading) return;
-      pausedOnce = true;
-      inHold = true;
-      try { vid.pause(); } catch (e) {}
-      el.classList.add('is-paused-hold');
-      // Subtle impact pulse when the title locks in (if browser permits)
-      if (Haptics.enabled) {
-        try { Haptics.vibrate(25); } catch (e) {}
-      }
-      this._splashHoldTimer = setTimeout(() => {
-        this._splashHoldTimer = null;
-        if (fading || this.splashDone) return;
-        inHold = false;
-        // Keep stage subtle scaled cleanly during zoom-out handoff
-        vid.play().then(() => {
-          watchPlayback();
-        }).catch(() => {
-          // If resume is blocked for any reason, fade straight out smoothly
-          finishSmooth();
-        });
-      }, HOLD_DURATION_MS);
-    };
-
-    const watchPlayback = () => {
-      if (fading || this.splashDone || inHold) return;
+    const syncTimeline = () => {
+      if (fading || this.splashDone) return;
       const t = vid.currentTime || 0;
       if (t > 0.02 || vid.readyState >= 2) showVideoFrame();
-      if (!pausedOnce && t >= PAUSE_AT_SEC) {
-        triggerClashHold();
-        return;
+
+      if (!inSlowMo && !slowDone && t >= SLOW_START_SEC && t < SLOW_END_SEC) {
+        inSlowMo = true;
+        try { vid.playbackRate = SLOW_RATE; } catch (e) {}
+        el.classList.add('is-slowmo');
+        if (Haptics.enabled) {
+          try { Haptics.vibrate(25); } catch (e) {}
+        }
+      } else if (inSlowMo && t >= SLOW_END_SEC) {
+        inSlowMo = false;
+        slowDone = true;
+        el.classList.remove('is-slowmo');
+        try { vid.playbackRate = 1.0; } catch (e) {}
       }
-      if (pausedOnce && t >= FADE_AT_SEC) {
+
+      if (t >= FADE_AT_SEC) {
         finishSmooth();
         return;
       }
-      this._splashRaf = requestAnimationFrame(watchPlayback);
+      this._splashRaf = requestAnimationFrame(syncTimeline);
     };
 
     vid.onloadeddata = showVideoFrame;
     vid.onplaying = () => {
       showVideoFrame();
-      if (!inHold && !this._splashRaf) watchPlayback();
+      if (!this._splashRaf) syncTimeline();
     };
     vid.ontimeupdate = () => {
       if (vid.currentTime > 0.02) showVideoFrame();
-      if (!pausedOnce && vid.currentTime >= PAUSE_AT_SEC) {
-        triggerClashHold();
-      } else if (pausedOnce && !inHold && vid.currentTime >= FADE_AT_SEC) {
-        finishSmooth();
+      if (!inSlowMo && !slowDone && vid.currentTime >= SLOW_START_SEC && vid.currentTime < SLOW_END_SEC) {
+        inSlowMo = true;
+        try { vid.playbackRate = SLOW_RATE; } catch (e) {}
+        el.classList.add('is-slowmo');
+      } else if (inSlowMo && vid.currentTime >= SLOW_END_SEC) {
+        inSlowMo = false;
+        slowDone = true;
+        el.classList.remove('is-slowmo');
+        try { vid.playbackRate = 1.0; } catch (e) {}
       }
+      if (vid.currentTime >= FADE_AT_SEC) finishSmooth();
     };
     vid.onended = finishSmooth;
     vid.onerror = () => {
       setTimeout(finishSmooth, 1200);
     };
 
-    // Generous safety cap covering cold first-time download + 1.2s hold + 4s runtime
     this._splashSafetyTimer = setTimeout(finishSmooth, 12000);
-
-    // If HTML autoplay already started playing before DOMContentLoaded, reveal immediately!
     if (vid.readyState >= 2) showVideoFrame();
 
     const hasGesture = fromUserTap || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
@@ -5889,9 +5950,8 @@ const UI = {
         if (vid.paused) await vid.play();
         showVideoFrame();
         if (sndBtn) sndBtn.classList.remove('is-hidden');
-        watchPlayback();
+        syncTimeline();
       } catch (e) {
-        // Leave fallback crest briefly if Low Power Mode blocks even muted autoplay
         setTimeout(finishSmooth, 1800);
       }
     };
@@ -5904,7 +5964,6 @@ const UI = {
       } catch (e) {}
 
       if (hasGesture) {
-        // User tapped Fresh Launch / Replay Intro — unmuted audio works reliably
         try {
           vid.muted = false;
           vid.defaultMuted = false;
@@ -5913,11 +5972,10 @@ const UI = {
           await vid.play();
           showVideoFrame();
           if (sndBtn) sndBtn.classList.add('is-hidden');
-          watchPlayback();
+          syncTimeline();
           return;
         } catch (e) {}
       }
-      // Cold launch without gesture: play muted immediately so Chrome/Safari NEVER aborts autoplay!
       await startMuted();
     };
     tryPlay();
@@ -5936,7 +5994,7 @@ const UI = {
     this.clearSplashTimers();
     WakeLockManager.release();
     const vid = document.getElementById('splash-video');
-    if (vid) { try { vid.pause(); } catch (e) {} }
+    if (vid) { try { vid.playbackRate = 1; vid.pause(); } catch (e) {} }
     try { sessionStorage.clear(); } catch (e) {}
     this.splashDone = false;
     this.exitedSession = true;
@@ -6540,7 +6598,26 @@ window.addEventListener('DOMContentLoaded', () => {
   Haptics.enabled = settings.haptics !== false;
   UI.textSize = settings.textSize || 'md';
   UI.reducedMotion = !!settings.reducedMotion;
-  UI.introVideoEnabled = settings.introVideoEnabled !== false;
+  UI.introMode = ['auto', 'tap', 'off'].includes(settings.introMode)
+    ? settings.introMode
+    : (settings.introVideoEnabled === false ? 'off' : 'auto');
+  UI.introVideoEnabled = UI.introMode !== 'off';
+
+  // Keep orientation lock state synced & nudge viewport height cleanly on phone tilt
+  document.addEventListener('fullscreenchange', () => UI._syncOrientationState());
+  const onOrientChange = () => {
+    UI._syncOrientationState();
+    setTimeout(() => {
+      const tag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toUpperCase() : '';
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !UI.exitedSession) {
+        UI.render();
+      }
+    }, 160);
+  };
+  if (screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', onOrientChange);
+  }
+  window.addEventListener('orientationchange', onOrientChange);
   UI.wedgeMarkers = settings.wedgeMarkers !== false;
   document.documentElement.setAttribute('data-text-size', UI.textSize);
   document.documentElement.setAttribute('data-motion', UI.reducedMotion ? 'reduced' : 'full');
@@ -6578,7 +6655,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted && !UI.exitedSession && UI.introVideoEnabled) {
+  if (event.persisted && !UI.exitedSession && UI.introMode !== 'off') {
     UI.initSplashVideo(false);
   }
 });

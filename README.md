@@ -1,10 +1,10 @@
-# Dalal Street — Tabletop Edition (v5.9h PWA)
+# Dalal Street — Tabletop Edition (v5.9i PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's Fixed in v5.9h (Reliable Cold-Start Splash + Dramatic Clash Pause)
-- **Fixed Cold-Start Intro Not Playing on Mobile:**
-  - **Decoupled from Reduced Motion:** Previously `Reduced Motion (Battery Saver)` silently skipped the cold-start intro while *Fresh Launch* bypassed it. Added a dedicated **`🎬 Launch Intro Video`** toggle in `⚙️ Settings` (default **ON**).
-  - **Fixed Autoplay Abort Race:** On cold starts without a user gesture, `<video>` now stays cleanly **muted** instead of flipping `muted = false` mid-load (which triggered `NotAllowedError` / `AbortError` on Android Chrome). Added a non-skipping **`🔇 Tap for sound`** pill in the bottom-right corner while muted; *Fresh Launch* and *Replay Intro* play with audio immediately.
-  - **Immediate Cache Warming & `ignoreSearch`:** Warmed `dalal-street-media-v1` immediately on boot and added `{ ignoreSearch: true }` matching in `sw.js`.
-- **1.2s Dramatic Clash & Title Hold:** Using a 60Hz `requestAnimationFrame` watcher, the splash pauses cleanly at **`3.05s`** (sharpest bull-and-bear clash + crisp `DALAL STREET / TABLETOP EDITION` lockup right before the `3.42s` zoom dive) for **1.2 seconds** with a subtle breathing zoom pulse (`1.0 → 1.045`), then automatically resumes into the zoom-in and cross-fades smoothly into the Lobby at **`3.68s`**.
+## What's Fixed in v5.9i (Zero-Scroll Phone Landscape + Smooth 0.5× Slow-Mo Splash + Orientation Reliability)
+- **Zero-Scroll Landscape Lobby (`Floor`, `Rules`, `Stocks`, `Settings`):** On phone landscape (`max-height: 560px`), the Lobby converts into a full 2-column dashboard (Title, Level Shield, Hub, and Play Dock on the left; 3-Tab `Floor` / `Rules` / `Stocks` pane on the right with a **3-column stock grid**), and **⚙️ Settings** becomes a compact **2-column modal**—zero vertical scrolling across the whole lobby.
+- **Zero-Scroll Landscape Play Screen & Compact Cards:** Collapsed the top header into a **single slim row**, tightened player mats & callout banner, and sized **playing cards (`94px → 66px`)**, **banknotes (`64px → 48px`)**, and **share certs** specifically for short phone landscape screens so the hand row never triggers vertical scroll.
+- **Fixed Orientation Lock Race + Tilt Refresh:** Added a `220ms` fullscreen settle delay (with 1 automatic retry) before `screen.orientation.lock('landscape')`, synced `landscapeLocked` via `fullscreenchange` & `screen.orientation` events, and added an `orientationchange` layout nudge.
+- **Smooth `0.5×` Slow-Motion Splash Hold (No Frozen Audio!):** Replaced `vid.pause()` with pitch-preserved `playbackRate = 0.5` across `2.55s → 3.38s` so embers, golden lens flare, and bell ring-out stay smoothly alive for ~1.66s instead of freezing or cutting audio dead.
+- **3-Way `Launch Intro Mode` (`Auto 0.5×` / `Tap Start` / `Off`):** Added a watermark-free **`▶ TAP TO ENTER`** mode (using `assets/splash-poster.jpg`) for guaranteed unmuted audio + haptics on your very first genuine tap.
