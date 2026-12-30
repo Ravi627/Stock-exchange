@@ -1,16 +1,16 @@
-/* Stock Exchange — Tabletop Edition v5.7a (Cloudflare-Safe Bridge Service Worker) */
-const APP_VERSION = '5.7.0';
-const CACHE_NAME = 'stock-exchange-v5.7.0';
-const RUNTIME_CACHE = 'stock-exchange-runtime-v5.7.0';
+/* Stock Exchange — Tabletop Edition v5.7b (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.7.1';
+const CACHE_NAME = 'stock-exchange-v5.7.1';
+const RUNTIME_CACHE = 'stock-exchange-runtime-v5.7.1';
 
 // NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
 // Pretty URLs returns a 308 redirect for '/index.html', which Chrome rejects on SW navigate.
 const CORE_ASSETS = [
   './',
-  './styles.css?v=5.7.0',
-  './engine.js?v=5.7.0',
-  './meta.js?v=5.7.0',
-  './ui.js?v=5.7.0',
+  './styles.css?v=5.7.1',
+  './engine.js?v=5.7.1',
+  './meta.js?v=5.7.1',
+  './ui.js?v=5.7.1',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

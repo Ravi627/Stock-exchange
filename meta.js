@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.7a PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.7b PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -224,7 +224,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.7a',
+        version: '5.7b',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -647,12 +647,29 @@ const StorageManager = {
     return list;
   },
 
+  resetAllProgress() {
+    try {
+      [
+        this.SAVE_KEY,
+        this.STATS_KEY,
+        this.HOF_KEY,
+        this.RECORDS_KEY,
+        this.ACHIEVEMENTS_KEY,
+        this.DAILY_KEY,
+        this.PRESETS_KEY
+      ].forEach(k => localStorage.removeItem(k));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
   // --- v5.6b: Full Career Profile Backup / Restore ---
   exportFullProfileJSON() {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.7a',
+        version: '5.7b',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1175,7 +1192,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.7a`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.7b`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1261,7 +1278,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.7.0',
+  APP_VERSION: '5.7.1',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -1354,7 +1371,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.7a)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.7b)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

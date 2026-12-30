@@ -1,5 +1,5 @@
 /**************************************************************************
- * STOCK EXCHANGE — TABLETOP EDITION (v5.7a PWA)
+ * STOCK EXCHANGE — TABLETOP EDITION (v5.7b PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -26,13 +26,14 @@ const UI = {
     showCustomPicker: false,
     showRosterEditor: false,
     wildPackEnabled: true,
-    enabledWilds: [...WILD_IDS],
+    enabledWilds: [...DEFAULT_WILD_IDS],
     goldEnabled: false,
     macroEnabled: false,
     marginEnabled: false,
     coachEnabled: false,
     volatilityMult: 1.0,
     bearTilt: false,
+    bullTilt: false,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
     avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
     seatTypes: [false, true, true, true, true, true, true, true],
@@ -88,6 +89,12 @@ const UI = {
   profileNotice: '',
   coachStep: 0,             // 0..3 when active
   coachDismissed: false,
+  setupGuideOpen: false,    // 4-step Setup Guided Tour modal
+  setupGuideStep: 0,
+  rulesTab: 'rules',        // 'rules' | 'glossary'
+  resetConfirmStage: 0,     // 0 | 1 (double confirm Career Reset in HoF)
+  wildLimitNotice: '',
+  inviteStatus: '',
 
   // Showdown & Gazette
   showdown: null,
@@ -148,6 +155,7 @@ const UI = {
       coachEnabled: !!this.setup.coachEnabled,
       volatilityMult: this.setup.volatilityMult || 1.0,
       bearTilt: !!this.setup.bearTilt,
+      bullTilt: !!this.setup.bullTilt,
       names: [...this.setup.names],
       avatars: [...this.setup.avatars],
       seats: this.buildSeatsFromSetup(),
@@ -285,13 +293,26 @@ const UI = {
     const myToken = Playback.token;
     const active = engine.getActivePlayer();
 
+    // 🔒 Promoter Freeze check: skip this player's turn automatically
+    if (active.frozenTurns > 0) {
+      this.phase = 'trading';
+      const fRes = engine.dispatch({ type: 'FROZEN_PASS', playerIdx: active.idx });
+      this.callout = { text: fRes.msg, tone: 'sell' };
+      SoundFX.playGavel(); Haptics.error();
+      this.render();
+      if (!(await Playback.wait(1350, { token: myToken, stopForStep: true }))) return;
+      this.advanceTurn();
+      return;
+    }
+
     if (!active.isAI) {
       const maxT = engine.getTurnsPerRound();
       if (engine.getHumanCount() > 1) {
         this.phase = 'privacy';
       } else {
         this.phase = 'trading';
-        this.callout = { text: `Your turn (Turn ${engine.state.turn}/${maxT}) — Tap any wedge${engine.state.config.goldEnabled ? ' or Gold' : ''}, play a card, or Pass.`, tone: 'brass' };
+        const extraTag = active.extraActions > 0 ? ` · ⚡ FLASH ORDER (${active.extraActions} move${active.extraActions > 1 ? 's' : ''} left!)` : '';
+        this.callout = { text: `Your turn (Turn ${engine.state.turn}/${maxT})${extraTag} — Tap any wedge${engine.state.config.goldEnabled ? ' or Gold' : ''}, play a card, or Pass.`, tone: 'brass' };
       }
       this.render();
       return;
@@ -326,6 +347,13 @@ const UI = {
     this.optionModal = null;
     this.marginModalOpen = false;
     const s = engine.state;
+    const active = engine.getActivePlayer();
+    if (active && active.extraActions > 0) {
+      active.extraActions -= 1;
+      StorageManager.saveActive({ phase: 'trading' });
+      this.runTurnLoop();
+      return;
+    }
     const maxT = engine.getTurnsPerRound();
     s.turnIndex++;
     if (s.turnIndex >= s.turnOrder.length) {
@@ -485,7 +513,7 @@ const UI = {
         if (!(await Playback.wait(1250, { token: myToken, stopForStep: true }))) return;
       }
 
-      // Boardroom Veto Queue
+      // Boardroom Veto Queue (Chairman + Directors + ⚖️ Proxy Votes)
       const vetoQueue = [];
       if (comp.chairmanIdx !== null) vetoQueue.push({ playerIdx: comp.chairmanIdx, role: 'chairman' });
       s.players.forEach(p => {
@@ -493,6 +521,11 @@ const UI = {
           if (cards.some(card => card.playerIdx === p.idx)) {
             vetoQueue.push({ playerIdx: p.idx, role: 'director' });
           }
+        }
+      });
+      ((s.proxyVotes && s.proxyVotes[cid]) || []).forEach(pIdx => {
+        if (!vetoQueue.some(v => v.playerIdx === pIdx)) {
+          vetoQueue.push({ playerIdx: pIdx, role: 'proxy' });
         }
       });
 
@@ -503,7 +536,7 @@ const UI = {
           const player = s.players[v.playerIdx];
 
           if (player.isAI) {
-            const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (v.role === 'chairman' || card.playerIdx === player.idx));
+            const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (v.role === 'chairman' || v.role === 'proxy' || card.playerIdx === player.idx));
             const owned = player.positions[cid].shares;
             const aiDiff = player.aiDifficulty || s.config.difficulty || 'pro';
             const topRival = s.players
@@ -535,7 +568,7 @@ const UI = {
             }
           } else {
             sd.activeHumanVeto = v;
-            sd.vetoBanner = `⚖️ Your ${v.role.toUpperCase()} Veto — Tap ${v.role === 'chairman' ? 'ANY card' : '1 of YOUR OWN cards'} to veto it, or keep all.`;
+            sd.vetoBanner = `⚖️ Your ${v.role.toUpperCase()} Veto — Tap ${(v.role === 'chairman' || v.role === 'proxy') ? 'ANY card' : '1 of YOUR OWN cards'} to veto it, or keep all.`;
             Haptics.chairman();
             this.render();
             const chosenUid = await new Promise(res => { this.humanVetoResolver = res; });
@@ -821,6 +854,7 @@ const UI = {
       if (this.iosInstallOpen) setupModals += this.renderIOSInstallModal();
       if (this.avatarPickerSeat !== null) setupModals += this.renderAvatarPickerModal();
       if (this.recapOpen && engine.state) setupModals += this.renderRecapModal();
+      if (this.setupGuideOpen) setupModals += this.renderSetupGuideModal();
       modalRoot.innerHTML = setupModals;
       return;
     }
@@ -1115,7 +1149,7 @@ const UI = {
     const tradeIds = engine.getTradeableIds();
     const cols = tradeIds.length === 9 ? 'grid-cols-9' : tradeIds.length === 8 ? 'grid-cols-8' : tradeIds.length === 7 ? 'grid-cols-7' : 'grid-cols-6';
     const v = viewer.vault;
-    const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || v.pendingClaims.length > 0 || v.intel.length > 0;
+    const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || (v.stopLosses && v.stopLosses.length > 0) || v.pendingClaims.length > 0 || v.intel.length > 0;
 
     return `
       ${hasVault ? `
@@ -1134,6 +1168,11 @@ const UI = {
           ${v.shorts.map(sh => `
             <span class="px-2 py-0.5 rounded-full bg-purple-800/80 border border-purple-300/40 text-purple-100 text-[9px] font-bold">
               📉 Short ${formatShares(sh.qty)} ${sh.companyId} @ ₹${sh.shortPrice}
+            </span>
+          `).join('')}
+          ${(v.stopLosses || []).map(sl => `
+            <span class="px-2 py-0.5 rounded-full bg-cyan-800/85 border border-cyan-300/50 text-cyan-100 text-[9px] font-bold">
+              🛡️ Stop-Loss ${sl.companyId} (P${sl.expiresRound})
             </span>
           `).join('')}
           ${v.intel.map(it => `
@@ -1315,14 +1354,16 @@ const UI = {
           <!-- Top Utility Bar -->
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-full bg-[#C59B43]/20 border border-[#C59B43]/50 text-[#E2C070] text-[9.5px] font-bold uppercase tracking-wider">
-              v5.7a · 5-Tier AI & HoF
+              v5.7b · 24 Stocks & 18 Wilds
             </span>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow">📲 Install</button>` : ''}
               <button onclick="UI.openHallOfFame()" class="px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[10px] font-extrabold">🏆 HoF</button>
-              <button onclick="UI.checkAppUpdate()" class="px-2 py-1 rounded-lg bg-white/10 text-sky-200 text-[10px] font-bold" title="Check for Updates">🔄</button>
-              <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold">📥 Import</button>
-              <button onclick="UI.openHowToPlay()" class="text-[10.5px] font-bold text-[#E2C070] underline underline-offset-4">Rules</button>
+              <button onclick="UI.shareGameInvite()" class="px-1.5 py-1 rounded-lg bg-emerald-600/35 border border-emerald-400/50 text-emerald-100 text-[10px] font-extrabold" title="Share Game with Friends">📤</button>
+              <button onclick="UI.toggleAudio()" class="px-1.5 py-1 rounded-lg bg-white/10 text-white text-[10px]" title="Toggle Sound">${SoundFX.enabled ? '🔊' : '🔇'}</button>
+              <button onclick="UI.toggleHaptics()" class="px-1.5 py-1 rounded-lg bg-white/10 text-white text-[10px]" title="Toggle Haptics">${Haptics.enabled ? '📳' : '📴'}</button>
+              <button onclick="UI.checkAppUpdate()" class="px-1.5 py-1 rounded-lg bg-white/10 text-sky-200 text-[10px] font-bold" title="Check for Updates">🔄</button>
+              <button onclick="UI.openHowToPlay('rules')" class="px-1.5 py-1 rounded-lg bg-white/10 text-[#E2C070] text-[10px] font-bold">📖 Rules</button>
             </div>
           </div>
 
@@ -1355,6 +1396,20 @@ const UI = {
           ${this.renderSavedMatchBanner()}
           ${this.importNotice ? `<div class="px-3 py-2 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-100 text-[11px] font-semibold">${this.importNotice}</div>` : ''}
           ${PWAManager.updateStatus ? `<div class="px-3 py-1.5 rounded-xl bg-sky-950/90 border border-sky-400/50 text-sky-100 text-[10.5px] font-semibold">${PWAManager.updateStatus}</div>` : ''}
+
+          ${this.inviteStatus ? `<div class="px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/50 text-emerald-100 text-[10.5px] font-semibold">${this.inviteStatus}</div>` : ''}
+
+          <!-- 🎓 Front-and-Center Coach & Setup Guided Tour Bar (Auto-highlighted for newcomers) -->
+          <div class="rounded-xl px-2.5 py-2 ${StorageManager.loadStats().gamesPlayed === 0 ? 'bg-gradient-to-r from-sky-900/95 to-indigo-950/95 border-2 border-sky-400/80 shadow-lg' : 'bg-black/25 border border-sky-400/35'} flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[10px] font-extrabold text-sky-200 leading-tight">🎓 New to Dalal Street? Guided Tour</div>
+              <div class="text-[9px] text-sky-100/75 truncate">Learn Setup + 1-tap Beginner Mode with Floor Coach</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="UI.openSetupGuide()" class="px-2.5 py-1 rounded-lg bg-sky-400 text-[#0B192C] text-[10px] font-extrabold uppercase shadow">Guide</button>
+              <button onclick="UI.triggerImportJSON()" class="px-2 py-1 rounded-lg bg-white/10 text-emerald-200 text-[10px] font-bold" title="Import Save / Profile">📥</button>
+            </div>
+          </div>
 
           <!-- Slim Daily Market Challenge Bar -->
           <div class="rounded-xl px-2.5 py-2 bg-gradient-to-r from-[#2D2114]/95 to-[#1F3A2E]/90 border border-[#E2C070]/60 flex items-center justify-between gap-2">
@@ -1542,7 +1597,10 @@ const UI = {
                     ? `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-white/10 text-white/65 text-[9.5px] font-bold">Classic Rules Only</button>`
                     : activeExpansions.map(tag => `<button onclick="UI.setSetupTab('rules')" class="px-1.5 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/40 text-[#FFF3CE] text-[9.5px] font-bold">${tag}</button>`).join('')}
                 </div>
-                <button onclick="UI.setSetupTab('rules')" class="text-[9.5px] font-extrabold text-emerald-300 shrink-0">Edit ▸</button>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button onclick="UI.resetSetupToDefault()" class="text-[9.5px] font-bold text-rose-300 underline" title="Reset lobby to default settings">↺ Reset</button>
+                  <button onclick="UI.setSetupTab('rules')" class="text-[9.5px] font-extrabold text-emerald-300">Edit ▸</button>
+                </div>
               </div>
             </div>
           ` : this.setupTab === 'rules' ? `
@@ -1583,22 +1641,46 @@ const UI = {
                   <button onclick="UI.setSetup('coachEnabled', ${!s.coachEnabled})" class="toggle-pill ${s.coachEnabled ? 'is-on-emerald' : ''}" aria-label="Toggle First-Round Coach"></button>
                 </div>
 
-                <div class="pt-1">
+                <div class="pt-1 space-y-2">
+                  <!-- Classic 7 Trumps Reference Strip -->
+                  <div class="rounded-lg bg-amber-950/40 border border-[#C59B43]/35 p-2">
+                    <div class="flex items-center justify-between mb-1">
+                      <span class="text-[9.5px] uppercase font-extrabold text-[#E2C070]">★ Classic Core Trumps (7 · Always ON)</span>
+                      <button onclick="UI.openHowToPlay('glossary')" class="text-[9px] font-bold text-sky-300 underline">Card Glossary ▸</button>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                      ${CLASSIC_IDS.map(cid => {
+                        const t = TRUMP_DEFS[cid];
+                        return `<span class="px-1.5 py-0.5 rounded bg-[#C59B43]/20 border border-[#C59B43]/40 text-[#FFF3CE] text-[8.5px] font-bold">${t.icon} ${t.title}</span>`;
+                      }).join('')}
+                    </div>
+                  </div>
+
+                  <!-- 18-Card Wild Pool (Max 6 Active) -->
                   <div class="flex items-center justify-between gap-2">
                     <div class="min-w-0">
-                      <div class="text-[11px] font-extrabold text-purple-300">⚡ Dalal Street Wild Cards</div>
-                      <div class="text-[9.5px] text-white/65">Classic 7 Trumps always on · Customize 6 Wild Cards</div>
+                      <div class="text-[11px] font-extrabold text-purple-300">⚡ Dalal Street Wild Cards (${s.enabledWilds.length}/${WILD_MAX_SLOTS})</div>
+                      <div class="text-[9.5px] text-white/65">Pick up to 6 Wild Cards from the 18-card pool</div>
                     </div>
                     <button onclick="UI.setSetup('wildPackEnabled', ${!s.wildPackEnabled})" class="toggle-pill ${s.wildPackEnabled ? 'is-on-purple' : ''}" aria-label="Toggle Wild Cards"></button>
                   </div>
                   ${s.wildPackEnabled ? `
-                    <div class="mt-2 grid grid-cols-2 gap-1">
+                    <div class="flex gap-1 overflow-x-auto pb-0.5">
+                      ${Object.entries(WILD_DECK_PRESETS).map(([pid, p]) => `
+                        <button onclick="UI.applyWildPreset('${pid}')" class="shrink-0 px-2 py-1 rounded-lg bg-purple-900/45 border border-purple-400/45 text-purple-100 text-[9px] font-extrabold">${p.label}</button>
+                      `).join('')}
+                      <button onclick="UI.randomizeWilds()" class="shrink-0 px-2 py-1 rounded-lg bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] text-[9px] font-extrabold">🎲 Random 6</button>
+                    </div>
+                    ${this.wildLimitNotice ? `<div class="text-[9.5px] font-bold text-amber-300">${this.wildLimitNotice}</div>` : ''}
+                    <div class="grid grid-cols-2 gap-1">
                       ${WILD_IDS.map(wid => {
                         const t = TRUMP_DEFS[wid];
                         const on = s.enabledWilds.includes(wid);
+                        const locked = !on && s.enabledWilds.length >= WILD_MAX_SLOTS;
                         return `
-                          <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9.5px] font-bold border ${on ? 'bg-purple-900/50 border-purple-400/70 text-purple-100' : 'bg-black/20 border-white/10 text-white/45'}">
-                            ${on ? '☑' : '☐'} ${t.title}
+                          <button onclick="UI.toggleWild('${wid}')" class="px-2 py-1 rounded text-left text-[9px] font-bold border ${on ? 'bg-purple-900/55 border-purple-400/80 text-purple-100' : locked ? 'bg-black/15 border-white/5 text-white/30' : 'bg-black/25 border-white/10 text-white/60'}">
+                            <div class="truncate">${on ? '☑' : '☐'} ${t.icon} ${t.title}</div>
+                            <div class="text-[8px] opacity-75 truncate">${t.short}</div>
                           </button>
                         `;
                       }).join('')}
@@ -1644,11 +1726,16 @@ const UI = {
                 <span>Active Floor (${s.selectedCompanies.length} Selected)</span>
                 <span class="${validCount ? 'text-emerald-300' : 'text-rose-300'}">${s.selectedCompanies.length === 8 ? '✓ Octagon (8)' : s.selectedCompanies.length === 6 ? '✓ Hexagon (6)' : 'Pick 6 or 8'}</span>
               </div>
-              <div class="grid grid-cols-3 gap-1.5">
-                <button onclick="UI.applyPreset('balanced8')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
-                <button onclick="UI.applyPreset('classic6')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
-                <button onclick="UI.applyPreset('penny8')" class="py-1.5 px-1 rounded-lg text-[10px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
+              <div class="grid grid-cols-3 gap-1">
+                <button onclick="UI.applyPreset('balanced8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'balanced8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Balanced 8</button>
+                <button onclick="UI.applyPreset('classic6')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'classic6' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Classic 6</button>
+                <button onclick="UI.applyPreset('penny8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'penny8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">Penny 8</button>
               </div>
+              <div class="grid grid-cols-2 gap-1">
+                <button onclick="UI.applyPreset('tech8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'tech8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">💻 Tech & Digital 8</button>
+                <button onclick="UI.applyPreset('bankInfra8')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-extrabold ${s.preset === 'bankInfra8' ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-white/10 text-white/80'}">🏦 Banking & Infra 8</button>
+              </div>
+              <div class="text-[9px] text-emerald-200/80">🎨 Every board auto-assigns 8 distinct high-contrast colors at match start.</div>
               <div class="space-y-2">
                 ${[
                   { tier: 'small', title: 'Small-Cap (₹20–₹35)' },
@@ -2125,6 +2212,66 @@ const UI = {
                 }).join('')}
               </div>
             </div>
+          ` : t.targetType === 'dark_pool' ? `
+            <div class="mt-3 space-y-2">
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="UI.setTrumpField('mode','buy')" class="py-1.5 rounded-lg text-xs font-extrabold ${(this.trumpModal.mode || 'buy') === 'buy' ? 'bg-[#194737] text-white' : 'bg-stone-900/10 text-stone-700'}">🕵️ Stealth BUY</button>
+                <button onclick="UI.setTrumpField('mode','sell')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.trumpModal.mode === 'sell' ? 'bg-[#B83A3A] text-white' : 'bg-stone-900/10 text-stone-700'}">🕵️ Stealth SELL</button>
+              </div>
+              <div class="grid grid-cols-5 gap-1">
+                ${[5000, 10000, 15000, 20000, 25000].map(q => `
+                  <button onclick="UI.setTrumpQty(${q})" class="py-1 rounded text-[10px] font-mono-num font-bold ${(this.trumpModal.qty || 10000) === q ? 'bg-purple-700 text-white' : 'bg-stone-900/10 text-stone-800'}">${formatShares(q)}</button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${s.activeCompanyIds.map(cid => {
+                  const comp = s.companies[cid];
+                  const mode = this.trumpModal.mode || 'buy';
+                  const dis = mode === 'sell' ? viewer.positions[cid].shares < LOT_SIZE : (comp.availableShares < LOT_SIZE || viewer.cash < comp.price * LOT_SIZE);
+                  return `
+                    <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}', mode:'${mode}', qty:${this.trumpModal.qty || 10000}})" ${(!isMyTurn || dis) ? 'disabled' : ''}
+                      class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-35">
+                      <div class="text-xs font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                      <div class="text-[10px] font-mono-num text-stone-600">₹${comp.price} · Own: ${formatShares(viewer.positions[cid].shares)}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : t.targetType === 'merger_swap' ? `
+            <div class="mt-3 space-y-2">
+              <div class="text-[10px] uppercase font-bold text-stone-500">1. Sell up to 20K shares from:</div>
+              <div class="grid grid-cols-2 gap-1">
+                ${s.activeCompanyIds.map(cid => {
+                  const comp = s.companies[cid];
+                  const owned = viewer.positions[cid].shares;
+                  const picked = this.trumpModal.sourceId === cid;
+                  return `
+                    <button onclick="UI.setTrumpField('sourceId','${cid}')" ${owned <= 0 ? 'disabled' : ''}
+                      class="p-1.5 rounded-lg border text-left disabled:opacity-30 ${picked ? 'bg-purple-100 border-purple-700 ring-1 ring-purple-700' : 'bg-white/80 border-stone-900/20'}">
+                      <div class="text-[11px] font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                      <div class="text-[9.5px] font-mono-num text-stone-600">Own ${formatShares(owned)} @ ₹${comp.price}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              ${this.trumpModal.sourceId ? `
+                <div class="text-[10px] uppercase font-bold text-stone-500">2. Swap into equal-value shares of:</div>
+                <div class="grid grid-cols-2 gap-1">
+                  ${s.activeCompanyIds.filter(cid => cid !== this.trumpModal.sourceId).map(cid => {
+                    const comp = s.companies[cid];
+                    const dis = comp.availableShares < LOT_SIZE;
+                    return `
+                      <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${this.trumpModal.sourceId}', targetCompanyId:'${cid}'})" ${(!isMyTurn || dis) ? 'disabled' : ''}
+                        class="p-1.5 rounded-lg border border-stone-900/20 bg-white/85 text-left disabled:opacity-30">
+                        <div class="text-[11px] font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                        <div class="text-[9.5px] font-mono-num text-stone-600">₹${comp.price} · Bank ${formatShares(comp.availableShares)}</div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
           ` : `
             <div class="mt-3 grid grid-cols-2 gap-1.5">
               ${s.activeCompanyIds.map(cid => {
@@ -2133,11 +2280,19 @@ const UI = {
                 if (t.id === 'SHARE_SUSPENDED' && comp.suspended) dis = true;
                 if (t.id === 'STOCK_SPLIT' && comp.price < 10) dis = true;
                 if (t.id === 'HOSTILE_BLOCK' && !s.players.some(pl => pl.idx !== viewer.idx && pl.positions[cid].shares >= LOT_SIZE)) dis = true;
+                if (t.targetType === 'company_owned' && viewer.positions[cid].shares <= 0) dis = true;
+                if (t.targetType === 'company_chairman' && (comp.chairmanIdx !== viewer.idx || !s.players.some(pl => pl.idx !== viewer.idx && pl.positions[cid].shares >= LOT_SIZE))) dis = true;
+                if (t.id === 'IPO_ALLOTMENT' && (comp.availableShares < LOT_SIZE || viewer.cash < comp.startPrice * LOT_SIZE)) dis = true;
+                const sub = t.id === 'IPO_ALLOTMENT'
+                  ? `IPO ₹${comp.startPrice} (Mkt ₹${comp.price})`
+                  : t.id === 'TENDER_BUYBACK'
+                    ? `Exit @ ₹${Math.max(comp.price + 5, Math.round((comp.price * 1.25) / 5) * 5)} · Own ${formatShares(viewer.positions[cid].shares)}`
+                    : `₹${comp.price} · You: ${formatShares(viewer.positions[cid].shares)}`;
                 return `
                   <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}'})" ${(!isMyTurn || dis) ? 'disabled' : ''}
                     class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-35">
                     <div class="text-xs font-extrabold" style="color:${comp.color}">${comp.name}</div>
-                    <div class="text-[10px] font-mono-num text-stone-600">₹${comp.price} · You: ${formatShares(viewer.positions[cid].shares)}</div>
+                    <div class="text-[9.5px] font-mono-num text-stone-600">${sub}</div>
                   </button>
                 `;
               }).join('')}
@@ -2664,7 +2819,7 @@ const UI = {
               ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-5">No ${isGold ? 'bullion' : 'price'} cards held for ${comp.name}.</div>` :
                 revealed.map((card, idx) => {
                   const vetoInfo = sd.vetoedMap[card.uid];
-                  const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || card.playerIdx === hv.playerIdx);
+                  const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || hv.role === 'proxy' || card.playerIdx === hv.playerIdx);
                   const isNewest = idx === revealed.length - 1 && sd.stage === 'flipping';
                   const val = isGold ? card.pct : card.delta;
                   return `
@@ -3541,6 +3696,19 @@ const UI = {
                   <button onclick="UI.exportFullProfileBackup()" class="py-2 rounded-lg bg-[#194737] text-white font-extrabold text-[10.5px]">📤 Backup Profile</button>
                   <button onclick="UI.triggerImportJSON()" class="py-2 rounded-lg bg-stone-900/12 text-[#1C1917] font-extrabold text-[10.5px]">📥 Restore Profile</button>
                 </div>
+                ${this.resetConfirmStage === 0 ? `
+                  <button onclick="UI.requestResetAllProgress()" class="w-full py-1.5 rounded-lg bg-rose-700/10 border border-rose-700/30 text-rose-900 font-extrabold text-[10px]">
+                    🗑️ Reset All Career Progress
+                  </button>
+                ` : `
+                  <div class="p-2 rounded-lg bg-rose-50 border border-rose-500 space-y-1.5">
+                    <div class="text-[10px] font-extrabold text-rose-900">⚠️ Permanently wipe Hall of Fame, 24 Badges, 12 Records & Saved Match? Back up your Profile first!</div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button onclick="UI.cancelResetAllProgress()" class="py-1.5 rounded bg-stone-200 text-stone-800 font-bold text-[10px]">Cancel</button>
+                      <button onclick="UI.confirmResetAllProgress()" class="py-1.5 rounded bg-rose-700 text-white font-extrabold text-[10px]">Yes, Wipe Everything</button>
+                    </div>
+                  </div>
+                `}
                 ${this.profileNotice ? `<div class="text-[10px] font-bold text-emerald-800">${this.profileNotice}</div>` : ''}
               </div>
 
@@ -3643,17 +3811,130 @@ const UI = {
 
   renderHowToPlayModal() {
     return `
-      <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeHowToPlay()">
-        <div class="ledger-paper w-full max-w-[400px] max-h-[85dvh] overflow-y-auto rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
+      <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeHowToPlay()">
+        <div class="ledger-paper w-full max-w-[424px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.7a Rules</h3>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Stock Exchange v5.7b</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
-          <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
-            <p><b>1. Hybrid Tables & Scenarios:</b> Play Solo, Pass & Play, or <b>Hybrid</b> (mix Humans + AI bots with per-bot difficulty and custom avatars), or try the 4 preset <b>Challenge Scenarios</b>.</p>
-            <p><b>2. Precision Trade Slip & Safety:</b> Type exact share lots or tap <b>1K–20K</b>, <b>50% / 75% / Max</b>, and Director/Chairman shortcuts. Orders over 60% cash prompt confirmation; Casual mode adds 1-step <b>↩ Undo</b>.</p>
-            <p><b>3. Optional Market Expansions (Toggles):</b> Enable <b>🥇 Gold Bullion</b> (±15%–25% volatility, ₹25 floor, unlimited supply), <b>📰 Macro Headlines</b> (1 public market event per round), and <b>🏦 Margin Loans</b> (borrow up to 50% equity at 10% round interest — beware Margin Calls!).</p>
-            <p><b>4. Trumps, Wilds & Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 own card). 100K+ shares (top holder) = Chairman (veto ANY card!). Vault Debentures and Option Contracts across rounds.</p>
+          <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-900/10 mb-3">
+            <button onclick="UI.setRulesTab('rules')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.rulesTab === 'rules' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📖 Core Rules</button>
+            <button onclick="UI.setRulesTab('glossary')" class="py-1.5 rounded-lg text-[11px] font-extrabold ${this.rulesTab === 'glossary' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 Card Glossary (25)</button>
+          </div>
+
+          ${this.rulesTab === 'rules' ? `
+            <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
+              <p><b>1. Tables & 8 Scenarios:</b> Play Solo AI (5 difficulty tiers up to <b>👁️ Dalal God</b>), Pass & Play, or <b>Hybrid</b> (mix Humans + Bots), or pick from <b>8 Challenge Scenarios</b> and <b>24 Indian Stocks</b>.</p>
+              <p><b>2. Precision Trade Slip & Safety:</b> Type exact share lots or tap <b>1K–20K</b>, <b>50% / 75% / Max</b>, and Director/Chairman shortcuts. Orders over 60% cash prompt confirmation; Casual mode adds 1-step <b>↩ Undo</b>.</p>
+              <p><b>3. Optional Market Expansions:</b> Enable <b>🥇 Gold Bullion</b> (±15%–25% volatility, ₹25 floor, unlimited supply), <b>📰 Macro Headlines</b> (1 public market event per round), and <b>🏦 Margin Loans</b> (borrow up to 50% equity at 10% round interest — beware Margin Calls!).</p>
+              <p><b>4. Trumps, Wilds & Boardroom Vetoes:</b> 50K+ shares = Director (veto 1 own card). 100K+ shares (top holder) = Chairman (veto ANY card!). All <b>7 Classic Trumps</b> are always on, plus pick up to <b>6 Wild Cards</b> from the 18-card pool.</p>
+            </div>
+          ` : `
+            <div class="space-y-3 text-xs">
+              <div>
+                <div class="text-[10px] uppercase font-extrabold text-[#9A6E1C] mb-1">★ Classic Core Trumps (7 · Always ON)</div>
+                <div class="space-y-1.5">
+                  ${CLASSIC_IDS.map(id => {
+                    const t = TRUMP_DEFS[id];
+                    return `
+                      <div class="p-2 rounded-xl bg-amber-50/90 border border-[#C59B43]/60">
+                        <div class="flex items-center justify-between">
+                          <span class="font-extrabold text-[#1C1917]">${t.icon} ${t.title}</span>
+                          <span class="px-1.5 py-0.5 rounded bg-[#C59B43]/25 text-[#8A641E] text-[9px] font-extrabold">${t.short}</span>
+                        </div>
+                        <div class="text-[10.5px] text-stone-700 mt-0.5 leading-snug">${t.desc}</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div>
+                <div class="text-[10px] uppercase font-extrabold text-purple-800 mb-1">⚡ Dalal Street Wild Pool (18 · Pick up to 6)</div>
+                <div class="space-y-1.5">
+                  ${WILD_IDS.map(id => {
+                    const t = TRUMP_DEFS[id];
+                    return `
+                      <div class="p-2 rounded-xl bg-white/85 border border-purple-700/25">
+                        <div class="flex items-center justify-between">
+                          <span class="font-extrabold text-[#1C1917]">${t.icon} ${t.title}</span>
+                          <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[9px] font-extrabold">${t.short}</span>
+                        </div>
+                        <div class="text-[10.5px] text-stone-700 mt-0.5 leading-snug">${t.desc}</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div>
+                <div class="text-[10px] uppercase font-extrabold text-amber-800 mb-1">🥇 Safe-Haven Bullion</div>
+                <div class="p-2 rounded-xl bg-amber-50 border border-amber-500/60">
+                  <div class="font-extrabold text-[#1C1917]">🥇 Gold Bullion (Optional Toggle)</div>
+                  <div class="text-[10.5px] text-stone-700 mt-0.5 leading-snug">Starts at ₹100 with unlimited Bank supply, ±15% to ±25% percentage cards, and a bankruptcy-proof ₹25 floor.</div>
+                </div>
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  },
+
+  // --- v5.7b: 4-STEP SETUP GUIDED TOUR MODAL ---
+  renderSetupGuideModal() {
+    const steps = [
+      {
+        title: '1. Choose Your Table Mode',
+        icon: '🏛️',
+        body: 'Play <b>🤖 Solo AI</b> against smart Dalal Street bots, <b>👥 Pass & Play</b> with friends on one phone (with a privacy curtain between turns), or <b>⚡ Hybrid</b> to mix friends and bots together.'
+      },
+      {
+        title: '2. Seats & 5 AI Difficulty Tiers',
+        icon: '🦈',
+        body: 'Pick 2–8 seats. Start on <b>Casual (Undo)</b> to learn with 1-step Undo, or climb through <b>Dalal St. Pro</b>, <b>Big Bull 🔥</b>, <b>🦈 Syndicate</b>, and <b>👁️ Dalal God</b>.'
+      },
+      {
+        title: '3. Rules, Expansions & Wild Cards',
+        icon: '⚡',
+        body: 'Open the <b>⚙️ Rules</b> tab to toggle <b>🥇 Gold Bullion</b>, <b>📰 Macro Headlines</b>, <b>🏦 Margin Loans</b>, and up to <b>6 Wild Cards</b> from the 18-card pool (all 7 Classic Trumps are always active).'
+      },
+      {
+        title: '4. Pick 6 or 8 Indian Stocks',
+        icon: '🏢',
+        body: 'Choose from <b>24 Indian stocks</b> or 5 quick board presets. Every match auto-assigns <b>8 distinct high-contrast colors</b> so you can read every wedge at a glance!'
+      }
+    ];
+    const st = steps[this.setupGuideStep] || steps[0];
+    const isLast = this.setupGuideStep >= steps.length - 1;
+
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closeSetupGuide()">
+        <div class="ledger-paper w-full max-w-[395px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] shadow-2xl animate-pop-in">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">🎓 Setup Guided Tour (${this.setupGuideStep + 1}/${steps.length})</span>
+            <button onclick="UI.closeSetupGuide()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+          <div class="mt-2 flex items-center gap-2">
+            <span class="text-2xl">${st.icon}</span>
+            <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">${st.title}</h3>
+          </div>
+          <p class="mt-2 text-xs text-stone-800 leading-relaxed">${st.body}</p>
+
+          <div class="mt-4 flex items-center justify-between gap-2">
+            <button onclick="UI.prevSetupGuideStep()" ${this.setupGuideStep === 0 ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-stone-900/10 text-stone-800 font-bold text-xs disabled:opacity-30">← Back</button>
+            ${isLast ? `
+              <button onclick="UI.closeSetupGuide()" class="px-4 py-2 rounded-xl bg-[#194737] text-white font-extrabold text-xs">Done</button>
+            ` : `
+              <button onclick="UI.nextSetupGuideStep()" class="px-4 py-2 rounded-xl bg-[#194737] text-white font-extrabold text-xs">Next →</button>
+            `}
+          </div>
+
+          <div class="mt-3 pt-3 border-t border-stone-900/15">
+            <button onclick="UI.applyBeginnerSetupAndStart()" class="btn-brass w-full py-2.5 rounded-xl font-extrabold text-xs uppercase shadow">
+              🎓 Apply Beginner Setup & Start with Coach →
+            </button>
+            <div class="text-[9.5px] text-stone-600 text-center mt-1">6 Classic Stocks · Casual AI (Undo) · Period 1 Floor Coach ON</div>
           </div>
         </div>
       </div>
@@ -3800,15 +4081,21 @@ const UI = {
       this.setup.turnsPerRound = a.turnsPerRound;
       this.setup.startingCash = a.startingCash;
       this.setup.volatilityMult = a.volatilityMult;
-      this.setup.bearTilt = a.bearTilt;
+      this.setup.bearTilt = !!a.bearTilt;
+      this.setup.bullTilt = !!a.bullTilt;
       this.setup.wildPackEnabled = a.wildPackEnabled;
       this.setup.goldEnabled = a.goldEnabled;
       this.setup.macroEnabled = a.macroEnabled;
       this.setup.marginEnabled = a.marginEnabled;
+      if (a.difficulty) {
+        this.setup.difficulty = a.difficulty;
+        this.setup.seatDiffs = Array(8).fill(a.difficulty);
+      }
     } else {
       this.setup.turnsPerRound = 3;
       this.setup.volatilityMult = 1.0;
       this.setup.bearTilt = false;
+      this.setup.bullTilt = false;
     }
     SoundFX.playChipClack(); Haptics.tap();
     this.render();
@@ -3904,10 +4191,117 @@ const UI = {
   toggleWild(wid) {
     const arr = this.setup.enabledWilds;
     const idx = arr.indexOf(wid);
-    if (idx >= 0) arr.splice(idx, 1);
-    else arr.push(wid);
+    this.wildLimitNotice = '';
+    if (idx >= 0) {
+      arr.splice(idx, 1);
+      SoundFX.playCardFlick(); Haptics.tap();
+    } else if (arr.length < WILD_MAX_SLOTS) {
+      arr.push(wid);
+      SoundFX.playCardFlick(); Haptics.tap();
+    } else {
+      this.wildLimitNotice = `Max ${WILD_MAX_SLOTS} Wild Cards active — uncheck one first to swap.`;
+      Haptics.error();
+    }
+    this.render();
+  },
+  applyWildPreset(pid) {
+    const p = WILD_DECK_PRESETS[pid];
+    if (!p) return;
+    this.setup.enabledWilds = [...p.ids];
+    this.wildLimitNotice = `Loaded ${p.label} Wild deck.`;
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  randomizeWilds() {
+    const pool = [...WILD_IDS];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    this.setup.enabledWilds = pool.slice(0, WILD_MAX_SLOTS);
+    this.wildLimitNotice = '🎲 Picked 6 random Wild Cards!';
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  resetSetupToDefault() {
+    const savedNames = [...this.setup.names];
+    const savedAvatars = [...this.setup.avatars];
+    this.setup = {
+      mode: 'ai',
+      scenarioId: 'classic',
+      playerCount: 6,
+      difficulty: 'pro',
+      totalPeriods: 10,
+      turnsPerRound: 3,
+      startingCash: 500000,
+      poolMode: 'deep',
+      preset: 'balanced8',
+      selectedCompanies: [...COMPANY_PRESETS.balanced8],
+      showCustomPicker: false,
+      showRosterEditor: false,
+      wildPackEnabled: true,
+      enabledWilds: [...DEFAULT_WILD_IDS],
+      goldEnabled: false,
+      macroEnabled: false,
+      marginEnabled: false,
+      coachEnabled: false,
+      volatilityMult: 1.0,
+      bearTilt: false,
+      bullTilt: false,
+      names: savedNames,
+      avatars: savedAvatars,
+      seatTypes: [false, true, true, true, true, true, true, true],
+      seatDiffs: ['pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro', 'pro']
+    };
+    this.wildLimitNotice = '';
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
+  },
+  openSetupGuide() { this.setupGuideOpen = true; this.setupGuideStep = 0; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeSetupGuide() { this.setupGuideOpen = false; this.render(); },
+  nextSetupGuideStep() { if (this.setupGuideStep < 3) { this.setupGuideStep++; SoundFX.playCardFlick(); Haptics.tap(); this.render(); } },
+  prevSetupGuideStep() { if (this.setupGuideStep > 0) { this.setupGuideStep--; SoundFX.playCardFlick(); Haptics.tap(); this.render(); } },
+  applyBeginnerSetupAndStart() {
+    this.resetSetupToDefault();
+    this.setup.playerCount = 4;
+    this.setup.difficulty = 'casual';
+    this.setup.seatDiffs = Array(8).fill('casual');
+    this.setup.totalPeriods = 8;
+    this.setup.preset = 'classic6';
+    this.setup.selectedCompanies = [...COMPANY_PRESETS.classic6];
+    this.setup.wildPackEnabled = false;
+    this.setup.coachEnabled = true;
+    this.setupGuideOpen = false;
+    this.startNewGame();
+  },
+  setRulesTab(tab) { this.rulesTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  requestResetAllProgress() { this.resetConfirmStage = 1; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  cancelResetAllProgress() { this.resetConfirmStage = 0; this.render(); },
+  confirmResetAllProgress() {
+    StorageManager.resetAllProgress();
+    this.resetConfirmStage = 0;
+    this.profileNotice = '✓ All career progress, Hall of Fame, Badges & Records wiped.';
+    SoundFX.playGavel(); Haptics.error();
+    this.render();
+  },
+  async shareGameInvite() {
+    SoundFX.playChipClack(); Haptics.tap();
+    const url = window.location.origin + window.location.pathname;
+    const text = `🏛️ Come play Stock Exchange — Dalal Street Tabletop Edition! 24 Indian stocks, 5 AI tiers, 18 Wild Cards & Pass-and-Play (works offline!): ${url}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Stock Exchange — Dalal Street', text, url });
+        this.inviteStatus = '✓ Invite shared!';
+        this.render();
+        setTimeout(() => { this.inviteStatus = ''; if (this.screen === 'setup') this.render(); }, 2500);
+        return;
+      } catch (e) {}
+    }
+    const copied = await ShareCardBuilder.copyToClipboard(text);
+    this.inviteStatus = copied ? '✓ Invite link copied — paste in WhatsApp!' : 'Opening WhatsApp share…';
+    if (!copied) ShareCardBuilder.openWhatsApp(text);
+    this.render();
+    setTimeout(() => { this.inviteStatus = ''; if (this.screen === 'setup') this.render(); }, 3000);
   },
   setSpeed(sp) {
     this.speed = sp;
@@ -3940,7 +4334,7 @@ const UI = {
   setAnalyticsTab(t) { this.analyticsTab = t; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   setAnalyticsStock(cid) { this.analyticsStockId = cid; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   toggleAnalyticsLeader() { this.analyticsShowLeader = !this.analyticsShowLeader; this.render(); },
-  openHowToPlay() { this.howToPlayOpen = true; this.render(); },
+  openHowToPlay(tab = 'rules') { this.rulesTab = tab; this.howToPlayOpen = true; this.openedRulesFromMenu = false; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeHowToPlay() {
     this.howToPlayOpen = false;
     if (this.screen === 'play' && this.openedRulesFromMenu) {
@@ -4303,7 +4697,8 @@ const UI = {
   closeIOSInstall() { this.iosInstallOpen = false; this.render(); },
 
   // --- Trump & Option Modal Handlers ---
-  openTrumpModal(cardUid) { this.trumpModal = { cardUid, qty: 10000 }; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  openTrumpModal(cardUid) { this.trumpModal = { cardUid, qty: 10000, mode: 'buy', sourceId: null }; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setTrumpField(k, v) { if (this.trumpModal) { this.trumpModal[k] = v; SoundFX.playCardFlick(); Haptics.tap(); this.render(); } },
   closeTrumpModal() { this.trumpModal = null; this.render(); },
   setTrumpQty(q) { this.trumpModal.qty = q; Haptics.tap(); this.render(); },
   openOptionModal(optionId) { this.optionModal = { optionId }; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
