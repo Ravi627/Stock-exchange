@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9i PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9j PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -109,8 +109,6 @@ const UI = {
   scratchpad: {},
   textSize: 'md',
   reducedMotion: false,
-  introVideoEnabled: true,
-  introMode: 'auto', // 'auto' | 'tap' | 'off'
   wedgeMarkers: true,
   walkthroughStep: 0,
   stockFilterTab: 'small',
@@ -1555,7 +1553,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9i · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9j · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -4456,14 +4454,6 @@ const UI = {
             </div>
           </div>
 
-            <div>
-              <div class="text-[9.5px] uppercase font-extrabold text-stone-600 mb-1.5">🎬 Launch Intro Mode</div>
-              <div class="grid grid-cols-3 gap-1">
-                ${[{id:'auto',l:'▶ Auto 0.5×'},{id:'tap',l:'🔊 Tap Start'},{id:'off',l:'Off'}].map(im => `
-                  <button onclick="UI.setIntroMode('${im.id}')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold border ${this.introMode === im.id ? 'bg-[#194737] text-white border-[#194737]' : 'bg-white text-stone-800 border-stone-900/15'}">${im.l}</button>
-                `).join('')}
-              </div>
-            </div>
             </div>
             <div class="settings-col-r space-y-1.5">
           <div class="space-y-1.5">
@@ -5438,16 +5428,6 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
   },
-  setIntroMode(mode) {
-    this.introMode = ['auto', 'tap', 'off'].includes(mode) ? mode : 'auto';
-    this.introVideoEnabled = this.introMode !== 'off';
-    StorageManager.saveSettings({ introMode: this.introMode, introVideoEnabled: this.introVideoEnabled });
-    SoundFX.playCardFlick(); Haptics.tap();
-    this.render();
-  },
-  toggleIntroVideo() {
-    this.setIntroMode(this.introMode === 'off' ? 'auto' : 'off');
-  },
   toggleReducedMotion() {
     this.reducedMotion = !this.reducedMotion;
     document.documentElement.setAttribute('data-motion', this.reducedMotion ? 'reduced' : 'full');
@@ -5744,25 +5724,13 @@ const UI = {
     if (this._splashHoldTimer) { clearTimeout(this._splashHoldTimer); this._splashHoldTimer = null; }
     if (this._splashSafetyTimer) { clearTimeout(this._splashSafetyTimer); this._splashSafetyTimer = null; }
   },
-  unmuteSplashAudio(e) {
-    if (e && e.stopPropagation) e.stopPropagation();
-    const vid = document.getElementById('splash-video');
-    const sndBtn = document.getElementById('splash-sound-btn');
-    if (vid) {
-      try {
-        vid.muted = false;
-        vid.defaultMuted = false;
-        vid.removeAttribute('muted');
-        vid.volume = 0.85;
-        if (vid.paused) vid.play().catch(() => {});
-      } catch (err) {}
-    }
-    if (sndBtn) sndBtn.classList.add('is-hidden');
-  },
   startIntroFromTapGate(e) {
     if (e && e.stopPropagation) e.stopPropagation();
     const gate = document.getElementById('splash-tap-gate');
     if (gate) gate.classList.add('is-hidden');
+    if (Haptics.enabled) {
+      try { Haptics.tap(); } catch (err) {}
+    }
     this.initSplashVideo(true);
   },
   dismissSplash(immediate = false) {
@@ -5771,9 +5739,7 @@ const UI = {
     this.clearSplashTimers();
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
-    const sndBtn = document.getElementById('splash-sound-btn');
     const gate = document.getElementById('splash-tap-gate');
-    if (sndBtn) sndBtn.classList.add('is-hidden');
     if (gate) gate.classList.add('is-hidden');
     if (!el) return;
     if (!immediate && Haptics.enabled) {
@@ -5812,7 +5778,6 @@ const UI = {
   initSplashVideo(fromUserTap = false) {
     const el = document.getElementById('splash-screen');
     const vid = document.getElementById('splash-video');
-    const sndBtn = document.getElementById('splash-sound-btn');
     const gate = document.getElementById('splash-tap-gate');
     if (!el) return;
 
@@ -5829,7 +5794,7 @@ const UI = {
       } catch (e) {}
     }
 
-    if (!fromUserTap && (skipOnce || this.introMode === 'off')) {
+    if (!fromUserTap && skipOnce) {
       this.dismissSplash(true);
       return;
     }
@@ -5838,16 +5803,16 @@ const UI = {
     this.exitedSession = false;
     el.style.display = 'flex';
     el.classList.remove('is-instant', 'is-hidden', 'has-video', 'is-slowmo');
-    if (sndBtn) sndBtn.classList.add('is-hidden');
-    if (gate) gate.classList.add('is-hidden');
 
     this.warmSplashCache();
 
-    // Tap-to-Enter mode guarantees full unmuted audio + real haptics on first genuine tap!
-    if (!fromUserTap && this.introMode === 'tap') {
+    // Sole cold-start flow: always show Tap-to-Enter poster gate so the player's real tap enables audio + haptics from frame 1
+    if (!fromUserTap) {
       if (gate) gate.classList.remove('is-hidden');
       return;
     }
+
+    if (gate) gate.classList.add('is-hidden');
 
     if (!vid) {
       this._splashSafetyTimer = setTimeout(() => this.dismissSplash(false), 1100);
@@ -5859,11 +5824,11 @@ const UI = {
       vid.load();
     }
 
-    // Smooth 0.5x slow-motion clash & title hold (NEVER calls vid.pause(), so audio + sparks stay alive!)
-    const SLOW_START_SEC = 2.55;  // Title locked & crisp, sparks/flare active
-    const SLOW_END_SEC = 3.38;    // Right before 3.42s zoom dive
-    const SLOW_RATE = 0.5;        // Audible pitch-preserved slow-mo floor in Chromium!
-    const FADE_AT_SEC = 3.68;     // Fade smoothly mid-zoom into the Lobby
+    // Smooth 0.5x slow-motion clash & title hold (keeps audio & sparks alive without freezing)
+    const SLOW_START_SEC = 2.55;
+    const SLOW_END_SEC = 3.38;
+    const SLOW_RATE = 0.5;
+    const FADE_AT_SEC = 3.68;
 
     let fading = false;
     let inSlowMo = false;
@@ -5887,11 +5852,9 @@ const UI = {
       el.classList.add('has-video');
     };
 
-    const syncTimeline = () => {
-      if (fading || this.splashDone) return;
+    const handleTimeline = () => {
       const t = vid.currentTime || 0;
       if (t > 0.02 || vid.readyState >= 2) showVideoFrame();
-
       if (!inSlowMo && !slowDone && t >= SLOW_START_SEC && t < SLOW_END_SEC) {
         inSlowMo = true;
         try { vid.playbackRate = SLOW_RATE; } catch (e) {}
@@ -5905,11 +5868,16 @@ const UI = {
         el.classList.remove('is-slowmo');
         try { vid.playbackRate = 1.0; } catch (e) {}
       }
-
       if (t >= FADE_AT_SEC) {
         finishSmooth();
-        return;
+        return true;
       }
+      return false;
+    };
+
+    const syncTimeline = () => {
+      if (fading || this.splashDone) return;
+      if (handleTimeline()) return;
       this._splashRaf = requestAnimationFrame(syncTimeline);
     };
 
@@ -5919,18 +5887,7 @@ const UI = {
       if (!this._splashRaf) syncTimeline();
     };
     vid.ontimeupdate = () => {
-      if (vid.currentTime > 0.02) showVideoFrame();
-      if (!inSlowMo && !slowDone && vid.currentTime >= SLOW_START_SEC && vid.currentTime < SLOW_END_SEC) {
-        inSlowMo = true;
-        try { vid.playbackRate = SLOW_RATE; } catch (e) {}
-        el.classList.add('is-slowmo');
-      } else if (inSlowMo && vid.currentTime >= SLOW_END_SEC) {
-        inSlowMo = false;
-        slowDone = true;
-        el.classList.remove('is-slowmo');
-        try { vid.playbackRate = 1.0; } catch (e) {}
-      }
-      if (vid.currentTime >= FADE_AT_SEC) finishSmooth();
+      handleTimeline();
     };
     vid.onended = finishSmooth;
     vid.onerror = () => {
@@ -5940,43 +5897,34 @@ const UI = {
     this._splashSafetyTimer = setTimeout(finishSmooth, 12000);
     if (vid.readyState >= 2) showVideoFrame();
 
-    const hasGesture = fromUserTap || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
-
-    const startMuted = async () => {
-      try {
-        vid.muted = true;
-        vid.defaultMuted = true;
-        vid.setAttribute('muted', '');
-        if (vid.paused) await vid.play();
-        showVideoFrame();
-        if (sndBtn) sndBtn.classList.remove('is-hidden');
-        syncTimeline();
-      } catch (e) {
-        setTimeout(finishSmooth, 1800);
-      }
-    };
-
     const tryPlay = async () => {
       try {
-        if (vid.readyState >= 1 && (fromUserTap || vid.ended || vid.currentTime > 0.35)) {
+        if (vid.readyState >= 1 && (vid.ended || vid.currentTime > 0.05)) {
           vid.currentTime = 0;
         }
       } catch (e) {}
 
-      if (hasGesture) {
+      // Genuine user tap: play with full audio immediately; fall back to muted only if a restrictive WebView blocks audio
+      try {
+        vid.muted = false;
+        vid.defaultMuted = false;
+        vid.removeAttribute('muted');
+        vid.volume = 0.85;
+        await vid.play();
+        showVideoFrame();
+        syncTimeline();
+      } catch (e) {
         try {
-          vid.muted = false;
-          vid.defaultMuted = false;
-          vid.removeAttribute('muted');
-          vid.volume = 0.85;
+          vid.muted = true;
+          vid.defaultMuted = true;
+          vid.setAttribute('muted', '');
           await vid.play();
           showVideoFrame();
-          if (sndBtn) sndBtn.classList.add('is-hidden');
           syncTimeline();
-          return;
-        } catch (e) {}
+        } catch (e2) {
+          setTimeout(finishSmooth, 1500);
+        }
       }
-      await startMuted();
     };
     tryPlay();
   },
@@ -6113,6 +6061,15 @@ const UI = {
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    const tapGate = document.getElementById('splash-tap-gate');
+    if (tapGate && !tapGate.classList.contains('is-hidden')) {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        this.startIntroFromTapGate(e);
+      }
+      return;
+    }
 
     if (e.key === 'Escape') {
       let closed = false;
@@ -6598,10 +6555,6 @@ window.addEventListener('DOMContentLoaded', () => {
   Haptics.enabled = settings.haptics !== false;
   UI.textSize = settings.textSize || 'md';
   UI.reducedMotion = !!settings.reducedMotion;
-  UI.introMode = ['auto', 'tap', 'off'].includes(settings.introMode)
-    ? settings.introMode
-    : (settings.introVideoEnabled === false ? 'off' : 'auto');
-  UI.introVideoEnabled = UI.introMode !== 'off';
 
   // Keep orientation lock state synced & nudge viewport height cleanly on phone tilt
   document.addEventListener('fullscreenchange', () => UI._syncOrientationState());
@@ -6655,7 +6608,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted && !UI.exitedSession && UI.introMode !== 'off') {
+  if (event.persisted && !UI.exitedSession) {
     UI.initSplashVideo(false);
   }
 });

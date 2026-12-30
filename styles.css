@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9i Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9j Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -887,32 +887,6 @@ html[data-motion="reduced"] *::after {
   45%  { transform: scale(1.032); filter: brightness(1.07) contrast(1.04); }
   100% { transform: scale(1.045); filter: brightness(1.04) contrast(1.03); }
 }
-.splash-sound-btn {
-  position: fixed;
-  right: 16px;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  z-index: 10000;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(226, 192, 112, 0.55);
-  background: rgba(12, 18, 15, 0.72);
-  color: #F7E5AE;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  transition: opacity 0.2s ease, transform 0.15s ease;
-}
-.splash-sound-btn.is-hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-.splash-sound-btn:active {
-  transform: scale(0.95);
-}
-
 /* v5.9i: Portrait default — semantic wrappers are transparent to flex flow */
 .setup-grid-shell,
 .setup-left-col,
@@ -950,7 +924,8 @@ html[data-motion="reduced"] *::after {
   width: min(100vw, calc(100dvh * 16 / 9));
   height: min(100dvh, calc(100vw * 9 / 16));
   object-fit: cover;
-  opacity: 0.72;
+  opacity: 0.94;
+  display: block;
 }
 .splash-gate-cta {
   position: absolute;
@@ -972,6 +947,30 @@ html[data-motion="reduced"] *::after {
   letter-spacing: 0.1em;
   border: 1.5px solid rgba(255, 248, 220, 0.75);
   box-shadow: 0 8px 28px rgba(197, 155, 67, 0.52);
+  animation: splashGatePulse 2.1s ease-in-out infinite;
+}
+@keyframes splashGatePulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 8px 26px rgba(197, 155, 67, 0.45); }
+  50%      { transform: scale(1.035); box-shadow: 0 10px 34px rgba(244, 216, 141, 0.72); }
+}
+html[data-motion="reduced"] .splash-gate-btn {
+  animation: none !important;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .splash-gate-cta {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 3px;
+  }
+  .splash-gate-btn {
+    padding: 7px 20px;
+    font-size: 12px;
+  }
+  .splash-gate-sub {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.65);
+    font-size: 9px;
+  }
 }
 .splash-gate-sub {
   font-size: 10px;
