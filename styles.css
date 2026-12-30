@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9r Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9s Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -1361,4 +1361,75 @@ html[data-motion="reduced"] .splash-gate-btn {
 }
 html[data-motion="reduced"] .race-row {
   transition: none !important;
+}
+
+/* v5.9s: Guaranteed opaque high-contrast Badge Unlock Toast */
+.badge-toast {
+  background: linear-gradient(180deg, #271A12 0%, #170F0A 100%) !important;
+  border: 2px solid #E2C070 !important;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 245, 209, 0.22) inset !important;
+  color: #F7F2E7;
+  opacity: 1;
+}
+
+/* v5.9s: Unblurred Showdown Backdrop + Raised Sharp Player/Bot Ribbon */
+.showdown-backdrop {
+  background: rgba(0, 0, 0, 0.46);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#app-shell.is-play-screen.is-showdown .play-header {
+  position: relative;
+  z-index: 45;
+}
+#app-shell.is-play-screen.is-showdown .play-ribbon {
+  position: relative;
+  z-index: 45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.62);
+}
+
+/* Portrait: dock Showdown below Header + Player Ribbon so holdings & net worth stay 100% visible */
+@media (orientation: portrait), (max-width: 639px) {
+  .showdown-backdrop {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 10px max(10px, env(safe-area-inset-bottom)) !important;
+  }
+  .showdown-backdrop .modal-showdown {
+    max-height: calc(100dvh - 185px) !important;
+    overflow-y: auto !important;
+  }
+}
+
+/* Landscape: dock Showdown on the left so the right-column Player Ribbon stays clear & unblurred */
+@media (orientation: landscape) and (min-width: 640px) {
+  .showdown-backdrop {
+    justify-content: flex-start !important;
+    align-items: flex-end !important;
+    padding: 48px 10px 8px !important;
+  }
+  .showdown-backdrop .modal-showdown {
+    max-width: min(455px, 49vw) !important;
+    max-height: calc(100dvh - 56px) !important;
+    overflow-y: auto !important;
+    padding: 12px 14px !important;
+  }
+}
+
+/* Compact Live Holder Stakes & Impact Strip inside Showdown Card */
+.showdown-stakes-box {
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(226, 192, 112, 0.32);
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+.showdown-stake-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 4px 6px;
+}
+.showdown-stake-pill.is-you {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(110, 231, 183, 0.45);
 }

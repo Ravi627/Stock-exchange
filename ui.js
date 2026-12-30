@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9r PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9s PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -514,6 +514,22 @@ const UI = {
   },
 
   // --- SHOWDOWN PLAYBACK ---
+  _captureShowdownHolders(cid, isGold) {
+    const s = engine.state;
+    if (!s || !s.companies?.[cid]) return [];
+    const comp = s.companies[cid];
+    const proxySet = new Set((!isGold && s.proxyVotes && s.proxyVotes[cid]) ? s.proxyVotes[cid] : []);
+    return s.players.map(p => {
+      const shares = p.positions?.[cid]?.shares || 0;
+      const role = isGold ? null : engine.getPlayerRole(p.idx, cid);
+      const isProxy = proxySet.has(p.idx);
+      const hasStopLoss = !isGold && (p.vault?.stopLosses || []).some(sl => sl.companyId === cid);
+      const shorts = !isGold ? (p.vault?.shorts || []).filter(sh => sh.companyId === cid).map(sh => ({ qty: sh.qty, shortPrice: sh.shortPrice })) : [];
+      const shortQty = shorts.reduce((sum, sh) => sum + sh.qty, 0);
+      return { idx: p.idx, name: p.name, icon: p.icon, shares, role, isProxy, hasStopLoss, shorts, shortQty, openPrice: comp.openPrice };
+    }).filter(h => h.shares > 0 || h.shortQty > 0 || h.isProxy);
+  },
+
   startShowdown() {
     Playback.cancelAll();
     this.undoSnapshot = null;
@@ -568,6 +584,7 @@ const UI = {
       sd.vetoedMap = {};
       sd.vetoBanner = '';
       sd.activeHumanVeto = null;
+      sd.holderSnap = this._captureShowdownHolders(cid, false);
       sd.stage = 'intro';
       this.render();
 
@@ -714,6 +731,7 @@ const UI = {
       sd.vetoedMap = {};
       sd.vetoBanner = '';
       sd.activeHumanVeto = null;
+      sd.holderSnap = this._captureShowdownHolders('GOLD', true);
       sd.stage = 'intro';
       this.render();
       if (!(await Playback.wait(1000, { token: myToken, stopForStep: true }))) return;
@@ -975,6 +993,7 @@ const UI = {
       shell.classList.toggle('is-play-screen', this.screen === 'play');
       shell.classList.toggle('is-setup-screen', this.screen === 'setup');
       shell.classList.toggle('is-endgame-screen', this.screen === 'endgame');
+      shell.classList.toggle('is-showdown', this.screen === 'play' && this.phase === 'showdown' && !this.recapOpen && !this.forfeitStage);
     }
     if (this.screen === 'play') WakeLockManager.acquire();
     else WakeLockManager.release();
@@ -1576,7 +1595,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9r · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9s · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -2864,7 +2883,7 @@ const UI = {
     const s = engine.state;
     const held = engine.getTradeableIds().filter(cid => p.positions[cid]?.shares > 0);
     return `
-      <div class="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closePeekModal()">
+      <div class="fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4" onclick="if(event.target===this) UI.closePeekModal()">
         <div class="ledger-paper w-full max-w-[400px] rounded-2xl p-5 pl-8 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between">
             <div>
@@ -2948,11 +2967,52 @@ const UI = {
     const macroAdj = s.config.macroEnabled && s.currentMacro
       ? (isGold ? getMacroGoldPct(s.currentMacro) : getMacroDeltaForStock(s.currentMacro, comp))
       : 0;
+    const flashAdj = (!isGold && s.currentFlashNews && s.currentFlashNews.companyId === cid)
+      ? s.currentFlashNews.delta
+      : 0;
     const hv = sd.activeHumanVeto;
     const settledRes = sd.stage === 'settled' ? sd.results.find(r => r.id === cid) : null;
 
+    // Live projected settlement price & per-holder P&L impact
+    const baseOpen = settledRes ? settledRes.open : comp.openPrice;
+    let totalDisplayNet = runningNet + macroAdj + flashAdj;
+    let effNet = totalDisplayNet;
+    let isCapped = false;
+    let isBankrupt = false;
+    let projClose = baseOpen;
+    let longPerShareDelta = 0;
+
+    if (comp.suspended) {
+      effNet = 0;
+      projClose = baseOpen;
+      longPerShareDelta = 0;
+    } else if (isGold) {
+      const rawGoldDelta = Math.round((baseOpen * totalDisplayNet / 100) / 5) * 5;
+      projClose = settledRes ? settledRes.close : Math.max(GOLD_DEF.minPrice, baseOpen + rawGoldDelta);
+      longPerShareDelta = projClose - baseOpen;
+    } else {
+      if (comp.circuitBreaker && Math.abs(effNet) > 15) {
+        effNet = Math.max(-15, Math.min(15, effNet));
+        isCapped = true;
+      }
+      isBankrupt = settledRes ? !!settledRes.insolvent : (baseOpen + effNet <= 0);
+      projClose = settledRes ? settledRes.close : (isBankrupt ? 0 : baseOpen + effNet);
+      longPerShareDelta = isBankrupt ? -baseOpen : (projClose - baseOpen);
+    }
+
+    const holderList = (Array.isArray(sd.holderSnap) ? sd.holderSnap : this._captureShowdownHolders(cid, isGold))
+      .map(h => {
+        const slTriggered = !isGold && !comp.suspended && h.hasStopLoss && effNet <= -15;
+        const longImpact = slTriggered ? 0 : (h.shares * longPerShareDelta);
+        const settlePx = isBankrupt ? 0 : projClose;
+        const shortImpact = (h.shorts || []).reduce((sum, sh) => sum + (sh.shortPrice - settlePx) * sh.qty, 0);
+        const totalImpact = longImpact + shortImpact;
+        return { ...h, slTriggered, totalImpact };
+      })
+      .sort((a, b) => ((b.shares + b.shortQty) - (a.shares + a.shortQty)) || (a.idx - b.idx));
+
     return `
-      <div class="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs flex items-center justify-center p-3">
+      <div class="showdown-backdrop fixed inset-0 z-40 flex items-center justify-center p-3">
         <div class="modal-showdown theme-showdown-card w-full max-w-[425px] rounded-2xl border-2 border-[#C59B43] p-4 shadow-2xl animate-pop-in">
           <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-white/15">
             ${this.renderSpeedPills()}
@@ -2982,9 +3042,9 @@ const UI = {
               </div>
             </div>
             <div class="text-right font-mono-num">
-              <div class="text-xs text-white/75">Open: ₹${comp.openPrice}</div>
-              <div class="text-base font-extrabold ${(runningNet + macroAdj) > 0 ? 'text-emerald-300' : (runningNet + macroAdj) < 0 ? 'text-rose-300' : 'text-white/80'}">
-                ${comp.suspended ? '❄️ FROZEN' : isGold ? `Net: ${runningNet + macroAdj >= 0 ? '+' : ''}${runningNet + macroAdj}%` : `Net: ${runningNet + macroAdj >= 0 ? '+' : ''}₹${runningNet + macroAdj}`}
+              <div class="text-xs text-white/75">Open: ₹${baseOpen} → <b class="text-[#FFE58F]">${isBankrupt ? '₹0💥' : `₹${projClose}`}</b></div>
+              <div class="text-base font-extrabold ${effNet > 0 ? 'text-emerald-300' : effNet < 0 ? 'text-rose-300' : 'text-white/80'}">
+                ${comp.suspended ? '❄️ FROZEN' : isGold ? `Net: ${effNet >= 0 ? '+' : ''}${effNet}%` : `Net: ${effNet >= 0 ? '+' : ''}₹${effNet}${isCapped ? ' ⚡' : ''}`}
               </div>
             </div>
           </div>
@@ -2996,17 +3056,61 @@ const UI = {
             </div>
           ` : ''}
 
+          ${flashAdj !== 0 && !comp.suspended ? `
+            <div class="mt-1 px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-300/45 text-[10px] font-bold text-rose-100 flex items-center justify-between">
+              <span class="truncate">📣 ${s.currentFlashNews.title}</span>
+              <span class="font-mono-num shrink-0">${flashAdj > 0 ? '+' : ''}₹${flashAdj}</span>
+            </div>
+          ` : ''}
+
+          <!-- 💼 Live Holder Stakes & P&L Impact Strip (v5.9s) -->
+          <div class="showdown-stakes-box mt-2">
+            <div class="flex items-center justify-between text-[9px] uppercase tracking-wider font-extrabold text-[#E2C070] mb-1">
+              <span>💼 Active Stakes (${holderList.length})</span>
+              <span class="font-mono-num text-white/75">${comp.suspended ? '❄️ Frozen' : isBankrupt ? '💥 Wipeout Risk' : isCapped ? '⚡ ±₹15 Cap' : `Live Impact @ ₹${projClose}`}</span>
+            </div>
+            ${holderList.length === 0 ? `
+              <div class="text-[10px] text-white/55 py-0.5">No players hold shares in ${comp.name}.</div>
+            ` : `
+              <div class="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto pr-0.5">
+                ${holderList.map(h => {
+                  const impCls = h.totalImpact > 0 ? 'text-emerald-300' : h.totalImpact < 0 ? 'text-rose-300' : 'text-white/65';
+                  const impTxt = h.slTriggered
+                    ? '🛡️ Safe'
+                    : h.totalImpact === 0
+                      ? '₹0'
+                      : `${h.totalImpact > 0 ? '+' : ''}${formatINR(h.totalImpact, true)}`;
+                  const roleTag = h.role === 'chairman' ? '👑' : h.role === 'director' ? 'D' : h.isProxy ? '⚖️' : '';
+                  const qtyTag = h.shares > 0
+                    ? `${formatShares(h.shares)}${h.shortQty > 0 ? ` · 📉${formatShares(h.shortQty)}` : ''}`
+                    : h.shortQty > 0
+                      ? `📉${formatShares(h.shortQty)}`
+                      : 'Proxy';
+                  return `
+                    <div class="showdown-stake-pill ${h.idx === 0 ? 'is-you' : ''} flex items-center justify-between gap-1 text-[9.5px] font-mono-num">
+                      <span class="truncate text-[#F7F2E7] font-bold">${h.icon} ${h.name}${roleTag ? ` <span class="text-[#FFE58F]">${roleTag}</span>` : ''}</span>
+                      <span class="shrink-0 text-right leading-tight">
+                        <span class="text-white/70 text-[8.5px]">${qtyTag}</span>
+                        <span class="font-extrabold ${impCls} ml-0.5">${impTxt}</span>
+                      </span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+
           ${sd.stage === 'intro' ? `
-            <div class="my-8 text-center animate-fade-in">
+            <div class="my-6 text-center animate-fade-in">
               <div class="text-xs uppercase tracking-widest text-white/60">Preparing Reveal</div>
-              <div class="mt-1 font-mono-num text-2xl font-extrabold text-[#E2C070]">Opening ₹${comp.openPrice}</div>
+              <div class="mt-1 font-mono-num text-2xl font-extrabold text-[#E2C070]">Opening ₹${baseOpen}</div>
               <div class="mt-1 text-xs text-white/75">${sd.cards.length} ${isGold ? 'bullion' : 'price'} card${sd.cards.length === 1 ? '' : 's'} in play ${comp.circuitBreaker ? '· ⚡ ±₹15 CAP' : ''}</div>
             </div>
           ` : comp.suspended ? `
-            <div class="my-6 text-center"><div class="inline-block px-4 py-1.5 rounded border-2 border-[#E2C070] bg-[#B83A3A] text-white font-extrabold text-sm animate-stamp">❄️ PRICE FROZEN</div></div>
+            <div class="my-5 text-center"><div class="inline-block px-4 py-1.5 rounded border-2 border-[#E2C070] bg-[#B83A3A] text-white font-extrabold text-sm animate-stamp">❄️ PRICE FROZEN</div></div>
           ` : `
-            <div class="mt-3 grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-0.5">
-              ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-5">No ${isGold ? 'bullion' : 'price'} cards held for ${comp.name}.</div>` :
+            <div class="mt-2.5 grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+              ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-4">No ${isGold ? 'bullion' : 'price'} cards held for ${comp.name}.</div>` :
                 revealed.map((card, idx) => {
                   const vetoInfo = sd.vetoedMap[card.uid];
                   const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || hv.role === 'proxy' || card.playerIdx === hv.playerIdx);
@@ -3024,7 +3128,7 @@ const UI = {
               }
             </div>
             ${sd.vetoBanner ? `
-              <div class="mt-3 p-2.5 rounded-xl bg-[#2C1E16] border border-[#C59B43]/70 text-xs text-[#FFF3CE] font-semibold">
+              <div class="mt-2.5 p-2.5 rounded-xl bg-[#2C1E16] border border-[#C59B43]/70 text-xs text-[#FFF3CE] font-semibold">
                 ${sd.vetoBanner}
                 ${hv ? `<button onclick="UI.submitShowdownVeto(null)" class="relative overflow-hidden mt-2 w-full py-1.5 rounded bg-white/15 font-bold text-white">${this.iosTapticOverlay()}Keep All Cards</button>` : ''}
               </div>
@@ -3032,7 +3136,7 @@ const UI = {
           `}
 
           ${settledRes ? `
-            <div class="mt-3 pt-2.5 border-t border-white/15 space-y-1 animate-fade-in">
+            <div class="mt-2.5 pt-2 border-t border-white/15 space-y-1 animate-fade-in">
               <div class="flex items-center justify-between">
                 <div class="text-xs font-semibold text-white/80">
                   ${settledRes.insolvent ? '💥 BANKRUPT — Reset to ₹20' : settledRes.capped ? '⚡ Capped by SEBI Circuit Breaker' : 'Price Peg Settled'}

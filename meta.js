@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9r PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.9s PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -476,7 +476,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.9r',
+        version: '5.9s',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -1294,7 +1294,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.9r',
+        version: '5.9s',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1450,7 +1450,7 @@ const AchievementEngine = {
     const layer = document.getElementById('toast-layer');
     if (!layer || !def) return;
     const el = document.createElement('div');
-    el.className = 'animate-toast rounded-2xl bg-[#1F150F] border-2 border-[#E2C070] shadow-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-left';
+    el.className = 'badge-toast animate-toast rounded-2xl bg-[#1F150F] border-2 border-[#E2C070] shadow-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-left';
     el.innerHTML = `
       <span class="text-2xl shrink-0">${def.icon}</span>
       <div class="min-w-0">
@@ -1846,7 +1846,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9r`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.9s`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1932,7 +1932,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.17',
+  APP_VERSION: '5.9.18',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2028,7 +2028,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9r)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.9s)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';
