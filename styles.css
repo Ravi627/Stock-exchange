@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.9n Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.9p Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -1200,20 +1200,57 @@ html[data-motion="reduced"] .splash-gate-btn {
   }
 }
 
-/* v5.9n: Portrait order fix — always show player/bot summary ribbon & callout above the board! */
+/* v5.9p: Bounded 100dvh portrait play layout lock (ribbon + board framed above dock) */
 @media (orientation: portrait), (max-width: 639px) {
+  #app-shell.is-play-screen {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  #app-shell.is-play-screen > header.play-header {
+    flex: 0 0 auto;
+  }
+  #app-shell.is-play-screen .play-grid-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
   #app-shell.is-play-screen .play-ribbon {
     order: 1;
+    flex: 0 0 auto;
+    max-height: 19dvh;
+    overflow-y: auto;
   }
   #app-shell.is-play-screen .play-callout {
     order: 2;
+    flex: 0 0 auto;
   }
   #app-shell.is-play-screen .play-left-col {
     order: 3;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     padding-top: 6px !important;
-    padding-bottom: 168px !important;
+    padding-bottom: 184px !important;
+    justify-content: flex-start !important;
+  }
+  #app-shell.is-play-screen .play-left-col .theme-board-frame {
+    flex: 0 0 auto;
+  }
+  #app-shell.is-play-screen .play-left-col svg {
+    max-height: min(42dvh, 330px);
+    width: auto;
+    max-width: 100%;
   }
   #app-shell.is-play-screen .play-dock {
     order: 4;
+    flex: 0 0 auto;
+    max-height: 36dvh;
+  }
+  #app-shell.is-play-screen .play-dock .theme-dock-body {
+    max-height: calc(36dvh - 38px);
+    overflow-y: auto;
   }
 }
