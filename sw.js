@@ -1,7 +1,7 @@
-/* Dalal Street — Tabletop Edition v5.10 (Cloudflare-Safe Bridge Service Worker) */
-const APP_VERSION = '5.10.0';
-const CACHE_NAME = 'dalal-street-v5.10.0';
-const RUNTIME_CACHE = 'dalal-street-runtime-v5.10.0';
+/* Dalal Street — Tabletop Edition v5.10a (Cloudflare-Safe Bridge Service Worker) */
+const APP_VERSION = '5.10.1';
+const CACHE_NAME = 'dalal-street-v5.10a.0';
+const RUNTIME_CACHE = 'dalal-street-runtime-v5.10a.0';
 const MEDIA_CACHE = 'dalal-street-media-v1';
 
 // NOTE: Cache './' (canonical root) instead of './index.html' because Cloudflare Pages
@@ -9,11 +9,11 @@ const MEDIA_CACHE = 'dalal-street-media-v1';
 // assets/splash.mp4 is cached lazily (non-blocking) with Range/206 support for iOS Safari.
 const CORE_ASSETS = [
   './',
-  './tailwind-static.css?v=5.10.0',
-  './styles.css?v=5.10.0',
-  './engine.js?v=5.10.0',
-  './meta.js?v=5.10.0',
-  './ui.js?v=5.10.0',
+  './tailwind-static.css?v=5.10.1',
+  './styles.css?v=5.10.1',
+  './engine.js?v=5.10.1',
+  './meta.js?v=5.10.1',
+  './ui.js?v=5.10.1',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

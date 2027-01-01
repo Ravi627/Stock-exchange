@@ -1,4 +1,4 @@
-/* Dalal Street — Tabletop Edition v5.10 Styles & Themes */
+/* Dalal Street — Tabletop Edition v5.10a Styles & Themes */
 
 :root,
 [data-theme="emerald"] {
@@ -1009,10 +1009,10 @@ html[data-motion="reduced"] .splash-gate-btn {
   #app-shell.is-setup-screen .setup-left-col {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-height: 0;
     overflow-y: auto;
-    padding-bottom: 76px;
+    padding-bottom: 4px;
   }
   #app-shell.is-setup-screen .setup-right-col {
     display: flex;
@@ -1026,15 +1026,25 @@ html[data-motion="reduced"] .splash-gate-btn {
     background: rgba(0, 0, 0, 0.22);
   }
   #app-shell.is-setup-screen .setup-sticky-dock {
-    position: fixed !important;
-    left: max(0px, calc((100vw - 1040px) / 2)) !important;
-    bottom: 0 !important;
+    position: static !important;
     transform: none !important;
-    width: calc(min(1040px, 100vw) * 0.41) !important;
-    max-width: calc(min(1040px, 100vw) * 0.41) !important;
-    padding: 5px 10px 7px !important;
-    border-right: 1px solid rgba(197, 155, 67, 0.35);
-    border-top-right-radius: 12px;
+    width: 100% !important;
+    max-width: none !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 5px 10px 6px !important;
+  }
+  #app-shell.is-setup-screen .setup-sticky-dock > * {
+    margin-top: 0 !important;
+  }
+  #app-shell.is-setup-screen .setup-dock-links {
+    flex: 1 1 48%;
+  }
+  #app-shell.is-setup-screen .setup-dock-play {
+    flex: 1 1 52%;
+    width: auto !important;
   }
   #app-shell.is-setup-screen .setup-sticky-dock .btn-brass {
     padding-top: 6px !important;
@@ -1433,3 +1443,193 @@ html[data-motion="reduced"] .race-row {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(110, 231, 183, 0.45);
 }
+
+/* =====================================================================
+   v5.10a: UNIFIED ZERO-CLUTTER RESPONSIVE SHELL (Portrait · Phone Landscape · Tablet/Desktop)
+   ===================================================================== */
+
+/* Bounded 100dvh Lobby & Endgame shells on ALL viewports (zero overlap with static bottom docks) */
+#app-shell.is-setup-screen,
+#app-shell.is-endgame-screen {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+#app-shell.is-setup-screen .setup-sticky-dock,
+#app-shell.is-endgame-screen .endgame-dock {
+  position: static !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  flex: 0 0 auto;
+}
+
+/* Single slim Play Intel Chip Strip */
+.play-intel-strip {
+  scrollbar-width: none;
+}
+.play-intel-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Endgame Responsive Tab Visibility (Default: Mobile & Narrow <=899px) */
+.endgame-desktop-tabs {
+  display: none !important;
+}
+.endgame-col-score,
+.endgame-pane-replay,
+.endgame-pane-standings {
+  display: none;
+}
+.endgame-col-score.is-tab-active,
+.endgame-pane-replay.is-tab-active,
+.endgame-pane-standings.is-tab-active {
+  display: block;
+}
+
+/* Phone Landscape Endgame (short screens <=560px tall): sleek 2-column horizontal dock */
+@media (orientation: landscape) and (max-height: 560px) {
+  #app-shell.is-endgame-screen {
+    max-width: min(980px, 100vw) !important;
+  }
+  #app-shell.is-endgame-screen .endgame-hero {
+    padding: 5px 12px !important;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-inner {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-inner > * {
+    margin-top: 0 !important;
+  }
+  #app-shell.is-endgame-screen .endgame-rematch-btn {
+    flex: 1 1 50%;
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+    font-size: 11px !important;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-links {
+    flex: 1 1 50%;
+  }
+}
+
+/* Tablet & Desktop Wide Lobby + 2-Column Endgame Dashboard (>=820px wide & >560px tall) */
+@media (min-width: 820px) and (min-height: 561px) {
+  #app-shell.is-setup-screen {
+    max-width: min(1040px, 96vw) !important;
+  }
+  #app-shell.is-setup-screen .setup-scroll {
+    padding: 12px 16px 10px !important;
+    overflow: hidden !important;
+  }
+  #app-shell.is-setup-screen .setup-grid-shell {
+    display: grid;
+    grid-template-columns: minmax(300px, 42%) minmax(360px, 58%);
+    gap: 14px;
+    height: 100%;
+    min-height: 0;
+    align-items: stretch;
+  }
+  #app-shell.is-setup-screen .setup-left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  #app-shell.is-setup-screen .setup-right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px;
+    border-radius: 16px;
+    border: 1.5px solid rgba(197, 155, 67, 0.35);
+    background: rgba(0, 0, 0, 0.22);
+  }
+  #app-shell.is-setup-screen .setup-stocks-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  #app-shell.is-setup-screen .setup-sticky-dock {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 8px 16px 10px !important;
+  }
+  #app-shell.is-setup-screen .setup-sticky-dock > * {
+    margin-top: 0 !important;
+  }
+  #app-shell.is-setup-screen .setup-dock-links {
+    flex: 1 1 45%;
+  }
+  #app-shell.is-setup-screen .setup-dock-play {
+    flex: 1 1 55%;
+    width: auto !important;
+  }
+
+  /* 2-Column Endgame Dashboard on Tablet/Desktop */
+  #app-shell.is-endgame-screen {
+    max-width: min(1060px, 96vw) !important;
+  }
+  #app-shell.is-endgame-screen .endgame-mobile-tabs {
+    display: none !important;
+  }
+  #app-shell.is-endgame-screen .endgame-desktop-tabs {
+    display: grid !important;
+  }
+  #app-shell.is-endgame-screen .endgame-body {
+    padding: 10px 16px !important;
+    overflow: hidden !important;
+  }
+  #app-shell.is-endgame-screen .endgame-grid {
+    display: grid;
+    grid-template-columns: minmax(340px, 46%) minmax(380px, 54%);
+    gap: 14px;
+    height: 100%;
+    min-height: 0;
+    align-items: stretch;
+  }
+  #app-shell.is-endgame-screen .endgame-col-score {
+    display: block !important;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  #app-shell.is-endgame-screen .endgame-col-right {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  #app-shell.is-endgame-screen .endgame-pane-replay,
+  #app-shell.is-endgame-screen .endgame-pane-standings {
+    display: none;
+  }
+  #app-shell.is-endgame-screen .endgame-pane-replay.is-desk-active,
+  #app-shell.is-endgame-screen .endgame-pane-standings.is-desk-active {
+    display: block !important;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-inner {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-inner > * {
+    margin-top: 0 !important;
+  }
+  #app-shell.is-endgame-screen .endgame-rematch-btn {
+    flex: 1 1 52%;
+  }
+  #app-shell.is-endgame-screen .endgame-dock-links {
+    flex: 1 1 48%;
+  }
+}
+.endgame-outer { min-height: 0; overflow: hidden; }

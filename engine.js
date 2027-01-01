@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10a PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -936,6 +936,7 @@ class GameEngine {
       realTaxEnabled = false,
       archetypeId = 'classic',
       ascensionLevel = 0,
+      mandatesEnabled = true,
       maxWildSlots = 6,
       houseCupMatch = null,
       adaptiveSnapshot = null,
@@ -1137,6 +1138,7 @@ class GameEngine {
         realTaxEnabled: effRealTax,
         archetypeId: BROKER_ARCHETYPE_MAP[archetypeId] ? archetypeId : 'classic',
         ascensionLevel: ascLvl,
+        mandatesEnabled: !!mandatesEnabled,
         volatilityMult: Number(volatilityMult) || 1.0,
         bearTilt: !!bearTilt,
         bullTilt: !!bullTilt,
@@ -1178,7 +1180,7 @@ class GameEngine {
       regimeRoundsLeft: 0,
       periodNetFlow: {},
       spareDeck: [],
-      secretMandateId: MATCH_MANDATES[Math.floor(setupRng() * MATCH_MANDATES.length)].id,
+      secretMandateId: mandatesEnabled ? MATCH_MANDATES[Math.floor(setupRng() * MATCH_MANDATES.length)].id : null,
       mandateAwarded: null,
       turnSnapshots: [
         { step: 0, period: 0, turn: 0, label: 'Open', isShowdown: true, netWorths: players.map(pl => pl.startingCash) }

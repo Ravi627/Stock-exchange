@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10a PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -452,7 +452,7 @@ const StorageManager = {
   loadSettings() {
     const defaultNames = ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'];
     const defaultAvatars = ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'];
-    const defaults = { theme: 'emerald', haptics: true, sound: true, soundPack: 'classic', quipPack: 'classic', wakeLock: true, textSize: 'md', reducedMotion: false, wedgeMarkers: true, playerNames: defaultNames, playerAvatars: defaultAvatars };
+    const defaults = { theme: 'emerald', haptics: true, sound: true, soundPack: 'classic', quipPack: 'classic', wakeLock: true, textSize: 'md', reducedMotion: false, wedgeMarkers: true, experienceMode: 'complex', playerNames: defaultNames, playerAvatars: defaultAvatars };
     try {
       const raw = localStorage.getItem(this.SETTINGS_KEY);
       if (!raw) return defaults;
@@ -481,7 +481,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.10',
+        version: '5.10a',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -1316,7 +1316,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.10',
+        version: '5.10a',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1868,7 +1868,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.10`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.10a`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1954,7 +1954,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.10.0',
+  APP_VERSION: '5.10.1',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2050,7 +2050,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.10)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.10a)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

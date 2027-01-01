@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10a PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -134,6 +134,11 @@ const UI = {
   raceSpeed: 1,
   raceViewMode: 'line',
   raceScope: 'periods',
+  experienceMode: 'complex', // 'simple' | 'complex'
+  floorIntelOpen: false,
+  personaModalOpen: false,
+  rulesModalOpen: false,
+  endgameTab: 'scorecard', // 'scorecard' | 'replay' | 'standings'
   chronicleCopyStatus: '',
   mulliganMode: false,
   racePlaying: false,
@@ -194,7 +199,8 @@ const UI = {
     }
     const maxSlots = StorageManager.getMaxWildSlots();
     const adaptiveSnap = StorageManager.loadAdaptiveProfile();
-    const cfg = overrideConfig ? { maxWildSlots: maxSlots, adaptiveSnapshot: adaptiveSnap, ...overrideConfig } : {
+    const isSimple = this.experienceMode === 'simple';
+    const cfg = overrideConfig ? { maxWildSlots: maxSlots, adaptiveSnapshot: adaptiveSnap, mandatesEnabled: !isSimple, ...overrideConfig } : {
       mode: this.setup.mode,
       scenarioId: this.setup.scenarioId,
       playerCount: this.setup.playerCount,
@@ -212,20 +218,21 @@ const UI = {
       sectorSynergyEnabled: this.setup.sectorSynergyEnabled !== false,
       chairmanPowerEnabled: this.setup.chairmanPowerEnabled !== false,
       macroEnabled: !!this.setup.macroEnabled,
-      marginEnabled: !!this.setup.marginEnabled,
+      marginEnabled: isSimple ? false : !!this.setup.marginEnabled,
       coachEnabled: !!this.setup.coachEnabled,
-      flashNewsEnabled: !!this.setup.flashNewsEnabled,
-      blindClosingBell: !!this.setup.blindClosingBell,
-      regimesEnabled: !!this.setup.regimesEnabled,
-      slippageEnabled: !!this.setup.slippageEnabled,
-      contagionEnabled: !!this.setup.contagionEnabled,
-      realTaxEnabled: !!this.setup.realTaxEnabled,
-      archetypeId: this.setup.archetypeId || 'classic',
-      ascensionLevel: Number(this.setup.ascensionLevel) || 0,
-      volatilityMult: this.setup.volatilityMult || 1.0,
+      flashNewsEnabled: isSimple ? false : !!this.setup.flashNewsEnabled,
+      blindClosingBell: isSimple ? false : !!this.setup.blindClosingBell,
+      regimesEnabled: isSimple ? false : !!this.setup.regimesEnabled,
+      slippageEnabled: isSimple ? false : !!this.setup.slippageEnabled,
+      contagionEnabled: isSimple ? false : !!this.setup.contagionEnabled,
+      realTaxEnabled: isSimple ? false : !!this.setup.realTaxEnabled,
+      archetypeId: isSimple ? 'classic' : (this.setup.archetypeId || 'classic'),
+      ascensionLevel: isSimple ? 0 : (Number(this.setup.ascensionLevel) || 0),
+      mandatesEnabled: !isSimple,
+      volatilityMult: isSimple ? 1.0 : (this.setup.volatilityMult || 1.0),
       bearTilt: !!this.setup.bearTilt,
       bullTilt: !!this.setup.bullTilt,
-      endlessMode: !!this.setup.endlessMode,
+      endlessMode: isSimple ? false : !!this.setup.endlessMode,
       endlessTarget: 50000000,
       campaignStageId: null,
       houseCupMatch: null,
@@ -276,6 +283,10 @@ const UI = {
     this.copyStatus = '';
     this.chronicleCopyStatus = '';
     this.mulliganMode = false;
+    this.floorIntelOpen = false;
+    this.personaModalOpen = false;
+    this.rulesModalOpen = false;
+    this.endgameTab = 'scorecard';
     this.endgameRecordsBroken = [];
     this.analyticsStockId = engine.state.activeCompanyIds[0];
     this.showdown = null;
@@ -981,6 +992,7 @@ const UI = {
       this.shareStatus = '';
       this.stopRaceAnimation();
       this.raceRoundIdx = Math.max(0, (s.players[0]?.roundHistory?.length || 1) - 1);
+      this.endgameTab = 'scorecard';
       this.raceViewMode = 'line';
       this.raceScope = 'periods';
       this.raceProgress = this.raceRoundIdx;
@@ -1045,6 +1057,8 @@ const UI = {
       if (this.wildDeckModalOpen) setupModals += this.renderWildDeckModal();
       if (this.housePresetsModalOpen) setupModals += this.renderHousePresetsModal();
       if (this.houseCupOpen) setupModals += this.renderHouseCupModal();
+      if (this.personaModalOpen) setupModals += this.renderPersonaAscensionModal();
+      if (this.rulesModalOpen) setupModals += this.renderRulesCustomizerModal();
       if (this.incomingChallenge) setupModals += this.renderIncomingChallengeModal();
       modalRoot.innerHTML = setupModals;
       return;
@@ -1225,56 +1239,7 @@ const UI = {
             <div id="callout-progress-bar" class="absolute bottom-0 left-0 h-[3px] bg-[#E2C070]" style="width:${Playback.progressPct}%; opacity:${Playback.showProgress ? 1 : 0}"></div>
           </div>
 
-          ${s.config.endlessMode ? `
-            <div class="play-banner px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
-              <span class="font-extrabold text-indigo-200">♾️ ENDLESS · Wave ${Math.floor((s.period - 1) / 5) + 1} (${(1 + Math.min(1.0, Math.floor((s.period - 1) / 5) * 0.25)).toFixed(2)}× Vol)</span>
-              <span class="font-mono-num font-bold text-[#FFE58F]">Goal: ${formatINR(engine.getPlayerNetWorth(viewer), true)} / ₹5 Cr</span>
-            </div>
-          ` : s.config.campaignStageId ? `
-            <div class="play-banner px-3 py-1 bg-purple-950/90 border-b border-purple-400/45 flex items-center justify-between gap-2 text-[10px]">
-              <span class="font-extrabold text-purple-200">🏆 Campaign Stage ${s.config.campaignStageId}/8 · ${CAMPAIGN_STAGES.find(c => c.id === s.config.campaignStageId)?.title || ''}</span>
-              <span class="font-mono-num text-purple-200/80">Finish #1 to Clear</span>
-            </div>
-          ` : s.config.houseCupMatch ? `
-            <div class="play-banner px-3 py-1 bg-indigo-950/90 border-b border-indigo-400/45 flex items-center justify-between gap-2 text-[10px]">
-              <span class="font-extrabold text-indigo-200">🏅 House Cup · Match ${s.config.houseCupMatch} of 3</span>
-              <span class="font-mono-num text-amber-200">10 / 6 / 4 / 2 Pts</span>
-            </div>
-          ` : ''}
-
-          ${s.currentFlashNews ? `
-            <div class="play-banner px-3 py-1 bg-rose-950/95 border-b border-rose-400/65 flex items-center justify-between gap-2 text-[10px] animate-fade-in">
-              <span class="font-extrabold text-rose-100 truncate">${s.currentFlashNews.icon} FLASH: ${s.currentFlashNews.title}</span>
-              <span class="px-1.5 py-0.5 rounded ${s.currentFlashNews.delta > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'} font-mono-num text-[9.5px] font-extrabold shrink-0">${s.currentFlashNews.delta > 0 ? '+' : ''}₹${s.currentFlashNews.delta}</span>
-            </div>
-          ` : ''}
-
-          ${engine.isBlindBellActive() ? `
-            <div class="play-banner px-3 py-1 bg-zinc-950/95 border-b border-amber-400/50 text-center text-[10px] font-extrabold text-amber-200">
-              🔕 BLIND CLOSING BELL — Final Period Floor Tape Silenced!
-            </div>
-          ` : ''}
-
-          ${s.currentRegime ? `
-            <div class="play-banner px-3 py-1 bg-slate-900/90 border-b border-sky-400/45 flex items-center justify-between gap-2 text-[10px]">
-              <span class="font-extrabold text-sky-100 truncate">${s.currentRegime.icon} CYCLE: ${s.currentRegime.title}</span>
-              <span class="text-[9px] text-sky-200/85 truncate">${s.currentRegime.desc}</span>
-            </div>
-          ` : ''}
-
-          ${(s.secretMandateId && MATCH_MANDATE_MAP[s.secretMandateId]) ? `
-            <div class="play-banner px-3 py-1 bg-emerald-950/90 border-b border-emerald-400/35 flex items-center justify-between gap-2 text-[9.5px]">
-              <span class="font-bold text-emerald-100 truncate">🎯 Mandate: <b>${MATCH_MANDATE_MAP[s.secretMandateId].title}</b> — ${MATCH_MANDATE_MAP[s.secretMandateId].desc}</span>
-              <span class="font-mono-num font-extrabold text-[#FFE58F] shrink-0">${(s.config.ascensionLevel || 0) > 0 ? `🔥A${s.config.ascensionLevel} · ` : ''}+${formatINR(MATCH_MANDATE_MAP[s.secretMandateId].bonus, true)}</span>
-            </div>
-          ` : ''}
-
-          ${s.config.macroEnabled && s.currentMacro ? `
-            <div class="play-banner px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
-              <span class="font-extrabold text-[#FFF3CE] truncate">📰 ${s.currentMacro.icon} ${s.currentMacro.title}</span>
-              <span class="px-1.5 py-0.5 rounded bg-[#C59B43]/30 border border-[#E2C070]/50 font-mono-num text-[9.5px] font-extrabold text-[#FFE596] shrink-0">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</span>
-            </div>
-          ` : ''}
+          ${this.renderPlayIntelStrip(viewer)}
 
           ${this.renderCoachBanner()}
 
@@ -1320,6 +1285,7 @@ const UI = {
     if (this.peekPlayerIdx !== null) modals += this.renderPeekModal(s.players[this.peekPlayerIdx]);
     if (this.shareSheetOpen) modals += this.renderShareSheetModal();
     if (this.scratchpadOpen) modals += this.renderScratchpadModal();
+    if (this.floorIntelOpen) modals += this.renderFloorIntelModal();
     if (this.analyticsOpen) modals += this.renderAnalyticsModal();
     if (this.phase === 'showdown' && !this.recapOpen && !this.forfeitStage) modals += this.renderShowdownOverlay();
     if (this.phase === 'gazette' && !this.recapOpen && !this.forfeitStage) modals += this.renderGazetteModal();
@@ -1612,21 +1578,22 @@ const UI = {
     const activeCup = StorageManager.loadHouseCup();
     const isNewPlayer = StorageManager.loadStats().gamesPlayed === 0;
     const isDynamic = DYNAMIC_PRESETS.includes(s.preset);
+    const isSimple = this.experienceMode === 'simple';
     const activeChips = [
       s.goldEnabled ? '🥇' : null,
       s.niftyEnabled ? '📈' : null,
       s.sectorSynergyEnabled !== false ? '🏭' : null,
       s.chairmanPowerEnabled !== false ? '🏛️' : null,
       s.macroEnabled ? '📰' : null,
-      s.marginEnabled ? '🏦' : null,
-      s.flashNewsEnabled ? '📣' : null,
-      s.blindClosingBell ? '🔕' : null,
-      s.regimesEnabled ? '🌊' : null,
-      s.slippageEnabled ? '⚖️' : null,
-      s.contagionEnabled ? '🦠' : null,
-      s.realTaxEnabled ? '🧾' : null,
-      (Number(s.ascensionLevel) || 0) > 0 ? `🔥A${s.ascensionLevel}` : null,
-      s.endlessMode ? '♾️' : null,
+      !isSimple && s.marginEnabled ? '🏦' : null,
+      !isSimple && s.flashNewsEnabled ? '📣' : null,
+      !isSimple && s.blindClosingBell ? '🔕' : null,
+      !isSimple && s.regimesEnabled ? '🌊' : null,
+      !isSimple && s.slippageEnabled ? '⚖️' : null,
+      !isSimple && s.contagionEnabled ? '🦠' : null,
+      !isSimple && s.realTaxEnabled ? '🧾' : null,
+      !isSimple && (Number(s.ascensionLevel) || 0) > 0 ? `🔥A${s.ascensionLevel}` : null,
+      !isSimple && s.endlessMode ? '♾️' : null,
       s.coachEnabled ? '🎓' : null,
       s.wildPackEnabled ? `⚡${Math.min(s.enabledWilds.length, maxWildSlots)}` : null
     ].filter(Boolean);
@@ -1637,7 +1604,7 @@ const UI = {
 
     return `
       <div class="setup-outer flex-1 flex flex-col min-h-0 animate-fade-in">
-        <div class="setup-scroll flex-1 overflow-y-auto px-3.5 pt-2 pb-24 space-y-1.5">
+        <div class="setup-scroll flex-1 overflow-y-auto px-3.5 pt-2 pb-3 space-y-1.5">
           <div class="setup-grid-shell">
             <div class="setup-left-col">
           ${PWAManager.updateReady ? `
@@ -1650,7 +1617,10 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.10 · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <div class="flex items-center gap-1.5 mt-0.5">
+                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.10a · ${s.selectedCompanies.length}-Stock</p>
+                <button type="button" onclick="UI.toggleExperienceMode()" class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold border ${this.experienceMode === 'simple' ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200' : 'bg-amber-950/80 border-[#E2C070]/60 text-[#FFE58F]'}" title="Switch between Simple Classic and Complex Pro Mode">${this.experienceMode === 'simple' ? '🎯 Simple' : '🔥 Complex'}</button>
+              </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -1818,39 +1788,17 @@ const UI = {
                 ` : ''}
               </div>
 
-              <!-- v5.10 Broker Archetype Persona + 10-Tier Ascension Selector -->
-              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-11 shrink-0">Persona</span>
-                  <div class="flex-1 grid grid-cols-5 gap-1">
-                    ${BROKER_ARCHETYPES.map(ar => {
-                      const unlocked = StorageManager.isRankUnlocked(ar.rank);
-                      const isSel = (s.archetypeId || 'classic') === ar.id;
-                      return `<button onclick="UI.selectArchetype('${ar.id}')" class="py-1 px-0.5 rounded text-[8.5px] font-extrabold truncate ${isSel ? 'bg-[#C59B43] text-[#1C1917]' : unlocked ? 'bg-white/10 text-white/80' : 'bg-black/30 text-white/35'}" title="${ar.perk} (${ar.drawback})">${unlocked ? `${ar.icon}${ar.short}` : `🔒R${ar.rank}`}</button>`;
-                    }).join('')}
-                  </div>
-                </div>
-                ${(() => {
-                  const selArch = BROKER_ARCHETYPE_MAP[s.archetypeId || 'classic'] || BROKER_ARCHETYPE_MAP.classic;
-                  const maxAsc = prog.maxAscensionCleared || 0;
-                  const curAsc = Math.min(maxAsc, Number(s.ascensionLevel) || 0);
-                  const ascDef = ASCENSION_LEVELS[curAsc] || ASCENSION_LEVELS[0];
-                  return `
-                    <div class="text-[8.5px] text-emerald-200/90 leading-tight px-0.5">${selArch.icon} <b>${selArch.name}:</b> ${selArch.perk} <span class="text-rose-200/80">· ${selArch.drawback}</span></div>
-                    <div class="pt-1 border-t border-white/10 flex items-center justify-between gap-1.5">
-                      <div class="min-w-0">
-                        <span class="text-[9px] uppercase text-rose-300 font-extrabold">🔥 Ascension A${curAsc}</span>
-                        <span class="text-[8.5px] text-white/75 ml-1">${ascDef.title} — ${ascDef.desc}</span>
-                      </div>
-                      <div class="flex items-center gap-1 shrink-0">
-                        <button type="button" onclick="UI.stepAscension(-1)" class="w-6 h-6 rounded bg-white/12 text-white text-[10px] font-extrabold">−</button>
-                        <span class="text-[9.5px] font-mono-num font-extrabold text-[#FFE58F] min-w-[26px] text-center">A${curAsc}/${maxAsc}</span>
-                        <button type="button" onclick="UI.stepAscension(1)" class="w-6 h-6 rounded bg-white/12 text-white text-[10px] font-extrabold">＋</button>
-                      </div>
-                    </div>
-                  `;
-                })()}
-              </div>
+              ${!isSimple ? (() => {
+                const selArch = BROKER_ARCHETYPE_MAP[s.archetypeId || 'classic'] || BROKER_ARCHETYPE_MAP.classic;
+                const maxAsc = prog.maxAscensionCleared || 0;
+                const curAsc = Math.min(maxAsc, Number(s.ascensionLevel) || 0);
+                return `
+                  <button type="button" onclick="UI.openPersonaModal()" class="w-full rounded-xl px-2.5 py-1.5 bg-black/25 border border-[#C59B43]/40 flex items-center justify-between gap-2 text-left">
+                    <span class="text-[10px] font-extrabold text-[#FFF3CE] truncate">${selArch.icon} ${selArch.name} <span class="text-white/45 mx-0.5">·</span> <span class="text-rose-300">🔥 A${curAsc}/${maxAsc}</span></span>
+                    <span class="text-[9.5px] font-extrabold text-[#E2C070] shrink-0">Persona &amp; Ascend ▸</span>
+                  </button>
+                `;
+              })() : ''}
 
               <!-- Scale Row: Cash (with R5 Whale 25L/50L), Rounds (5–20), Pool (2L–10L) -->
               <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
@@ -1895,24 +1843,33 @@ const UI = {
               </div>
             </div>
           ` : this.setupTab === 'rules' ? `
-            <!-- TAB 2: TRUE ZERO-SCROLL RULES GRID + POP-UP WILD DECK & HOUSE PRESETS MODALS -->
+            <!-- TAB 2: TRUE ZERO-SCROLL RULES (3 Presets + 6 Core Toggles + Pop-Up Full Rules Customizer) -->
             <div class="setup-rules-pane space-y-1.5">
+              <!-- 1-Tap Floor Presets -->
+              <div class="grid grid-cols-3 gap-1">
+                <button type="button" onclick="UI.applyRulesPreset('classic')" class="py-1.5 px-1.5 rounded-xl bg-black/30 border border-white/15 hover:border-[#E2C070] text-center">
+                  <div class="text-[10px] font-extrabold text-[#FFF3CE]">🎩 Classic</div>
+                  <div class="text-[7.5px] text-white/55 truncate">Pure tabletop</div>
+                </button>
+                <button type="button" onclick="UI.applyRulesPreset('pro')" class="py-1.5 px-1.5 rounded-xl bg-emerald-950/65 border border-emerald-400/50 text-center">
+                  <div class="text-[10px] font-extrabold text-emerald-100">📊 Pro Floor</div>
+                  <div class="text-[7.5px] text-emerald-200/75 truncate">Gold·NIFTY·Wild</div>
+                </button>
+                <button type="button" onclick="UI.applyRulesPreset(UI.experienceMode === 'simple' ? 'wild' : 'chaos')" class="py-1.5 px-1.5 rounded-xl bg-rose-950/65 border border-rose-400/55 text-center">
+                  <div class="text-[10px] font-extrabold text-rose-100">${isSimple ? '⚡ Wild Fun' : '🔥 Chaos'}</div>
+                  <div class="text-[7.5px] text-rose-200/75 truncate">${isSimple ? 'Max action' : 'All volatility'}</div>
+                </button>
+              </div>
+
+              <!-- 6 Core Quick-Toggles (3 compact rows — zero vertical overflow!) -->
               <div class="grid grid-cols-2 gap-1">
                 ${[
-                  { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion', sub: '±15–25% · ₹25 floor', on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
-                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',     sub: 'Weighted + panic drag', on: s.niftyEnabled,       cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
-                  { k: 'sectorSynergyEnabled', icon: '🏭', title: 'Sector Bonus', sub: '2×20K → +₹20K',       on: s.sectorSynergyEnabled !== false, cls: 'border-emerald-400 bg-emerald-950/55 text-emerald-100' },
-                  { k: 'chairmanPowerEnabled', icon: '🏛️', title: 'Chair Power',  sub: 'Div ₹5 vs +₹5',       on: s.chairmanPowerEnabled !== false, cls: 'border-[#E2C070] bg-amber-950/55 text-[#FFE58F]' },
-                  { k: 'macroEnabled',         icon: '📰', title: 'Market News',  sub: '1 event/round',       on: s.macroEnabled,         cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
-                  { k: 'marginEnabled',        icon: '🏦', title: 'Bank Margin',  sub: '50% loan · 10% int',  on: s.marginEnabled,        cls: 'border-emerald-400 bg-emerald-950/60 text-emerald-100' },
-                  { k: 'flashNewsEnabled',     icon: '📣', title: 'Flash News',   sub: 'T3 breaking ±₹10',    on: s.flashNewsEnabled,     cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
-                  { k: 'blindClosingBell',     icon: '🔕', title: 'Blind Bell',   sub: 'Final silent tape',   on: s.blindClosingBell,     cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
-                  { k: 'endlessMode',          icon: '♾️', title: 'Endless Mode', sub: '₹5 Cr goal',          on: s.endlessMode,          cls: 'border-indigo-400 bg-indigo-950/60 text-indigo-100' },
-                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',   sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' },
-                  { k: 'regimesEnabled',       icon: '🌊', title: 'Market Cycles',sub: 'Bull/Sell-Off/Squeeze', on: s.regimesEnabled,      cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
-                  { k: 'slippageEnabled',      icon: '⚖️', title: 'Slippage ±₹5', sub: '50K flow moves price',  on: s.slippageEnabled,     cls: 'border-amber-400 bg-amber-950/60 text-amber-100' },
-                  { k: 'contagionEnabled',     icon: '🦠', title: 'Contagion',    sub: 'Sector domino crashes', on: s.contagionEnabled,    cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
-                  { k: 'realTaxEnabled',       icon: '🧾', title: '2% STT & Debt',sub: '2% fee · 10→25% int',   on: s.realTaxEnabled,      cls: 'border-orange-400 bg-orange-950/60 text-orange-100' }
+                  { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion', sub: '±15–25% · ₹25 floor',   on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
+                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',     sub: 'Weighted + panic drag', on: s.niftyEnabled,         cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
+                  { k: 'sectorSynergyEnabled', icon: '🏭', title: 'Sector Bonus', sub: '2×20K → +₹20K',         on: s.sectorSynergyEnabled !== false, cls: 'border-emerald-400 bg-emerald-950/55 text-emerald-100' },
+                  { k: 'chairmanPowerEnabled', icon: '🏛️', title: 'Chair Power',  sub: 'Div ₹5 vs +₹5',         on: s.chairmanPowerEnabled !== false, cls: 'border-[#E2C070] bg-amber-950/55 text-[#FFE58F]' },
+                  { k: 'macroEnabled',         icon: '📰', title: 'Market News',  sub: '1 event/round',         on: s.macroEnabled,         cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
+                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',   sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' }
                 ].map(sw => `
                   <button onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="px-2 py-1.5 rounded-xl border text-left transition-all ${sw.on ? sw.cls : 'bg-black/25 border-white/10 text-white/55'}">
                     <div class="flex items-center justify-between gap-1">
@@ -1924,7 +1881,24 @@ const UI = {
                 `).join('')}
               </div>
 
-              <!-- Side-by-side Pop-Up Editors: Zero vertical growth regardless of saved Presets count! -->
+              ${!isSimple ? `
+                ${(() => {
+                  const advCount = [s.marginEnabled, s.flashNewsEnabled, s.blindClosingBell, s.endlessMode, s.regimesEnabled, s.slippageEnabled, s.contagionEnabled, s.realTaxEnabled].filter(Boolean).length;
+                  return `
+                    <button type="button" onclick="UI.openRulesModal()" class="w-full py-1.5 px-2.5 rounded-xl bg-amber-950/75 border border-[#E2C070]/65 flex items-center justify-between text-[10px] font-extrabold text-[#FFE58F]">
+                      <span class="truncate">🔥 Advanced &amp; Volatility Rules (${advCount}/8 ON · ${(s.volatilityMult || 1.0)}× Vol)</span>
+                      <span class="text-[#FFF3CE] shrink-0">Customize ▸</span>
+                    </button>
+                  `;
+                })()}
+              ` : `
+                <button type="button" onclick="UI.setExperienceMode('complex')" class="w-full py-1.5 px-2.5 rounded-xl bg-black/25 border border-white/15 flex items-center justify-between text-[9.5px] font-bold text-white/75">
+                  <span class="truncate">🎯 Simple Mode · Heavy volatility mechanics hidden</span>
+                  <span class="text-[#E2C070] font-extrabold shrink-0">Complex ▸</span>
+                </button>
+              `}
+
+              <!-- Side-by-side Pop-Up Editors: Zero vertical growth -->
               <div class="grid grid-cols-2 gap-1">
                 <button onclick="UI.openWildDeckModal()" class="py-1.5 px-2.5 rounded-xl bg-purple-950/70 border border-purple-400/55 flex items-center justify-between text-[10px] font-extrabold text-purple-100">
                   <span class="truncate">⚡ Wilds (${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots})</span>
@@ -1934,16 +1908,6 @@ const UI = {
                   <span class="truncate">⭐ Presets (${housePresets.length})</span>
                   <span class="text-emerald-200 shrink-0">Manage ▸</span>
                 </button>
-              </div>
-
-              <!-- Single-Row Compact Volatility Bar (Rank 7 Unlock) -->
-              <div class="rounded-xl bg-black/25 border border-white/10 px-2 py-1.5 flex items-center gap-1.5">
-                <span class="text-[9px] font-extrabold text-[#E2C070] shrink-0">🎚️ Vol${curRank < 7 ? ' 🔒' : ''}</span>
-                <div class="flex-1 grid grid-cols-6 gap-1">
-                  ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map(v => `
-                    <button onclick="UI.selectVolatility(${v})" class="py-1 rounded text-[9px] font-mono-num font-bold ${(s.volatilityMult || 1.0) === v ? 'bg-[#C59B43] text-[#1C1917]' : curRank < 7 ? 'bg-black/25 text-white/30' : 'bg-white/10 text-white/75'}">${v}×</button>
-                  `).join('')}
-                </div>
               </div>
             </div>
           ` : `
@@ -2005,15 +1969,15 @@ const UI = {
           </div>
         </div>
 
-        <!-- Clean Sticky Bottom Hub Dock -->
-        <div class="setup-sticky-dock walnut-dock fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] px-3 pt-1.5 pb-2.5 z-30 shadow-2xl space-y-1.5">
-          <div class="grid grid-cols-4 gap-1">
+        <!-- Clean Static/Bounded Bottom Hub Dock (Never overlaps left col in any orientation!) -->
+        <div class="setup-sticky-dock walnut-dock w-full px-3 pt-1.5 pb-2.5 z-30 shadow-2xl space-y-1.5">
+          <div class="setup-dock-links grid grid-cols-4 gap-1">
             <button onclick="UI.openHallOfFame()" class="py-1 rounded-lg bg-white/8 hover:bg-white/15 text-[#FFF3CE] text-[9.5px] font-bold">🏆 HoF</button>
             <button onclick="UI.openBounties()" class="py-1 rounded-lg bg-white/8 hover:bg-white/15 text-emerald-200 text-[9.5px] font-bold">🎯 Bounties</button>
             <button onclick="UI.openSetupGuide()" class="py-1 rounded-lg bg-white/8 hover:bg-white/15 text-sky-200 text-[9.5px] font-bold">🎓 Guide</button>
             <button onclick="UI.shareGameInvite()" class="py-1 rounded-lg bg-white/8 hover:bg-white/15 text-amber-200 text-[9.5px] font-bold">📤 Share</button>
           </div>
-          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="btn-brass relative overflow-hidden w-full py-2.5 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
+          <button onclick="UI.startNewGame()" ${!validCount ? 'disabled' : ''} class="setup-dock-play btn-brass relative overflow-hidden w-full py-2.5 rounded-xl font-extrabold text-sm uppercase tracking-wide disabled:opacity-40">
             ${validCount ? this.iosTapticOverlay() : ''}
             ${validCount ? `▶ PLAY (${s.selectedCompanies.length} STOCKS)` : `Select 6 or 8 Stocks (${s.selectedCompanies.length})`}
           </button>
@@ -3363,7 +3327,7 @@ const UI = {
     `;
   },
 
-  // --- M3: ENDGAME SCREEN WITH SHAREABLE "DALAL STREET GAZETTE" SCORECARD ---
+  // --- M3 + v5.10a: ZERO-CLUTTER TABBED ENDGAME (2-COL ON DESKTOP/TABLET, 3-TAB ON MOBILE) ---
   renderEndgameScreen() {
     const s = engine.state;
     const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
@@ -3380,194 +3344,176 @@ const UI = {
     const isMogulRank = StorageManager.isRankUnlocked(10);
     const prestigeNum = StorageManager.loadProgression().prestige || 0;
     const cup = this.endgameCupUpdate;
+    const tab = this.endgameTab || 'scorecard';
+    const chr = engine.buildEndgameChronicle();
 
-    return `
-      <div class="flex-1 px-4 py-5 overflow-y-auto animate-fade-in space-y-4">
-        <div class="text-center">
-          <div class="text-4xl">${humanRank === 1 ? '🏆' : '📰'}</div>
-          <div class="text-[10px] uppercase tracking-widest text-[#E2C070] font-bold mt-1">
-            ${s.config.isDaily ? `Daily Market · ${formatDailyDateLabel(s.config.dailyDate)}` : 'Dalal Street Tycoon'}
+    const scorecardHTML = `
+      <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43] shadow-2xl">
+        <div class="border-b-2 border-stone-900/20 pb-1.5 flex items-center justify-between">
+          <div>
+            <div class="text-[8.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Official Scorecard</div>
+            <h2 class="font-serif-heritage text-lg font-extrabold text-[#1C1917] leading-tight">Dalal Street Gazette</h2>
+            ${prestigeNum > 0
+              ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 via-[#E2C070] to-amber-500 text-[#1C1917] text-[8.5px] font-black uppercase tracking-wider">🌟 Prestige ★${prestigeNum}</span>`
+              : isMogulRank
+                ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-[#C59B43] to-[#F2D68B] text-[#1C1917] text-[8.5px] font-black uppercase tracking-wider">👑 Golden Mogul Seal</span>`
+                : ''}
           </div>
-          <h1 class="font-serif-heritage text-3xl font-extrabold text-[#F7F2E7] mt-0.5">${winner.name}</h1>
-          <div class="font-mono-num text-xl font-extrabold text-[#E2C070] mt-0.5">${formatINR(engine.getPlayerNetWorth(winner))}</div>
+          <span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#E2C070] text-[10px] font-mono-num font-extrabold">
+            #${humanRank}/${s.players.length}
+          </span>
         </div>
 
-        <!-- Shareable Dalal Street Gazette Scorecard -->
-        <div class="ledger-paper rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl">
-          <div class="border-b-2 border-stone-900/20 pb-2 flex items-center justify-between">
-            <div>
-              <div class="text-[8.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">Official Scorecard</div>
-              <h2 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
-              ${prestigeNum > 0
-                ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 via-[#E2C070] to-amber-500 text-[#1C1917] text-[8.5px] font-black uppercase tracking-wider">🌟 Prestige ★${prestigeNum} · Mogul Seal</span>`
-                : isMogulRank
-                  ? `<span class="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-gradient-to-r from-[#C59B43] to-[#F2D68B] text-[#1C1917] text-[8.5px] font-black uppercase tracking-wider">👑 Golden Mogul Seal</span>`
-                  : ''}
-            </div>
-            <span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#E2C070] text-[10px] font-mono-num font-extrabold">
-              #${humanRank}/${s.players.length}
-            </span>
+        <div class="mt-2 grid grid-cols-2 gap-1.5 font-mono-num text-xs">
+          <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+            <div class="text-[8.5px] uppercase text-stone-500 font-bold">Your Net Worth</div>
+            <div class="text-sm font-extrabold text-[#194737]">${formatINR(humanNw, true)}</div>
           </div>
-
-          <div class="mt-2.5 grid grid-cols-2 gap-1.5 font-mono-num text-xs">
+          <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
+            <div class="text-[8.5px] uppercase text-stone-500 font-bold">Match ROI</div>
+            <div class="text-sm font-extrabold ${humanRoi >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${humanRoi >= 0 ? '+' : ''}${humanRoi.toFixed(1)}%</div>
+          </div>
+          ${m.bestRoundWindfall?.gain > 0 ? `
             <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
-              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Your Net Worth</div>
-              <div class="text-sm font-extrabold text-[#194737]">${formatINR(humanNw, true)}</div>
+              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Best Round (P${m.bestRoundWindfall.period})</div>
+              <div class="text-xs font-extrabold text-emerald-700">+${formatINR(m.bestRoundWindfall.gain, true)}</div>
             </div>
+          ` : ''}
+          ${m.bestMultiBagger?.pct > 0 ? `
             <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
-              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Match ROI</div>
-              <div class="text-sm font-extrabold ${humanRoi >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${humanRoi >= 0 ? '+' : ''}${humanRoi.toFixed(1)}%</div>
-            </div>
-            ${m.bestRoundWindfall?.gain > 0 ? `
-              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
-                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Best Round (P${m.bestRoundWindfall.period})</div>
-                <div class="text-xs font-extrabold text-emerald-700">+${formatINR(m.bestRoundWindfall.gain, true)}</div>
-              </div>
-            ` : ''}
-            ${m.bestMultiBagger?.pct > 0 ? `
-              <div class="p-2 rounded-lg bg-white/80 border border-stone-900/10">
-                <div class="text-[8.5px] uppercase text-stone-500 font-bold">Top Multi-Bagger</div>
-                <div class="text-xs font-extrabold text-[#1C1917] truncate">${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%</div>
-              </div>
-            ` : ''}
-          </div>
-
-          ${turningPoint ? `
-            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-stone-900/8 border border-stone-900/15 text-[10px] font-bold text-[#1C1917]">
-              📰 <b>Turning Point:</b> ${turningPoint.headline}
+              <div class="text-[8.5px] uppercase text-stone-500 font-bold">Top Multi-Bagger</div>
+              <div class="text-xs font-extrabold text-[#1C1917] truncate">${m.bestMultiBagger.companyName} +${m.bestMultiBagger.pct}%</div>
             </div>
           ` : ''}
-
-          ${mvpTrade ? `
-            <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-600/35 text-[10px] font-bold text-emerald-950">
-              🏅 <b>MVP Trade:</b> ${mvpTrade.companyName} (${formatShares(mvpTrade.qty)} · ₹${mvpTrade.entryPrice} → ₹${mvpTrade.exitPrice}) <span class="font-mono-num text-emerald-700">+${formatINR(mvpTrade.profit, true)}</span>
-            </div>
-          ` : ''}
-
-          ${this.endgameBossRead ? `
-            <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950 text-purple-100 border border-purple-400/50 text-[10px] font-bold">
-              ${this.endgameBossRead}
-            </div>
-          ` : ''}
-
-          ${cup ? `
-            <div class="mt-2 p-2.5 rounded-xl bg-gradient-to-r from-purple-950 to-indigo-950 text-white border border-[#E2C070]/70 space-y-1.5">
-              <div class="flex items-center justify-between text-xs font-extrabold">
-                <span>🏅 House Cup · ${cup.completed ? 'FINAL CHAMPION' : `Match ${cup.matchesPlayed}/${cup.totalMatches} Done`}</span>
-                <span class="text-[#FFE58F] font-mono-num">${cup.standings[0].icon} ${cup.standings[0].name} (${cup.standings[0].points} pts)</span>
-              </div>
-              <div class="flex gap-1.5">
-                ${!cup.completed ? `<button onclick="UI.launchNextHouseCupMatch()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">Play Match ${cup.matchesPlayed + 1}/3 →</button>` : `<button onclick="UI.openHouseCup()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">🏆 View Cup Trophy →</button>`}
-              </div>
-            </div>
-          ` : ''}
-
-          ${this.endgameRecordsBroken.length > 0 ? `
-            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-500/60 text-[10.5px] font-bold text-amber-950">
-              🏅 New Record${this.endgameRecordsBroken.length > 1 ? 's' : ''}: ${this.endgameRecordsBroken.join(' · ')}
-            </div>
-          ` : ''}
-
-          ${unlockedNow.length > 0 ? `
-            <div class="mt-2 flex flex-wrap gap-1">
-              ${unlockedNow.map(b => `<span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#FFF3CE] text-[9.5px] font-extrabold">${b.icon} ${b.title}</span>`).join('')}
-            </div>
-          ` : ''}
-
-          ${this.endgameProgression ? `
-            <div class="mt-2.5 p-2.5 rounded-xl bg-gradient-to-r from-[#194737]/12 to-[#C59B43]/18 border border-[#C59B43]/60 space-y-1.5">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-extrabold text-[#1C1917]">${this.endgameProgression.rankObj.icon} Rank ${this.endgameProgression.afterRank} · ${this.endgameProgression.rankObj.title}</span>
-                <span class="font-mono-num font-extrabold text-emerald-800">+${this.endgameProgression.earnedXp} XP</span>
-              </div>
-              ${this.endgameProgression.leveledUp ? `
-                <div class="px-2 py-1 rounded-lg bg-[#194737] text-[#FFE58F] text-[10.5px] font-extrabold">
-                  🎉 RANK UP! Promoted to ${this.endgameProgression.rankObj.title}!
-                  ${this.endgameProgression.newlyUnlockedThemes.length > 0 ? ` · Unlocked 🎨 ${this.endgameProgression.newlyUnlockedThemes.map(t => t.name).join(', ')}!` : ''}
-                </div>
-              ` : ''}
-              ${this.endgameProgression.ascensionUnlocked ? `
-                <div class="px-2 py-1 rounded-lg bg-rose-900 text-rose-50 text-[10.5px] font-extrabold">
-                  🔥 ASCENSION UNLOCKED: Tier A${this.endgameProgression.ascensionUnlocked} (${(ASCENSION_LEVELS[this.endgameProgression.ascensionUnlocked] || {}).title || ''})!
-                </div>
-              ` : ''}
-              ${s.mandateAwarded ? `
-                <div class="px-2 py-1 rounded-lg ${s.mandateAwarded.cleared ? 'bg-emerald-800 text-emerald-50' : 'bg-stone-900/10 text-stone-700'} text-[10px] font-extrabold">
-                  ${s.mandateAwarded.icon} Secret Mandate (${s.mandateAwarded.title}): ${s.mandateAwarded.cleared ? `CLEARED +${formatINR(s.mandateAwarded.bonus, true)}!` : 'Missed'}
-                </div>
-              ` : ''}
-              ${this.endgameProgression.completedBounties.length > 0 ? `
-                <div class="text-[10.5px] font-bold text-emerald-900">
-                  🎯 Bounties Cleared: ${this.endgameProgression.completedBounties.map(b => `${b.icon} ${b.title} (+${b.xp} XP)`).join(' · ')}
-                </div>
-              ` : ''}
-              ${this.endgameProgression.campaignClearedStage ? `
-                <div class="px-2 py-1.5 rounded-lg bg-purple-900 text-purple-50 text-[10.5px] font-extrabold flex items-center justify-between gap-2">
-                  <span>🏆 Stage ${this.endgameProgression.campaignClearedStage.id} Cleared!${this.endgameProgression.campaignClearedStage.firstClear ? ` (+${this.endgameProgression.campaignClearedStage.xpReward} XP)` : ''}</span>
-                  ${this.endgameProgression.campaignClearedStage.id < 8 ? `<button onclick="UI.startCampaignStage(${this.endgameProgression.campaignClearedStage.id + 1})" class="px-2 py-0.5 rounded bg-[#E2C070] text-[#1C1917] text-[9.5px] font-extrabold">Stage ${this.endgameProgression.campaignClearedStage.id + 1} →</button>` : ''}
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-
-          <div class="mt-3 space-y-1.5">
-            <button onclick="UI.shareGazetteImage()" class="w-full py-2.5 rounded-xl bg-[#25D366] hover:brightness-105 text-[#0B2A15] font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5">
-              ${this.shareStatus || '📸 Share Scorecard Image (WhatsApp)'}
-            </button>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button onclick="UI.downloadGazetteImage()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[11px]">
-                💾 Save PNG
-              </button>
-              <button onclick="UI.copyGazetteScorecard()" class="py-2 rounded-xl bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[11px]">
-                ${this.copyStatus || '📋 Copy Text'}
-              </button>
-            </div>
-            <button onclick="UI.shareSeededChallenge()" class="w-full py-2 rounded-xl bg-[#194737] text-[#FFE58F] border border-[#C59B43]/60 font-extrabold text-[11px]">
-              ${this.challengeStatus || `🔗 Challenge Friend (Same Seed: ${s.config.seedStr || 'SE'})`}
-            </button>
-          </div>
         </div>
 
-        <!-- 📰 Offline Closing Bell Newsroom Chronicle (v5.10) -->
-        ${(() => {
-          const chr = engine.buildEndgameChronicle();
-          if (!chr || !chr.headline) return '';
-          return `
-            <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg space-y-2">
-              <div class="flex items-start justify-between gap-2 border-b border-stone-900/15 pb-1.5">
-                <div>
-                  <div class="text-[8.5px] uppercase tracking-[0.22em] font-black text-[#9A6E1C]">📰 Closing Bell Chronicle · AI Desk Summary</div>
-                  <h3 class="font-serif-heritage text-sm font-extrabold text-[#1C1917] leading-snug mt-0.5">${chr.headline}</h3>
-                </div>
-                <button type="button" onclick="UI.copyEndgameChronicle()" class="px-2 py-1 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 text-[9.5px] font-extrabold text-[#1C1917] shrink-0">${this.chronicleCopyStatus || '📋 Copy'}</button>
-              </div>
-              <div class="space-y-1.5 text-[11px] leading-relaxed text-stone-800">
-                ${chr.paragraphs.map(par => `<p>${par}</p>`).join('')}
-              </div>
-            </div>
-          `;
-        })()}
+        ${turningPoint ? `
+          <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-stone-900/8 border border-stone-900/15 text-[10px] font-bold text-[#1C1917]">
+            📰 <b>Turning Point:</b> ${turningPoint.headline}
+          </div>
+        ` : ''}
 
-        <!-- 📽️ Animated Net-Worth Race & Line-Graph Replay (v5.10) -->
+        ${mvpTrade ? `
+          <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-600/35 text-[10px] font-bold text-emerald-950">
+            🏅 <b>MVP Trade:</b> ${mvpTrade.companyName} (${formatShares(mvpTrade.qty)} · ₹${mvpTrade.entryPrice} → ₹${mvpTrade.exitPrice}) <span class="font-mono-num text-emerald-700">+${formatINR(mvpTrade.profit, true)}</span>
+          </div>
+        ` : ''}
+
+        ${this.endgameBossRead ? `
+          <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950 text-purple-100 border border-purple-400/50 text-[10px] font-bold">
+            ${this.endgameBossRead}
+          </div>
+        ` : ''}
+
+        ${cup ? `
+          <div class="mt-2 p-2.5 rounded-xl bg-gradient-to-r from-purple-950 to-indigo-950 text-white border border-[#E2C070]/70 space-y-1.5">
+            <div class="flex items-center justify-between text-xs font-extrabold">
+              <span>🏅 House Cup · ${cup.completed ? 'FINAL CHAMPION' : `Match ${cup.matchesPlayed}/${cup.totalMatches} Done`}</span>
+              <span class="text-[#FFE58F] font-mono-num">${cup.standings[0].icon} ${cup.standings[0].name} (${cup.standings[0].points} pts)</span>
+            </div>
+            <div class="flex gap-1.5">
+              ${!cup.completed ? `<button onclick="UI.launchNextHouseCupMatch()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">Play Match ${cup.matchesPlayed + 1}/3 →</button>` : `<button onclick="UI.openHouseCup()" class="btn-brass flex-1 py-1.5 rounded-lg text-[10.5px] font-extrabold uppercase">🏆 View Cup Trophy →</button>`}
+            </div>
+          </div>
+        ` : ''}
+
+        ${this.endgameRecordsBroken.length > 0 ? `
+          <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-500/60 text-[10px] font-bold text-amber-950">
+            🏅 New Record${this.endgameRecordsBroken.length > 1 ? 's' : ''}: ${this.endgameRecordsBroken.join(' · ')}
+          </div>
+        ` : ''}
+
+        ${unlockedNow.length > 0 ? `
+          <div class="mt-1.5 flex flex-wrap gap-1">
+            ${unlockedNow.map(b => `<span class="px-2 py-0.5 rounded-full bg-[#194737] text-[#FFF3CE] text-[9.5px] font-extrabold">${b.icon} ${b.title}</span>`).join('')}
+          </div>
+        ` : ''}
+
+        ${this.endgameProgression ? `
+          <div class="mt-2 p-2 rounded-xl bg-gradient-to-r from-[#194737]/12 to-[#C59B43]/18 border border-[#C59B43]/60 space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-extrabold text-[#1C1917]">${this.endgameProgression.rankObj.icon} Rank ${this.endgameProgression.afterRank} · ${this.endgameProgression.rankObj.title}</span>
+              <span class="font-mono-num font-extrabold text-emerald-800">+${this.endgameProgression.earnedXp} XP</span>
+            </div>
+            ${this.endgameProgression.leveledUp ? `
+              <div class="px-2 py-1 rounded-lg bg-[#194737] text-[#FFE58F] text-[10px] font-extrabold">
+                🎉 RANK UP! Promoted to ${this.endgameProgression.rankObj.title}!
+                ${this.endgameProgression.newlyUnlockedThemes.length > 0 ? ` · Unlocked 🎨 ${this.endgameProgression.newlyUnlockedThemes.map(t => t.name).join(', ')}!` : ''}
+              </div>
+            ` : ''}
+            ${this.endgameProgression.ascensionUnlocked ? `
+              <div class="px-2 py-1 rounded-lg bg-rose-900 text-rose-50 text-[10px] font-extrabold">
+                🔥 ASCENSION UNLOCKED: Tier A${this.endgameProgression.ascensionUnlocked} (${(ASCENSION_LEVELS[this.endgameProgression.ascensionUnlocked] || {}).title || ''})!
+              </div>
+            ` : ''}
+            ${s.mandateAwarded ? `
+              <div class="px-2 py-1 rounded-lg ${s.mandateAwarded.cleared ? 'bg-emerald-800 text-emerald-50' : 'bg-stone-900/10 text-stone-700'} text-[10px] font-extrabold">
+                ${s.mandateAwarded.icon} Secret Mandate (${s.mandateAwarded.title}): ${s.mandateAwarded.cleared ? `CLEARED +${formatINR(s.mandateAwarded.bonus, true)}!` : 'Missed'}
+              </div>
+            ` : ''}
+            ${this.endgameProgression.completedBounties.length > 0 ? `
+              <div class="text-[10px] font-bold text-emerald-900">
+                🎯 Daily Bounties: ${this.endgameProgression.completedBounties.map(b => `${b.icon} ${b.title} (+${b.xp} XP)`).join(' · ')}
+              </div>
+            ` : ''}
+            ${this.endgameProgression.campaignClearedStage ? `
+              <div class="px-2 py-1 rounded-lg bg-purple-900 text-purple-50 text-[10px] font-extrabold flex items-center justify-between gap-2">
+                <span>🏆 Stage ${this.endgameProgression.campaignClearedStage.id} Cleared!${this.endgameProgression.campaignClearedStage.firstClear ? ` (+${this.endgameProgression.campaignClearedStage.xpReward} XP)` : ''}</span>
+                ${this.endgameProgression.campaignClearedStage.id < 8 ? `<button onclick="UI.startCampaignStage(${this.endgameProgression.campaignClearedStage.id + 1})" class="px-2 py-0.5 rounded bg-[#E2C070] text-[#1C1917] text-[9.5px] font-extrabold">Stage ${this.endgameProgression.campaignClearedStage.id + 1} →</button>` : ''}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <div class="mt-2.5 space-y-1.5">
+          <button onclick="UI.shareGazetteImage()" class="w-full py-2 rounded-xl bg-[#25D366] hover:brightness-105 text-[#0B2A15] font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5">
+            ${this.shareStatus || '📸 Share Scorecard Image (WhatsApp)'}
+          </button>
+          <div class="grid grid-cols-3 gap-1">
+            <button onclick="UI.downloadGazetteImage()" class="py-1.5 rounded-lg bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[10px]">💾 PNG</button>
+            <button onclick="UI.copyGazetteScorecard()" class="py-1.5 rounded-lg bg-stone-900/12 hover:bg-stone-900/20 text-[#1C1917] font-extrabold text-[10px]">${this.copyStatus || '📋 Copy'}</button>
+            <button onclick="UI.shareSeededChallenge()" class="py-1.5 rounded-lg bg-[#194737] text-[#FFE58F] font-extrabold text-[10px] truncate">${this.challengeStatus || '🔗 Challenge'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const replayHTML = `
+      <div class="space-y-2.5">
         ${this.renderNetWorthRaceCard()}
+        ${(chr && chr.headline) ? `
+          <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg space-y-1.5">
+            <div class="flex items-start justify-between gap-2 border-b border-stone-900/15 pb-1.5">
+              <div>
+                <div class="text-[8.5px] uppercase tracking-[0.22em] font-black text-[#9A6E1C]">📰 Closing Bell Chronicle · Desk Summary</div>
+                <h3 class="font-serif-heritage text-sm font-extrabold text-[#1C1917] leading-snug mt-0.5">${chr.headline}</h3>
+              </div>
+              <button type="button" onclick="UI.copyEndgameChronicle()" class="px-2 py-1 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 text-[9.5px] font-extrabold text-[#1C1917] shrink-0">${this.chronicleCopyStatus || '📋 Copy'}</button>
+            </div>
+            <div class="space-y-1.5 text-[11px] leading-relaxed text-stone-800">
+              ${chr.paragraphs.map(par => `<p>${par}</p>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
 
+    const standingsHTML = `
+      <div class="space-y-2.5">
         ${awards.length > 0 ? `
-          <!-- v5.6b Awards Ceremony (Superlatives) -->
-          <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg">
-            <div class="text-[9.5px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C] mb-2">🏅 Awards Ceremony</div>
+          <div class="ledger-paper rounded-2xl p-3 pl-7 border-2 border-[#C59B43]/85 shadow-lg">
+            <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C] mb-1.5">🏅 Awards Ceremony</div>
             <div class="grid grid-cols-2 gap-1.5">
               ${awards.map(aw => `
                 <div class="p-2 rounded-xl bg-white/85 border border-stone-900/12">
-                  <div class="text-[10px] font-extrabold text-[#9A6E1C] truncate">${aw.icon} ${aw.title}</div>
+                  <div class="text-[9.5px] font-extrabold text-[#9A6E1C] truncate">${aw.icon} ${aw.title}</div>
                   <div class="text-xs font-extrabold text-[#1C1917] truncate mt-0.5">${aw.playerIcon} ${aw.playerName}</div>
-                  <div class="text-[9.5px] font-mono-num text-stone-600 truncate">${aw.detail}</div>
+                  <div class="text-[9px] font-mono-num text-stone-600 truncate">${aw.detail}</div>
                 </div>
               `).join('')}
             </div>
           </div>
         ` : ''}
-
-        <!-- Standings (Tap any rival for ⚖️ Side-by-Side Compare) -->
         <div class="space-y-1.5">
           <div class="text-[9.5px] uppercase tracking-wider font-extrabold text-[#E2C070]/85 px-1">⚖️ Tap any rival to compare match stats</div>
           ${ranked.map((p, i) => `
@@ -3580,16 +3526,70 @@ const UI = {
             </button>
           `).join('')}
         </div>
+      </div>
+    `;
 
-        <div class="space-y-1.5 pb-4">
-          <button onclick="UI.quickRematchShuffled()" class="btn-brass w-full py-2.5 rounded-xl font-extrabold text-xs uppercase shadow-lg">
-            🎲 Quick Rematch (Shuffled Bots & Fresh Stocks) →
-          </button>
-          <div class="grid grid-cols-4 gap-1.5">
-            <button onclick="UI.openHallOfFame()" class="py-2.5 rounded-xl bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] font-extrabold text-[10.5px]">🏆 HoF</button>
-            <button onclick="UI.openAnalytics()" class="py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold text-[10.5px]">📈 ROI</button>
-            <button onclick="UI.openShareSheet()" class="py-2.5 rounded-xl bg-[#F7F2E7] text-[#1C1917] font-extrabold text-[10.5px]">📋 Sheet</button>
-            <button onclick="UI.resetToSetup()" class="py-2.5 rounded-xl bg-white/15 text-white font-extrabold text-[10.5px] uppercase">Lobby</button>
+    return `
+      <div class="endgame-outer flex-1 flex flex-col min-h-0 animate-fade-in">
+        <!-- Compact Winner Header -->
+        <div class="endgame-hero px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-2 border-b border-white/10">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-2xl shrink-0">${humanRank === 1 ? '🏆' : '📰'}</span>
+            <div class="min-w-0">
+              <div class="text-[8.5px] uppercase tracking-widest text-[#E2C070] font-bold truncate">
+                ${s.config.isDaily ? `Daily · ${formatDailyDateLabel(s.config.dailyDate)}` : 'Dalal Street Tycoon'}
+              </div>
+              <h1 class="font-serif-heritage text-lg font-extrabold text-[#F7F2E7] leading-tight truncate">${winner.name}</h1>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="font-mono-num text-base font-extrabold text-[#E2C070] leading-tight">${formatINR(engine.getPlayerNetWorth(winner), true)}</div>
+            <div class="text-[9px] font-mono-num text-white/70">You #${humanRank}/${s.players.length}</div>
+          </div>
+        </div>
+
+        <!-- Mobile / Compact 3-Tab Switcher (Hidden on >=900px 2-Col Desktop Dashboard) -->
+        <div class="endgame-mobile-tabs px-3 pt-2 pb-1">
+          <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/35 border border-white/15">
+            <button type="button" onclick="UI.setEndgameTab('scorecard')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${tab === 'scorecard' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">📰 Scorecard</button>
+            <button type="button" onclick="UI.setEndgameTab('replay')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${tab === 'replay' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">📈 Replay</button>
+            <button type="button" onclick="UI.setEndgameTab('standings')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${tab === 'standings' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">🏆 Ranks</button>
+          </div>
+        </div>
+
+        <!-- Responsive Content Grid (1-Pane Tabbed on Mobile · 2-Column Split on Tablet/Desktop >=900px) -->
+        <div class="endgame-body flex-1 min-h-0 overflow-y-auto px-3 py-2">
+          <div class="endgame-grid">
+            <div class="endgame-col-score ${tab === 'scorecard' ? 'is-tab-active' : ''}">
+              ${scorecardHTML}
+            </div>
+            <div class="endgame-col-right">
+              <div class="endgame-desktop-tabs grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/35 border border-white/15 mb-2">
+                <button type="button" onclick="UI.setEndgameTab('replay')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${tab !== 'standings' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">📈 Replay &amp; Chronicle</button>
+                <button type="button" onclick="UI.setEndgameTab('standings')" class="py-1.5 rounded-lg text-[10.5px] font-extrabold ${tab === 'standings' ? 'bg-[#C59B43] text-[#1C1917] shadow' : 'text-white/75'}">🏆 Awards &amp; Standings</button>
+              </div>
+              <div class="endgame-pane-replay ${tab === 'replay' ? 'is-tab-active' : ''} ${tab !== 'standings' ? 'is-desk-active' : ''}">
+                ${replayHTML}
+              </div>
+              <div class="endgame-pane-standings ${tab === 'standings' ? 'is-tab-active is-desk-active' : ''}">
+                ${standingsHTML}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pinned Bottom Rematch Dock -->
+        <div class="endgame-dock walnut-dock px-3 pt-1.5 pb-2.5 space-y-1.5">
+          <div class="endgame-dock-inner space-y-1.5">
+            <button onclick="UI.quickRematchShuffled()" class="endgame-rematch-btn btn-brass w-full py-2 rounded-xl font-extrabold text-xs uppercase shadow-lg">
+              🎲 Quick Rematch (Shuffled Bots &amp; Fresh Stocks) →
+            </button>
+            <div class="endgame-dock-links grid grid-cols-4 gap-1.5">
+              <button onclick="UI.openHallOfFame()" class="py-1.5 rounded-xl bg-[#C59B43]/25 border border-[#C59B43]/55 text-[#FFF3CE] font-extrabold text-[10px]">🏆 HoF</button>
+              <button onclick="UI.openAnalytics()" class="py-1.5 rounded-xl bg-emerald-700 text-white font-extrabold text-[10px]">📈 ROI</button>
+              <button onclick="UI.openShareSheet()" class="py-1.5 rounded-xl bg-[#F7F2E7] text-[#1C1917] font-extrabold text-[10px]">📋 Sheet</button>
+              <button onclick="UI.resetToSetup()" class="py-1.5 rounded-xl bg-white/15 text-white font-extrabold text-[10px] uppercase">Lobby</button>
+            </div>
           </div>
         </div>
       </div>
@@ -4703,6 +4703,20 @@ const UI = {
           <div class="settings-grid">
             <div class="settings-col-l space-y-2.5">
           <div>
+            <div class="text-[9.5px] uppercase font-extrabold text-stone-600 mb-1">🎛️ Gameplay Complexity Mode</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="UI.setExperienceMode('simple')" class="py-1.5 px-2 rounded-lg text-left border ${this.experienceMode === 'simple' ? 'bg-[#194737] text-white border-[#194737] shadow' : 'bg-white text-stone-800 border-stone-900/15'}">
+                <div class="text-[10.5px] font-extrabold">🎯 Simple</div>
+                <div class="text-[8.5px] opacity-80 leading-tight">Classic core rules only</div>
+              </button>
+              <button onclick="UI.setExperienceMode('complex')" class="py-1.5 px-2 rounded-lg text-left border ${this.experienceMode === 'complex' ? 'bg-[#1C1917] text-[#FFE58F] border-[#C59B43] shadow' : 'bg-white text-stone-800 border-stone-900/15'}">
+                <div class="text-[10.5px] font-extrabold">🔥 Complex</div>
+                <div class="text-[8.5px] opacity-80 leading-tight">Personas·Cycles·Ascend</div>
+              </button>
+            </div>
+          </div>
+
+          <div>
             <div class="text-[9.5px] uppercase font-extrabold text-stone-600 mb-1.5">🎨 Table Felt Theme (6)</div>
             <div class="grid grid-cols-3 gap-1.5">
               ${Object.values(THEMES).map(th => {
@@ -4791,6 +4805,243 @@ const UI = {
   },
 
   // --- v5.8b: COMPACT BOUNTIES & CAREER RANK MODAL ---
+  // --- v5.10a: ZERO-CLUTTER PLAY INTEL CHIP STRIP + POP-UP MODALS ---
+  renderPlayIntelStrip(viewer) {
+    const s = engine.state;
+    if (!s) return '';
+    const chips = [];
+    if (s.config.endlessMode) {
+      const wave = Math.floor((s.period - 1) / 5) + 1;
+      chips.push({ cls: 'bg-indigo-950/90 border-indigo-400/50 text-indigo-100', label: `♾️ W${wave} · ${formatINR(engine.getPlayerNetWorth(viewer), true)}/5Cr` });
+    } else if (s.config.campaignStageId) {
+      chips.push({ cls: 'bg-purple-950/90 border-purple-400/50 text-purple-100', label: `🏆 Stage ${s.config.campaignStageId}/8` });
+    } else if (s.config.houseCupMatch) {
+      chips.push({ cls: 'bg-indigo-950/90 border-indigo-400/50 text-indigo-100', label: `🏅 Cup M${s.config.houseCupMatch}/3` });
+    }
+    if (s.currentFlashNews) {
+      const d = s.currentFlashNews.delta;
+      chips.push({ cls: 'bg-rose-950/95 border-rose-400/70 text-rose-100', label: `📣 ${s.currentFlashNews.companyId} ${d > 0 ? '+' : ''}₹${d}` });
+    }
+    if (s.currentRegime) {
+      chips.push({ cls: 'bg-slate-900/90 border-sky-400/50 text-sky-100', label: `${s.currentRegime.icon} ${s.currentRegime.title}` });
+    }
+    if (s.config.macroEnabled && s.currentMacro) {
+      chips.push({ cls: 'bg-amber-950/90 border-[#E2C070]/55 text-[#FFE596]', label: `📰 ${s.currentMacro.title}` });
+    }
+    if (s.secretMandateId && MATCH_MANDATE_MAP[s.secretMandateId]) {
+      const mDef = MATCH_MANDATE_MAP[s.secretMandateId];
+      chips.push({ cls: 'bg-emerald-950/90 border-emerald-400/45 text-emerald-100', label: `🎯 ${mDef.title}` });
+    }
+    if ((s.config.ascensionLevel || 0) > 0) {
+      chips.push({ cls: 'bg-rose-950/90 border-rose-400/55 text-rose-200', label: `🔥 A${s.config.ascensionLevel}` });
+    }
+    if (engine.isBlindBellActive()) {
+      chips.push({ cls: 'bg-zinc-950/95 border-amber-400/50 text-amber-200', label: `🔕 Blind Bell` });
+    }
+    if (chips.length === 0) return '';
+    return `
+      <div class="play-banner play-intel-strip px-2 py-1 bg-black/35 border-b border-white/10 flex items-center gap-1 overflow-x-auto">
+        ${chips.map(ch => `
+          <button type="button" onclick="UI.openFloorIntel()" class="shrink-0 px-2 py-0.5 rounded-full border text-[9px] font-extrabold leading-tight ${ch.cls}">${ch.label}</button>
+        `).join('')}
+        <button type="button" onclick="UI.openFloorIntel()" class="shrink-0 ml-auto px-1.5 py-0.5 rounded bg-white/10 text-[8.5px] font-extrabold text-[#E2C070]">Intel ▸</button>
+      </div>
+    `;
+  },
+
+  renderFloorIntelModal() {
+    const s = engine.state;
+    if (!s) return '';
+    const viewer = this.getViewer();
+    const mandate = s.secretMandateId ? MATCH_MANDATE_MAP[s.secretMandateId] : null;
+    const mandateLive = (mandate && viewer) ? !!mandate.check(s, viewer, engine) : false;
+    const curAsc = Number(s.config.ascensionLevel) || 0;
+    const arch = BROKER_ARCHETYPE_MAP[viewer?.archetypeId || 'classic'] || BROKER_ARCHETYPE_MAP.classic;
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/80 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeFloorIntel()">
+        <div class="ledger-paper w-full max-w-[420px] max-h-[84dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Period ${s.period} Live Conditions</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">📡 Floor Intel &amp; Active Rules</h3>
+            </div>
+            <button onclick="UI.closeFloorIntel()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          ${s.currentRegime ? `
+            <div class="p-2.5 rounded-xl bg-slate-900 text-sky-100 border border-sky-400/50 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-sky-300">🌊 Multi-Round Market Cycle (${(s.regimeRoundsLeft || 0) + 1} rnd left)</div>
+              <div class="text-xs font-extrabold">${s.currentRegime.icon} ${s.currentRegime.title}</div>
+              <div class="text-[10.5px] opacity-90">${s.currentRegime.desc}</div>
+            </div>
+          ` : ''}
+
+          ${s.config.macroEnabled && s.currentMacro ? `
+            <div class="p-2.5 rounded-xl bg-amber-100 border border-amber-500/60 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-amber-900">📰 Period ${s.period} Macro Headline</div>
+              <div class="text-xs font-extrabold text-[#1C1917]">${s.currentMacro.icon} ${s.currentMacro.title}</div>
+              <div class="text-[10.5px] font-mono-num font-bold text-amber-950">${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)}</div>
+            </div>
+          ` : ''}
+
+          ${s.currentFlashNews ? `
+            <div class="p-2.5 rounded-xl bg-rose-100 border border-rose-500/70 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-rose-900">📣 Breaking Flash News</div>
+              <div class="text-xs font-extrabold text-rose-950">${s.currentFlashNews.icon} ${s.currentFlashNews.title} (${s.currentFlashNews.delta > 0 ? '+' : ''}₹${s.currentFlashNews.delta})</div>
+            </div>
+          ` : ''}
+
+          ${mandate ? `
+            <div class="p-2.5 rounded-xl ${mandateLive ? 'bg-emerald-100 border-emerald-500' : 'bg-white/90 border-[#C59B43]/60'} border space-y-0.5">
+              <div class="flex items-center justify-between text-[9px] uppercase font-extrabold">
+                <span class="text-[#194737]">🎯 Secret Match Mandate</span>
+                <span class="font-mono-num ${mandateLive ? 'text-emerald-800' : 'text-amber-800'}">${mandateLive ? '✓ ON TRACK' : `+${formatINR(mandate.bonus, true)}`}</span>
+              </div>
+              <div class="text-xs font-extrabold text-[#1C1917]">${mandate.icon} ${mandate.title}</div>
+              <div class="text-[10.5px] text-stone-700">${mandate.desc}</div>
+            </div>
+          ` : ''}
+
+          ${arch.id !== 'classic' ? `
+            <div class="p-2 rounded-xl bg-white/85 border border-stone-900/15 text-[10.5px]">
+              <b>${arch.icon} Persona (${arch.name}):</b> ${arch.perk} <span class="text-rose-800">· ${arch.drawback}</span>
+            </div>
+          ` : ''}
+
+          ${curAsc > 0 ? `
+            <div class="p-2.5 rounded-xl bg-rose-950 text-rose-50 border border-rose-400/50 space-y-1">
+              <div class="text-[9px] uppercase font-extrabold text-rose-300">🔥 Active Ascension Constraints (A1–A${curAsc})</div>
+              ${ASCENSION_LEVELS.slice(1, curAsc + 1).map(a => `<div class="text-[10px]"><b>${a.short}:</b> ${a.title} — ${a.desc}</div>`).join('')}
+            </div>
+          ` : ''}
+
+          <div class="flex flex-wrap gap-1 pt-1 border-t border-stone-900/15 text-[9.5px] font-bold">
+            ${s.config.slippageEnabled ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950">⚖️ Slippage ±₹5</span>` : ''}
+            ${s.config.contagionEnabled ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-950">🦠 Sector Contagion</span>` : ''}
+            ${s.config.realTaxEnabled ? `<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-950">🧾 2% STT &amp; Escalating Debt</span>` : ''}
+            ${s.config.marginEnabled ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-950">🏦 Bank Margin</span>` : ''}
+            ${engine.isBlindBellActive() ? `<span class="px-2 py-0.5 rounded bg-stone-900 text-amber-200">🔕 Blind Closing Bell</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderPersonaAscensionModal() {
+    const s = this.setup;
+    const prog = StorageManager.loadProgression();
+    const maxAsc = prog.maxAscensionCleared || 0;
+    const curAsc = Math.min(maxAsc, Number(s.ascensionLevel) || 0);
+    const ascDef = ASCENSION_LEVELS[curAsc] || ASCENSION_LEVELS[0];
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closePersonaModal()">
+        <div class="modal-settings ledger-paper w-full max-w-[430px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-3">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Complex Mode Loadout</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">🎩 Persona &amp; 🔥 Ascension</h3>
+            </div>
+            <button onclick="UI.closePersonaModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          ${this.rankLockNotice ? `<div class="p-2 rounded-lg bg-amber-100 border border-amber-500 text-[10px] font-bold text-amber-950">${this.rankLockNotice}</div>` : ''}
+
+          <div class="space-y-1.5">
+            <div class="text-[9.5px] uppercase font-extrabold text-stone-600">Broker Archetype (Horizontal Trade-Offs)</div>
+            ${BROKER_ARCHETYPES.map(ar => {
+              const unlocked = StorageManager.isRankUnlocked(ar.rank);
+              const sel = (s.archetypeId || 'classic') === ar.id;
+              return `
+                <button type="button" onclick="UI.selectArchetype('${ar.id}')" class="w-full p-2 rounded-xl border text-left flex items-center justify-between gap-2 ${sel ? 'bg-[#194737] text-white border-[#C59B43] shadow' : unlocked ? 'bg-white/90 text-[#1C1917] border-stone-900/15' : 'bg-stone-200/70 text-stone-500 border-stone-900/10 opacity-80'}">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold">${ar.icon} ${ar.name} ${!unlocked ? `<span class="text-[9px] text-amber-800">🔒 Rank ${ar.rank}</span>` : ''}</div>
+                    <div class="text-[10px] ${sel ? 'text-emerald-200' : 'text-emerald-800'} font-semibold">${ar.perk}</div>
+                    <div class="text-[9.5px] ${sel ? 'text-rose-200' : 'text-rose-700'}">${ar.drawback}</div>
+                  </div>
+                  <span class="text-[10px] font-extrabold shrink-0">${sel ? '✓ ACTIVE' : unlocked ? 'Select' : '🔒'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-rose-950 text-rose-50 border border-rose-400/60 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[9px] uppercase font-extrabold text-rose-300">🔥 10-Tier Ascension Ladder</div>
+                <div class="text-xs font-extrabold">${ascDef.short}: ${ascDef.title}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="UI.stepAscension(-1)" class="w-7 h-7 rounded-lg bg-white/15 font-extrabold text-xs">−</button>
+                <span class="font-mono-num text-xs font-extrabold text-[#FFE58F] min-w-[38px] text-center">A${curAsc}/${maxAsc}</span>
+                <button type="button" onclick="UI.stepAscension(1)" class="w-7 h-7 rounded-lg bg-white/15 font-extrabold text-xs">＋</button>
+              </div>
+            </div>
+            <div class="text-[10px] text-rose-100/90">${curAsc === 0 ? 'Win a Pro+ Solo match (≤₹10L start) to unlock Ascension A1 and stack permanent constraints.' : ASCENSION_LEVELS.slice(1, curAsc + 1).map(a => `<div>• <b>${a.short}:</b> ${a.desc}</div>`).join('')}</div>
+          </div>
+
+          <button type="button" onclick="UI.closePersonaModal()" class="btn-brass w-full py-2 rounded-xl font-extrabold text-xs uppercase">Done ✓</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderRulesCustomizerModal() {
+    const s = this.setup;
+    const prog = StorageManager.loadProgression();
+    const curRank = StorageManager.getCareerRankInfo(prog.xp).current.rank;
+    const advSwitches = [
+      { k: 'marginEnabled',    icon: '🏦', title: 'Bank Margin',   sub: '50% loan · 10% int',   on: s.marginEnabled },
+      { k: 'flashNewsEnabled', icon: '📣', title: 'Flash News',    sub: 'T3 breaking ±₹10',     on: s.flashNewsEnabled },
+      { k: 'blindClosingBell', icon: '🔕', title: 'Blind Bell',    sub: 'Final silent tape',    on: s.blindClosingBell },
+      { k: 'endlessMode',      icon: '♾️', title: 'Endless Mode',  sub: '₹5 Cr target',         on: s.endlessMode },
+      { k: 'regimesEnabled',   icon: '🌊', title: 'Market Cycles', sub: 'Bull/Sell-Off/Squeeze',on: s.regimesEnabled },
+      { k: 'slippageEnabled',  icon: '⚖️', title: 'Slippage ±₹5',  sub: '50K flow moves price', on: s.slippageEnabled },
+      { k: 'contagionEnabled', icon: '🦠', title: 'Contagion',     sub: 'Sector domino crashes',on: s.contagionEnabled },
+      { k: 'realTaxEnabled',   icon: '🧾', title: '2% STT & Debt', sub: '2% fee · 10→25% int',  on: s.realTaxEnabled }
+    ];
+    return `
+      <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeRulesModal()">
+        <div class="modal-settings ledger-paper w-full max-w-[440px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Complex Floor Rules</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">🔥 Volatility &amp; Risk Rules</h3>
+            </div>
+            <button onclick="UI.closeRulesModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
+          </div>
+
+          ${this.rankLockNotice ? `<div class="p-2 rounded-lg bg-amber-100 border border-amber-500 text-[10px] font-bold text-amber-950">${this.rankLockNotice}</div>` : ''}
+
+          <div class="grid grid-cols-2 gap-1.5">
+            ${advSwitches.map(sw => `
+              <button type="button" onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="p-2 rounded-xl border text-left transition-all ${sw.on ? 'bg-[#194737] text-white border-[#C59B43] shadow' : 'bg-white/90 text-[#1C1917] border-stone-900/15'}">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[10.5px] font-extrabold truncate">${sw.icon} ${sw.title}</span>
+                  <span class="text-[8.5px] font-mono-num px-1 rounded ${sw.on ? 'bg-[#C59B43] text-[#1C1917]' : 'bg-stone-900/10 text-stone-500'}">${sw.on ? 'ON' : 'OFF'}</span>
+                </div>
+                <div class="text-[8.5px] ${sw.on ? 'text-emerald-100/85' : 'text-stone-600'} truncate mt-0.5">${sw.sub}</div>
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-stone-900/8 border border-stone-900/15 space-y-1.5">
+            <div class="flex items-center justify-between text-[9.5px] font-extrabold text-[#1C1917]">
+              <span>🎚️ Card Volatility Multiplier${curRank < 7 ? ' (Unlocks Rank 7 🔒)' : ''}</span>
+              <span class="font-mono-num text-[#194737]">${s.volatilityMult || 1.0}×</span>
+            </div>
+            <div class="grid grid-cols-6 gap-1">
+              ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map(v => `
+                <button type="button" onclick="UI.selectVolatility(${v})" class="py-1 rounded text-[9.5px] font-mono-num font-extrabold ${(s.volatilityMult || 1.0) === v ? 'bg-[#194737] text-[#FFE58F]' : curRank < 7 ? 'bg-stone-200 text-stone-400' : 'bg-white text-stone-800 border border-stone-900/15'}">${v}×</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <button type="button" onclick="UI.closeRulesModal()" class="btn-brass w-full py-2 rounded-xl font-extrabold text-xs uppercase">Apply Rules ✓</button>
+        </div>
+      </div>
+    `;
+  },
+
   renderBountiesModal() {
     const prog = StorageManager.loadProgression();
     const rInfo = StorageManager.getCareerRankInfo(prog.xp);
@@ -6005,6 +6256,64 @@ const UI = {
     setTimeout(() => { this.rankLockNotice = ''; if (this.screen === 'setup') this.render(); }, 3000);
   },
   setStockFilterTab(tab) { this.stockFilterTab = tab; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  setExperienceMode(mode) {
+    this.experienceMode = mode === 'simple' ? 'simple' : 'complex';
+    StorageManager.saveSettings({ experienceMode: this.experienceMode });
+    if (this.experienceMode === 'simple') {
+      this.personaModalOpen = false;
+      this.rulesModalOpen = false;
+    }
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  toggleExperienceMode() {
+    this.setExperienceMode(this.experienceMode === 'simple' ? 'complex' : 'simple');
+  },
+  applyRulesPreset(presetId) {
+    const s = this.setup;
+    if (presetId === 'classic') {
+      Object.assign(s, {
+        goldEnabled: false, niftyEnabled: false, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
+        macroEnabled: false, marginEnabled: false, flashNewsEnabled: false, blindClosingBell: false,
+        endlessMode: false, wildPackEnabled: false, regimesEnabled: false, slippageEnabled: false,
+        contagionEnabled: false, realTaxEnabled: false, volatilityMult: 1.0
+      });
+    } else if (presetId === 'pro') {
+      Object.assign(s, {
+        goldEnabled: true, niftyEnabled: true, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
+        macroEnabled: true, marginEnabled: true, flashNewsEnabled: false, blindClosingBell: false,
+        endlessMode: false, wildPackEnabled: true, regimesEnabled: false, slippageEnabled: false,
+        contagionEnabled: false, realTaxEnabled: false
+      });
+    } else if (presetId === 'wild') {
+      Object.assign(s, {
+        goldEnabled: true, niftyEnabled: true, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
+        macroEnabled: true, wildPackEnabled: true
+      });
+    } else if (presetId === 'chaos') {
+      Object.assign(s, {
+        goldEnabled: true, niftyEnabled: true, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
+        macroEnabled: true, marginEnabled: true, flashNewsEnabled: true, blindClosingBell: true,
+        endlessMode: false, wildPackEnabled: true, regimesEnabled: true, slippageEnabled: true,
+        contagionEnabled: true, realTaxEnabled: true
+      });
+    }
+    StorageManager.saveSetupPrefs(s);
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  setEndgameTab(tab) {
+    if (tab !== 'replay') this.stopRaceAnimation();
+    this.endgameTab = ['scorecard', 'replay', 'standings'].includes(tab) ? tab : 'scorecard';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  openFloorIntel() { this.floorIntelOpen = true; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeFloorIntel() { this.floorIntelOpen = false; this.render(); },
+  openPersonaModal() { this.personaModalOpen = true; this.rankLockNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closePersonaModal() { this.personaModalOpen = false; this.rankLockNotice = ''; this.render(); },
+  openRulesModal() { this.rulesModalOpen = true; this.rankLockNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
+  closeRulesModal() { this.rulesModalOpen = false; this.rankLockNotice = ''; this.render(); },
   openWildDeckModal() { this.wildDeckModalOpen = true; this.wildLimitNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeWildDeckModal() { this.wildDeckModalOpen = false; this.render(); },
   openHousePresetsModal() { this.housePresetsModalOpen = true; this.presetNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
@@ -7041,7 +7350,7 @@ const UI = {
       const flags = ['tradeModal', 'misclickModal', 'trumpModal', 'optionModal', 'intelModal', 'peekPlayerIdx'];
       flags.forEach(f => { if (this[f] !== null && this[f] !== undefined) { this[f] = null; closed = true; } });
       if (this.forfeitStage === 'confirm') { this.forfeitStage = null; closed = true; }
-      const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'housePresetsModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen'];
+      const bools = ['shareSheetOpen', 'analyticsOpen', 'howToPlayOpen', 'matchMenuOpen', 'hofOpen', 'marginModalOpen', 'settingsOpen', 'bountiesOpen', 'scratchpadOpen', 'wildDeckModalOpen', 'housePresetsModalOpen', 'houseCupOpen', 'campaignOpen', 'setupGuideOpen', 'iosInstallOpen', 'floorIntelOpen', 'personaModalOpen', 'rulesModalOpen'];
       bools.forEach(b => { if (this[b]) { this[b] = false; closed = true; } });
       if (this.comparePlayerIdx !== null) { this.comparePlayerIdx = null; closed = true; }
       if (this.avatarPickerSeat !== null) { this.avatarPickerSeat = null; closed = true; }
@@ -7526,6 +7835,7 @@ window.addEventListener('DOMContentLoaded', () => {
   Haptics.enabled = settings.haptics !== false;
   UI.textSize = settings.textSize || 'md';
   UI.reducedMotion = !!settings.reducedMotion;
+  UI.experienceMode = settings.experienceMode === 'simple' ? 'simple' : 'complex';
 
   // Keep orientation lock state synced & nudge viewport height cleanly on phone tilt
   document.addEventListener('fullscreenchange', () => UI._syncOrientationState());
