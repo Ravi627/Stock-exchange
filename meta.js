@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9s PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10 PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -39,16 +39,21 @@ const THEMES = {
 // 1B. v5.8 BROKER CAREER RANKS (10 TIERS), 8-STAGE CAMPAIGN & BOUNTIES
 // ========================================================================
 const CAREER_RANKS = [
-  { rank: 1,  xp: 0,    icon: '🪪', title: 'Sub-Broker',         unlockTheme: null,        unlockLabel: null },
-  { rank: 2,  xp: 200,  icon: '📋', title: 'Floor Clerk',        unlockTheme: null,        unlockLabel: '🎭 +6 VIP Avatars' },
-  { rank: 3,  xp: 500,  icon: '🔔', title: 'Ring Trader',        unlockTheme: 'navy',      unlockLabel: '🎨 Royal Navy Felt' },
-  { rank: 4,  xp: 950,  icon: '📊', title: 'Jobber',             unlockTheme: null,        unlockLabel: '⚡ 7th Wild Card Slot' },
-  { rank: 5,  xp: 1550, icon: '⚡', title: 'Arbitrageur',        unlockTheme: null,        unlockLabel: '💰 ₹25L / ₹50L Cash' },
-  { rank: 6,  xp: 2300, icon: '🏦', title: 'Market Maker',       unlockTheme: 'sepia',     unlockLabel: '🎨 Vintage Sepia Felt' },
-  { rank: 7,  xp: 3250, icon: '💼', title: 'Block Dealer',       unlockTheme: null,        unlockLabel: '🎚️ Volatility Slider' },
-  { rank: 8,  xp: 4400, icon: '🦈', title: 'Syndicate Boss',     unlockTheme: null,        unlockLabel: '🤖 Manual Bot Picker' },
-  { rank: 9,  xp: 5800, icon: '👑', title: 'Dalal St. Legend',   unlockTheme: 'goldblack', unlockLabel: '🎨 Gold Bullion Felt' },
-  { rank: 10, xp: 7500, icon: '🏛️', title: 'Dalal Street Mogul', unlockTheme: null,        unlockLabel: '👑 Golden Mogul Seal' }
+  { rank: 1,  xp: 0,     icon: '🪪', title: 'Sub-Broker',          unlockTheme: null,        unlockLabel: null },
+  { rank: 2,  xp: 450,   icon: '📋', title: 'Floor Clerk',         unlockTheme: null,        unlockLabel: '🎭 +6 VIP Avatars' },
+  { rank: 3,  xp: 1200,  icon: '🔔', title: 'Ring Trader',         unlockTheme: 'navy',      unlockLabel: '🎨 Royal Navy + 🏛️ Promoter' },
+  { rank: 4,  xp: 2300,  icon: '📊', title: 'Jobber',              unlockTheme: null,        unlockLabel: '⚡ 7th Wild Card Slot' },
+  { rank: 5,  xp: 3800,  icon: '⚡', title: 'Arbitrageur',         unlockTheme: null,        unlockLabel: '💰 ₹25L / ₹50L Cash' },
+  { rank: 6,  xp: 5800,  icon: '🏦', title: 'Market Maker',        unlockTheme: 'sepia',     unlockLabel: '🎨 Sepia + 🐻 Bear Cartel' },
+  { rank: 7,  xp: 8500,  icon: '💼', title: 'Block Dealer',        unlockTheme: null,        unlockLabel: '🎚️ Volatility Slider' },
+  { rank: 8,  xp: 12000, icon: '🦈', title: 'Syndicate Boss',      unlockTheme: null,        unlockLabel: '🤖 Manual Bot Picker' },
+  { rank: 9,  xp: 16500, icon: '👑', title: 'Dalal St. Legend',    unlockTheme: 'goldblack', unlockLabel: '🎨 Gold Felt + ⚡ Arbitrageur' },
+  { rank: 10, xp: 22000, icon: '🏛️', title: 'Dalal Street Mogul',  unlockTheme: null,        unlockLabel: '👑 Golden Mogul Seal' },
+  { rank: 11, xp: 28500, icon: '⚖️', title: 'Exchange Governor',   unlockTheme: null,        unlockLabel: '🔥 Governor Seal' },
+  { rank: 12, xp: 36000, icon: '👁️', title: 'Market Architect',    unlockTheme: null,        unlockLabel: '👁️ Tape Reader Persona' },
+  { rank: 13, xp: 44500, icon: '🥇', title: 'Bullion Sovereign',   unlockTheme: null,        unlockLabel: '🥇 Sovereign Crest' },
+  { rank: 14, xp: 54000, icon: '🌋', title: 'Bourse Titan',        unlockTheme: null,        unlockLabel: '🌋 Titan Crest' },
+  { rank: 15, xp: 65000, icon: '🌟', title: 'Immortal Operator',   unlockTheme: null,        unlockLabel: '🌟 Prestige Unlocked' }
 ];
 
 const CAMPAIGN_STAGES = [
@@ -476,7 +481,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.9s',
+        version: '5.10',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -962,17 +967,27 @@ const StorageManager = {
       everMaxRank: false,
       campaignCleared: [],
       activeBounties: defaultBounties,
+      bountyDate: getLocalDateKey(),
+      bountiesClearedToday: [],
       bountiesCompleted: 0,
+      maxAscensionCleared: 0,
       endlessBestPeriod: 0,
       endlessBestNetWorth: 0
     };
+    const todayKey = getLocalDateKey();
+    const pickDailyBounties = () => {
+      const rng = createLocalRng(`BOUNTIES-${todayKey}`);
+      return seededShuffle(BOUNTY_DEFS.map(b => b.id), rng).slice(0, 3);
+    };
+    defaults.activeBounties = pickDailyBounties();
     try {
       const raw = localStorage.getItem(this.PROGRESSION_KEY);
       if (!raw) return defaults;
       const p = JSON.parse(raw);
-      const act = Array.isArray(p.activeBounties) && p.activeBounties.length === 3
+      const sameDay = p.bountyDate === todayKey;
+      let act = sameDay && Array.isArray(p.activeBounties) && p.activeBounties.length === 3
         ? p.activeBounties.filter(id => BOUNTY_MAP[id])
-        : defaultBounties;
+        : pickDailyBounties();
       while (act.length < 3) {
         const next = BOUNTY_DEFS.find(b => !act.includes(b.id));
         if (next) act.push(next.id); else break;
@@ -981,7 +996,10 @@ const StorageManager = {
         ...defaults,
         ...p,
         campaignCleared: Array.isArray(p.campaignCleared) ? p.campaignCleared : [],
-        activeBounties: act
+        activeBounties: act,
+        bountyDate: todayKey,
+        bountiesClearedToday: sameDay && Array.isArray(p.bountiesClearedToday) ? p.bountiesClearedToday : [],
+        maxAscensionCleared: Number(p.maxAscensionCleared) || 0
       };
     } catch (e) {
       return defaults;
@@ -1020,7 +1038,7 @@ const StorageManager = {
   triggerPrestige() {
     const prog = this.loadProgression();
     const info = this.getCareerRankInfo(prog.xp);
-    if (info.current.rank < 10) return null;
+    if (info.current.rank < 15) return null;
     prog.prestige = (prog.prestige || 0) + 1;
     prog.everMaxRank = true;
     prog.xp = 0;
@@ -1033,32 +1051,35 @@ const StorageManager = {
     const beforeRank = this.getCareerRankInfo(prog.xp).current.rank;
     const human = state.players[0];
 
-    const diffMult = [1.0, 1.0, 1.2, 1.45, 1.75, 2.1][DIFFICULTY_META[state.config.difficulty]?.rank || 2] || 1.2;
-    let baseXp = 40 + (won ? 80 : rank === 2 ? 40 : 15) + Math.min(80, Math.max(0, Math.round(roiPct * 0.25))) + (awardsCount * 15);
-    let earnedXp = Math.round(baseXp * diffMult);
+    const dRank = DIFFICULTY_META[state.config.difficulty]?.rank || 2;
+    const diffMult = [0.65, 0.65, 1.0, 1.25, 1.5, 1.85][dRank] || 1.0;
+    const ascBonusMult = 1 + ((state.config.ascensionLevel || 0) * 0.08);
+    let baseXp = 25 + (won ? 50 : rank === 2 ? 25 : 10) + Math.min(35, Math.max(0, Math.round(roiPct * 0.12))) + (awardsCount * 8);
+    let earnedXp = Math.round(baseXp * diffMult * ascBonusMult);
 
+    const clearedToday = new Set(Array.isArray(prog.bountiesClearedToday) ? prog.bountiesClearedToday : []);
     const completedBounties = [];
-    const remaining = [];
+    const bountyEligible = (state.config.mode !== 'ai' || dRank >= 2) && rank <= 2;
     (prog.activeBounties || []).forEach(bid => {
       const def = BOUNTY_MAP[bid];
-      if (def && def.check(state, won, human, nw)) {
-        completedBounties.push(def);
-        earnedXp += def.xp;
+      if (def && !clearedToday.has(bid) && bountyEligible && def.check(state, won, human, nw)) {
+        const dailyXp = Math.round(def.xp * 0.65);
+        completedBounties.push({ ...def, xp: dailyXp });
+        earnedXp += dailyXp;
+        clearedToday.add(bid);
         prog.bountiesCompleted = (prog.bountiesCompleted || 0) + 1;
-      } else if (def) {
-        remaining.push(bid);
       }
     });
-    const pool = BOUNTY_DEFS.map(b => b.id).filter(id => !remaining.includes(id) && !completedBounties.some(cb => cb.id === id));
-    while (remaining.length < 3 && pool.length > 0) {
-      const pickIdx = Math.floor(Math.random() * pool.length);
-      remaining.push(pool.splice(pickIdx, 1)[0]);
+    prog.bountiesClearedToday = [...clearedToday];
+
+    let ascensionUnlocked = null;
+    const curAsc = Number(state.config.ascensionLevel) || 0;
+    const compEligible = (state.config.mode === 'ai' && dRank >= 2 && (state.config.startingCash || 500000) <= 1000000);
+    if (won && compEligible && curAsc >= (prog.maxAscensionCleared || 0) && curAsc < 10) {
+      prog.maxAscensionCleared = curAsc + 1;
+      ascensionUnlocked = prog.maxAscensionCleared;
+      earnedXp += 200;
     }
-    while (remaining.length < 3) {
-      const fallback = BOUNTY_DEFS.find(b => !remaining.includes(b.id));
-      if (fallback) remaining.push(fallback.id); else break;
-    }
-    prog.activeBounties = remaining;
 
     let campaignClearedStage = null;
     if (won && state.config.campaignStageId) {
@@ -1103,7 +1124,8 @@ const StorageManager = {
       leveledUp,
       newlyUnlockedThemes,
       completedBounties,
-      campaignClearedStage
+      campaignClearedStage,
+      ascensionUnlocked
     };
   },
 
@@ -1294,7 +1316,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.9s',
+        version: '5.10',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1379,23 +1401,23 @@ const AchievementEngine = {
     if (!human) return;
     const nw = engine.getPlayerNetWorth(human);
 
-    // Wealth & Empire (live)
-    if (nw >= 10000000 || m.hitCrorepati) this.trigger('CROREPATI_CLUB');
-    if (nw >= 25000000) this.trigger('MULTI_CROREPATI');
-    if ((m.bestMultiBagger?.pct || 0) >= 900) this.trigger('TEN_BAGGER');
+    const dRank = DIFFICULTY_META[state.config.difficulty]?.rank || 2;
+    const isCompetitive = (state.config.mode !== 'ai' || dRank >= 2) && (state.config.startingCash || 500000) <= 1000000;
 
-    // Boardroom Warfare (live)
+    if (isCompetitive && (nw >= 10000000 || m.hitCrorepati)) this.trigger('CROREPATI_CLUB');
+    if (isCompetitive && nw >= 25000000) this.trigger('MULTI_CROREPATI');
+    if (isCompetitive && (m.bestMultiBagger?.pct || 0) >= 900) this.trigger('TEN_BAGGER');
+
     if (m.hostileTakeover) this.trigger('HOSTILE_TAKEOVER');
     if (m.vetoExecuted) this.trigger('VETO_ASSASSIN');
-    if ((m.maxSimultaneousChairmanships || 0) >= 3) this.trigger('MONOPOLY');
-    if ((m.chairmanCompanies?.length || 0) >= 5) this.trigger('BOARDROOM_SWEEP');
-    if ((m.humanVetoesCount || 0) >= 5) this.trigger('GAVEL_GOD');
-    if ((m.currencyMinusDrained || 0) >= 200000) this.trigger('TAX_COLLECTOR');
+    if (isCompetitive && (m.maxSimultaneousChairmanships || 0) >= 3) this.trigger('MONOPOLY');
+    if (isCompetitive && (m.chairmanCompanies?.length || 0) >= 5) this.trigger('BOARDROOM_SWEEP');
+    if (isCompetitive && (m.humanVetoesCount || 0) >= 5) this.trigger('GAVEL_GOD');
+    if (isCompetitive && (m.currencyMinusDrained || 0) >= 200000) this.trigger('TAX_COLLECTOR');
 
-    // Risk & Survival (live)
     if (m.claimedDebenture) this.trigger('PHOENIX');
-    if ((m.bigShortProfit || 0) >= 100000) this.trigger('THE_BIG_SHORT');
-    if (state.config.goldEnabled && state.companies.GOLD) {
+    if (isCompetitive && (m.bigShortProfit || 0) >= 100000) this.trigger('THE_BIG_SHORT');
+    if (isCompetitive && state.config.goldEnabled && state.companies.GOLD) {
       const goldPnl = engine.getPlayerStockPnLMap(human).GOLD || 0;
       if (goldPnl >= 500000) this.trigger('GOLD_BUG');
     }
@@ -1846,7 +1868,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.9s`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.10`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1932,7 +1954,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.9.18',
+  APP_VERSION: '5.10.0',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2028,7 +2050,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.9s)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.10)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

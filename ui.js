@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.9s PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10 PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -40,6 +40,12 @@ const UI = {
     endlessMode: false,
     flashNewsEnabled: false,
     blindClosingBell: false,
+    regimesEnabled: false,
+    slippageEnabled: false,
+    contagionEnabled: false,
+    realTaxEnabled: false,
+    archetypeId: 'classic',
+    ascensionLevel: 0,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
     avatars: ['🎩', '🦁', '🚀', '💎', '👑', '🦊', '⚡', '🎯'],
     seatTypes: [false, true, true, true, true, true, true, true],
@@ -126,6 +132,10 @@ const UI = {
   raceRoundIdx: 0,
   raceProgress: 0,
   raceSpeed: 1,
+  raceViewMode: 'line',
+  raceScope: 'periods',
+  chronicleCopyStatus: '',
+  mulliganMode: false,
   racePlaying: false,
   raceTimer: null,
   raceRaf: null,
@@ -206,6 +216,12 @@ const UI = {
       coachEnabled: !!this.setup.coachEnabled,
       flashNewsEnabled: !!this.setup.flashNewsEnabled,
       blindClosingBell: !!this.setup.blindClosingBell,
+      regimesEnabled: !!this.setup.regimesEnabled,
+      slippageEnabled: !!this.setup.slippageEnabled,
+      contagionEnabled: !!this.setup.contagionEnabled,
+      realTaxEnabled: !!this.setup.realTaxEnabled,
+      archetypeId: this.setup.archetypeId || 'classic',
+      ascensionLevel: Number(this.setup.ascensionLevel) || 0,
       volatilityMult: this.setup.volatilityMult || 1.0,
       bearTilt: !!this.setup.bearTilt,
       bullTilt: !!this.setup.bullTilt,
@@ -258,6 +274,8 @@ const UI = {
     this.undoSnapshot = null;
     this._turnActionDone = false;
     this.copyStatus = '';
+    this.chronicleCopyStatus = '';
+    this.mulliganMode = false;
     this.endgameRecordsBroken = [];
     this.analyticsStockId = engine.state.activeCompanyIds[0];
     this.showdown = null;
@@ -420,6 +438,7 @@ const UI = {
     const maxT = engine.getTurnsPerRound();
     s.turnIndex++;
     if (s.turnIndex >= s.turnOrder.length) {
+      engine.recordTurnSnapshot(`P${s.period}·T${s.turn}`, false);
       s.turnIndex = 0;
       s.turn++;
       if (s.turn > maxT) {
@@ -573,7 +592,8 @@ const UI = {
       s.players.forEach(p => {
         p.hand.forEach(card => {
           if (card.type === 'price' && card.companyId === cid) {
-            cards.push({ ...card, playerIdx: p.idx, playerName: p.name, icon: p.icon });
+            const effDelta = card.isDecoy ? 0 : card.delta;
+            cards.push({ ...card, delta: effDelta, rawDelta: card.delta, playerIdx: p.idx, playerName: p.name, icon: p.icon });
           }
         });
       });
@@ -639,10 +659,14 @@ const UI = {
               .filter(pl => pl.idx !== player.idx)
               .sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a))[0];
             const rivalOwned = topRival ? (topRival.positions[cid]?.shares || 0) : 0;
+            const humanLeader = (s.config.ascensionLevel || 0) >= 8 && v.role === 'chairman' && s.players[0] && !s.players[0].isAI && engine.getPlayerRank(0) === 1;
+            const humanOwned = humanLeader ? (s.players[0].positions[cid]?.shares || 0) : 0;
             const vetoScore = (card) => {
               const ownImpact = owned * (-card.delta);
+              if (humanLeader && humanOwned > 0 && card.delta > 0) {
+                return ownImpact + humanOwned * card.delta * 1.1;
+              }
               if (aiDiff === 'dalalgod' && v.role === 'chairman' && topRival) {
-                // Dalal God optimizes the Net Worth GAP against the top rival!
                 const rivalImpact = rivalOwned * (-card.delta);
                 return ownImpact - rivalImpact * 0.85;
               }
@@ -775,7 +799,7 @@ const UI = {
           sd.results.push(engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta: 0 }).result);
         } else {
           const cards = [];
-          s.players.forEach(p => p.hand.forEach(c => { if (c.type === 'price' && c.companyId === cid) cards.push({ ...c, playerIdx: p.idx }); }));
+          s.players.forEach(p => p.hand.forEach(c => { if (c.type === 'price' && c.companyId === cid) cards.push({ ...c, delta: c.isDecoy ? 0 : c.delta, playerIdx: p.idx }); }));
           const vetoed = new Set();
           if (comp.chairmanIdx !== null) {
             const best = cards.filter(x => x.delta < 0).sort((a, b) => a.delta - b.delta)[0];
@@ -808,6 +832,7 @@ const UI = {
   },
 
   finishShowdown() {
+    engine.dispatch({ type: 'SETTLE_POST_ROUND', stockResults: this.showdown.results });
     if (engine.state.config.niftyEnabled && engine.state.companies.NIFTY && !this.showdown.results.some(r => r.id === 'NIFTY')) {
       const nRes = engine.dispatch({ type: 'SETTLE_NIFTY', stockResults: this.showdown.results });
       if (nRes && nRes.ok && nRes.result) this.showdown.results.push(nRes.result);
@@ -817,6 +842,7 @@ const UI = {
       if (mRes && mRes.events) this.handleDispatchEvents(mRes.events);
     }
     engine.recordRoundSnapshot(this.showdown.results);
+    engine.recordTurnSnapshot(`P${engine.state.period} End`, true);
     AchievementEngine.checkLive(engine.state);
 
     // Big-round AI brag quip if an AI had a massive gain
@@ -843,6 +869,7 @@ const UI = {
     const endlessDone = !!s.config.endlessMode && (forceEnd || h0Nw >= (s.config.endlessTarget || 50000000) || h0Nw <= 0);
     const normalDone = !s.config.endlessMode && s.period >= s.config.totalPeriods;
     if (normalDone || endlessDone) {
+      engine.evaluateSecretMandate();
       const ranked = [...s.players].sort((a, b) => engine.getPlayerNetWorth(b) - engine.getPlayerNetWorth(a));
       const human = s.players[0];
       const rank = ranked.findIndex(p => p.idx === human.idx) + 1;
@@ -954,8 +981,11 @@ const UI = {
       this.shareStatus = '';
       this.stopRaceAnimation();
       this.raceRoundIdx = Math.max(0, (s.players[0]?.roundHistory?.length || 1) - 1);
+      this.raceViewMode = 'line';
+      this.raceScope = 'periods';
       this.raceProgress = this.raceRoundIdx;
       this._raceLastRoundSound = this.raceRoundIdx;
+      this.chronicleCopyStatus = '';
       this.challengeStatus = '';
       this.screen = 'endgame';
       SoundFX.playBell();
@@ -1225,6 +1255,20 @@ const UI = {
             </div>
           ` : ''}
 
+          ${s.currentRegime ? `
+            <div class="play-banner px-3 py-1 bg-slate-900/90 border-b border-sky-400/45 flex items-center justify-between gap-2 text-[10px]">
+              <span class="font-extrabold text-sky-100 truncate">${s.currentRegime.icon} CYCLE: ${s.currentRegime.title}</span>
+              <span class="text-[9px] text-sky-200/85 truncate">${s.currentRegime.desc}</span>
+            </div>
+          ` : ''}
+
+          ${(s.secretMandateId && MATCH_MANDATE_MAP[s.secretMandateId]) ? `
+            <div class="play-banner px-3 py-1 bg-emerald-950/90 border-b border-emerald-400/35 flex items-center justify-between gap-2 text-[9.5px]">
+              <span class="font-bold text-emerald-100 truncate">🎯 Mandate: <b>${MATCH_MANDATE_MAP[s.secretMandateId].title}</b> — ${MATCH_MANDATE_MAP[s.secretMandateId].desc}</span>
+              <span class="font-mono-num font-extrabold text-[#FFE58F] shrink-0">${(s.config.ascensionLevel || 0) > 0 ? `🔥A${s.config.ascensionLevel} · ` : ''}+${formatINR(MATCH_MANDATE_MAP[s.secretMandateId].bonus, true)}</span>
+            </div>
+          ` : ''}
+
           ${s.config.macroEnabled && s.currentMacro ? `
             <div class="play-banner px-3 py-1.5 bg-amber-950/90 border-b border-[#E2C070]/45 flex items-center justify-between gap-2 text-[10.5px]">
               <span class="font-extrabold text-[#FFF3CE] truncate">📰 ${s.currentMacro.icon} ${s.currentMacro.title}</span>
@@ -1418,13 +1462,19 @@ const UI = {
         }).join('')}
       </div>
 
+      ${(viewer.archetypeId === 'arbitrageur' && !viewer.mulliganUsed && !engine.getActivePlayer().isAI && engine.getActivePlayer().idx === viewer.idx && this.phase === 'trading') ? `
+        <div class="mb-1 flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-amber-950/80 border border-[#E2C070]/60 text-[9.5px]">
+          <span class="text-[#FFE58F] font-bold">${this.mulliganMode ? '⚡ Tap any card below to swap it for a fresh draw!' : '⚡ Arbitrageur: 1 Free Redraw ready this period'}</span>
+          <button type="button" onclick="UI.toggleMulliganMode()" class="px-2 py-0.5 rounded font-extrabold shrink-0 ${this.mulliganMode ? 'bg-rose-700 text-white' : 'bg-[#C59B43] text-[#1C1917]'}">${this.mulliganMode ? 'Cancel' : 'Redraw 1'}</button>
+        </div>
+      ` : ''}
       <div class="hand-card-row flex gap-2 overflow-x-auto pb-1 pt-1 px-0.5">
         ${viewer.hand.map(card => {
           if (card.type === 'trump') {
             const t = TRUMP_DEFS[card.trumpId];
             const isWild = t.category === 'wild';
             return `
-              <button onclick="UI.openTrumpModal('${card.uid}')" class="playing-card playing-card-trump ${isWild ? 'playing-card-wild' : 'playing-card-classic'} shrink-0 w-[88px] h-[94px] rounded-xl p-2 flex flex-col justify-between text-left">
+              <button onclick="${this.mulliganMode ? `UI.executeMulligan('${card.uid}')` : `UI.openTrumpModal('${card.uid}')`}" class="playing-card playing-card-trump ${isWild ? 'playing-card-wild' : 'playing-card-classic'} shrink-0 w-[88px] h-[94px] rounded-xl p-2 flex flex-col justify-between text-left">
                 <div class="text-[8px] font-extrabold uppercase tracking-wider ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Wild' : '★ Classic'}</div>
                 <div class="text-[10px] font-extrabold leading-tight text-[#1C1917]">${t.title}</div>
                 <div class="text-[8px] font-bold ${isWild ? 'text-purple-900 bg-purple-500/20' : 'text-[#8A641E] bg-[#C59B43]/20'} rounded px-1 py-0.5 text-center">${t.short}</div>
@@ -1433,7 +1483,7 @@ const UI = {
           } else if (card.type === 'gold') {
             const bull = card.pct > 0;
             return `
-              <button onclick="UI.openTradeModal('GOLD')" class="playing-card playing-card-gold shrink-0 w-[78px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
+              <button onclick="${this.mulliganMode ? `UI.executeMulligan('${card.uid}')` : `UI.openTradeModal('GOLD')`}" class="playing-card playing-card-gold shrink-0 w-[78px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
                 <div class="px-1 py-1 text-[8.5px] font-extrabold text-[#FFFDF5] text-center truncate w-full bg-[#8C661D]">🥇 GOLD</div>
                 <div class="flex-1 flex flex-col items-center justify-center w-full">
                   <span class="text-base font-extrabold font-mono-num ${bull ? 'text-emerald-800' : 'text-rose-800'}">${bull ? '+' : ''}${card.pct}%</span>
@@ -1445,7 +1495,7 @@ const UI = {
             const comp = s.companies[card.companyId];
             const bull = card.delta > 0;
             return `
-              <button onclick="UI.openTradeModal('${comp.id}')" class="playing-card playing-card-stock shrink-0 w-[74px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
+              <button onclick="${this.mulliganMode ? `UI.executeMulligan('${card.uid}')` : `UI.openTradeModal('${comp.id}')`}" class="playing-card playing-card-stock shrink-0 w-[74px] h-[94px] rounded-xl overflow-hidden flex flex-col justify-between">
                 <div class="px-1 py-1 text-[8.5px] font-extrabold text-white text-center truncate w-full" style="background:${comp.color}">${comp.name}</div>
                 <div class="flex-1 flex flex-col items-center justify-center w-full">
                   <span class="text-base font-extrabold font-mono-num ${bull ? 'text-emerald-700' : 'text-rose-700'}">${bull ? '+' : ''}₹${card.delta}</span>
@@ -1571,6 +1621,11 @@ const UI = {
       s.marginEnabled ? '🏦' : null,
       s.flashNewsEnabled ? '📣' : null,
       s.blindClosingBell ? '🔕' : null,
+      s.regimesEnabled ? '🌊' : null,
+      s.slippageEnabled ? '⚖️' : null,
+      s.contagionEnabled ? '🦠' : null,
+      s.realTaxEnabled ? '🧾' : null,
+      (Number(s.ascensionLevel) || 0) > 0 ? `🔥A${s.ascensionLevel}` : null,
       s.endlessMode ? '♾️' : null,
       s.coachEnabled ? '🎓' : null,
       s.wildPackEnabled ? `⚡${Math.min(s.enabledWilds.length, maxWildSlots)}` : null
@@ -1595,7 +1650,7 @@ const UI = {
           <div class="flex items-center justify-between gap-2">
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
-              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.9s · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
+              <p class="text-[9.5px] text-[#F7F2E7]/65 mt-0.5">v5.10 · ${s.selectedCompanies.length}-Stock · Offline Tabletop</p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               ${canInstall ? `<button onclick="UI.handleInstallApp()" class="px-2 py-1 rounded-lg bg-emerald-500 text-[#1C1917] text-[10px] font-extrabold shadow" title="Install App">📲</button>` : ''}
@@ -1763,6 +1818,40 @@ const UI = {
                 ` : ''}
               </div>
 
+              <!-- v5.10 Broker Archetype Persona + 10-Tier Ascension Selector -->
+              <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[9px] uppercase text-[#E2C070] font-bold w-11 shrink-0">Persona</span>
+                  <div class="flex-1 grid grid-cols-5 gap-1">
+                    ${BROKER_ARCHETYPES.map(ar => {
+                      const unlocked = StorageManager.isRankUnlocked(ar.rank);
+                      const isSel = (s.archetypeId || 'classic') === ar.id;
+                      return `<button onclick="UI.selectArchetype('${ar.id}')" class="py-1 px-0.5 rounded text-[8.5px] font-extrabold truncate ${isSel ? 'bg-[#C59B43] text-[#1C1917]' : unlocked ? 'bg-white/10 text-white/80' : 'bg-black/30 text-white/35'}" title="${ar.perk} (${ar.drawback})">${unlocked ? `${ar.icon}${ar.short}` : `🔒R${ar.rank}`}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+                ${(() => {
+                  const selArch = BROKER_ARCHETYPE_MAP[s.archetypeId || 'classic'] || BROKER_ARCHETYPE_MAP.classic;
+                  const maxAsc = prog.maxAscensionCleared || 0;
+                  const curAsc = Math.min(maxAsc, Number(s.ascensionLevel) || 0);
+                  const ascDef = ASCENSION_LEVELS[curAsc] || ASCENSION_LEVELS[0];
+                  return `
+                    <div class="text-[8.5px] text-emerald-200/90 leading-tight px-0.5">${selArch.icon} <b>${selArch.name}:</b> ${selArch.perk} <span class="text-rose-200/80">· ${selArch.drawback}</span></div>
+                    <div class="pt-1 border-t border-white/10 flex items-center justify-between gap-1.5">
+                      <div class="min-w-0">
+                        <span class="text-[9px] uppercase text-rose-300 font-extrabold">🔥 Ascension A${curAsc}</span>
+                        <span class="text-[8.5px] text-white/75 ml-1">${ascDef.title} — ${ascDef.desc}</span>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="UI.stepAscension(-1)" class="w-6 h-6 rounded bg-white/12 text-white text-[10px] font-extrabold">−</button>
+                        <span class="text-[9.5px] font-mono-num font-extrabold text-[#FFE58F] min-w-[26px] text-center">A${curAsc}/${maxAsc}</span>
+                        <button type="button" onclick="UI.stepAscension(1)" class="w-6 h-6 rounded bg-white/12 text-white text-[10px] font-extrabold">＋</button>
+                      </div>
+                    </div>
+                  `;
+                })()}
+              </div>
+
               <!-- Scale Row: Cash (with R5 Whale 25L/50L), Rounds (5–20), Pool (2L–10L) -->
               <div class="rounded-xl bg-black/25 border border-white/10 p-2 space-y-1.5">
                 <div class="flex items-center gap-1.5">
@@ -1811,7 +1900,7 @@ const UI = {
               <div class="grid grid-cols-2 gap-1">
                 ${[
                   { k: 'goldEnabled',          icon: '🥇', title: 'Gold Bullion', sub: '±15–25% · ₹25 floor', on: s.goldEnabled,          cls: 'border-[#E2C070] bg-amber-950/60 text-[#FFE58F]' },
-                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',     sub: 'Board avg index',     on: s.niftyEnabled,         cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
+                  { k: 'niftyEnabled',         icon: '📈', title: 'NIFTY 50',     sub: 'Weighted + panic drag', on: s.niftyEnabled,       cls: 'border-sky-400 bg-sky-950/65 text-sky-100' },
                   { k: 'sectorSynergyEnabled', icon: '🏭', title: 'Sector Bonus', sub: '2×20K → +₹20K',       on: s.sectorSynergyEnabled !== false, cls: 'border-emerald-400 bg-emerald-950/55 text-emerald-100' },
                   { k: 'chairmanPowerEnabled', icon: '🏛️', title: 'Chair Power',  sub: 'Div ₹5 vs +₹5',       on: s.chairmanPowerEnabled !== false, cls: 'border-[#E2C070] bg-amber-950/55 text-[#FFE58F]' },
                   { k: 'macroEnabled',         icon: '📰', title: 'Market News',  sub: '1 event/round',       on: s.macroEnabled,         cls: 'border-[#E2C070] bg-amber-950/50 text-amber-100' },
@@ -1819,7 +1908,11 @@ const UI = {
                   { k: 'flashNewsEnabled',     icon: '📣', title: 'Flash News',   sub: 'T3 breaking ±₹10',    on: s.flashNewsEnabled,     cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
                   { k: 'blindClosingBell',     icon: '🔕', title: 'Blind Bell',   sub: 'Final silent tape',   on: s.blindClosingBell,     cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
                   { k: 'endlessMode',          icon: '♾️', title: 'Endless Mode', sub: '₹5 Cr goal',          on: s.endlessMode,          cls: 'border-indigo-400 bg-indigo-950/60 text-indigo-100' },
-                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',   sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' }
+                  { k: 'wildPackEnabled',      icon: '⚡', title: 'Wild Cards',   sub: `${Math.min(s.enabledWilds.length, maxWildSlots)}/${maxWildSlots} active`, on: s.wildPackEnabled, cls: 'border-purple-400 bg-purple-950/65 text-purple-100' },
+                  { k: 'regimesEnabled',       icon: '🌊', title: 'Market Cycles',sub: 'Bull/Sell-Off/Squeeze', on: s.regimesEnabled,      cls: 'border-sky-400 bg-sky-950/60 text-sky-100' },
+                  { k: 'slippageEnabled',      icon: '⚖️', title: 'Slippage ±₹5', sub: '50K flow moves price',  on: s.slippageEnabled,     cls: 'border-amber-400 bg-amber-950/60 text-amber-100' },
+                  { k: 'contagionEnabled',     icon: '🦠', title: 'Contagion',    sub: 'Sector domino crashes', on: s.contagionEnabled,    cls: 'border-rose-400 bg-rose-950/60 text-rose-100' },
+                  { k: 'realTaxEnabled',       icon: '🧾', title: '2% STT & Debt',sub: '2% fee · 10→25% int',   on: s.realTaxEnabled,      cls: 'border-orange-400 bg-orange-950/60 text-orange-100' }
                 ].map(sw => `
                   <button onclick="UI.setSetup('${sw.k}', ${!sw.on})" class="px-2 py-1.5 rounded-xl border text-left transition-all ${sw.on ? sw.cls : 'bg-black/25 border-white/10 text-white/55'}">
                     <div class="flex items-center justify-between gap-1">
@@ -2017,7 +2110,8 @@ const UI = {
     const tm = this.tradeModal;
     const comp = engine.state.companies[tm.companyId];
     const viewer = this.getViewer();
-    const maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    let maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    while (maxBuy > 0 && (maxBuy * comp.price + engine.getTradeFee(maxBuy * comp.price)) > viewer.cash) maxBuy -= LOT_SIZE;
     const maxSell = viewer.positions[comp.id].shares;
     const maxQty = tm.mode === 'buy' ? maxBuy : maxSell;
     return { comp, viewer, maxBuy, maxSell, maxQty };
@@ -2037,10 +2131,12 @@ const UI = {
     const qty = Math.min(Math.max(0, Math.floor(tm.qty / LOT_SIZE) * LOT_SIZE), maxQty);
     tm.qty = qty;
     const stepDir = tm.stepDir || 1;
-    const total = qty * comp.price;
+    const grossTotal = qty * comp.price;
+    const sttFee = engine.getTradeFee(grossTotal);
+    const total = tm.mode === 'buy' ? (grossTotal + sttFee) : Math.max(0, grossTotal - sttFee);
     const cashAfter = tm.mode === 'buy' ? viewer.cash - total : viewer.cash + total;
     const needDir = Math.max(0, DIRECTOR_THRESHOLD - maxSell);
-    const needChair = Math.max(0, CHAIRMAN_THRESHOLD - maxSell);
+    const needChair = Math.max(0, engine.getChairmanThreshold(viewer) - maxSell);
     const stepAmounts = [1000, 2000, 3000, 5000, 10000, 20000];
 
     return `
@@ -2161,7 +2257,7 @@ const UI = {
 
           <div class="mt-2.5 pt-2.5 border-t border-stone-900/15 flex items-center justify-between gap-2">
             <div>
-              <div class="text-[9px] uppercase font-bold text-stone-500">${tm.mode === 'buy' ? 'Total Payable' : 'Total Proceeds'}</div>
+              <div class="text-[9px] uppercase font-bold text-stone-500">${tm.mode === 'buy' ? 'Total Payable' : 'Total Proceeds'}${engine.state.config.realTaxEnabled ? ' (incl. 2% STT)' : ''}</div>
               <div id="ts-total-val" class="text-base font-extrabold font-mono-num text-[#1C1917] leading-tight">${formatINR(total)}</div>
               <div id="ts-cash-after" class="text-[9.5px] font-mono-num text-stone-600">Cash After: ${formatINR(cashAfter, true)}</div>
             </div>
@@ -2187,7 +2283,9 @@ const UI = {
     const isMyTurn = !active.isAI && active.idx === viewer.idx && this.phase === 'trading';
 
     const validQty = Math.min(Math.max(0, Math.floor(tm.qty / LOT_SIZE) * LOT_SIZE), maxQty);
-    const total = validQty * comp.price;
+    const grossTotal = validQty * comp.price;
+    const sttFee = engine.getTradeFee(grossTotal);
+    const total = tm.mode === 'buy' ? (grossTotal + sttFee) : Math.max(0, grossTotal - sttFee);
     const cashAfter = tm.mode === 'buy' ? viewer.cash - total : viewer.cash + total;
     const stepDir = tm.stepDir || 1;
 
@@ -3120,7 +3218,8 @@ const UI = {
                     <button onclick="${canHumanVeto ? `UI.submitShowdownVeto('${card.uid}')` : ''}" ${!canHumanVeto ? 'disabled' : ''}
                       class="playing-card ${isGold ? 'playing-card-gold' : ''} relative rounded-xl p-2.5 text-left ${isNewest ? 'animate-card-flip ring-2 ring-[#E2C070]' : ''} ${canHumanVeto ? 'ring-2 ring-amber-400 cursor-pointer' : ''}">
                       <div class="text-[10px] font-bold text-stone-700 truncate">${card.icon} ${card.playerName}</div>
-                      <div class="text-lg font-extrabold font-mono-num ${val > 0 ? 'text-emerald-800' : 'text-rose-800'}">${val > 0 ? '+' : ''}${isGold ? `${val}%` : `₹${val}`}</div>
+                      <div class="text-lg font-extrabold font-mono-num ${card.isDecoy ? 'text-stone-500' : val > 0 ? 'text-emerald-800' : 'text-rose-800'}">${card.isDecoy ? '🎭 ₹0' : `${val > 0 ? '+' : ''}${isGold ? `${val}%` : `₹${val}`}`}</div>
+                      ${card.isDecoy ? `<div class="text-[8px] font-extrabold text-amber-800 uppercase">Ascension Decoy</div>` : ''}
                       ${vetoInfo ? `<div class="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center p-1"><span class="px-2 py-0.5 bg-[#B83A3A] border border-white/60 text-white text-[8.5px] font-extrabold rounded text-center animate-stamp">VETOED (${vetoInfo.role.toUpperCase()})</span></div>` : ''}
                     </button>
                   `;
@@ -3162,6 +3261,22 @@ const UI = {
             <div class="text-[9px] uppercase tracking-[0.25em] font-bold text-stone-600">End of Bargain Period ${s.period}</div>
             <h2 class="font-serif-heritage text-2xl font-extrabold text-[#1C1917]">Dalal Street Gazette</h2>
           </div>
+          ${(() => {
+            const wire = engine.buildRoundWireSummary(results);
+            if (!wire) return '';
+            const wCls = wire.tone === 'crash'
+              ? 'bg-rose-950 text-rose-50 border-rose-500'
+              : wire.tone === 'rally'
+                ? 'bg-emerald-950 text-emerald-50 border-emerald-400'
+                : 'bg-[#1C1917] text-[#FFF3CE] border-[#C59B43]';
+            return `
+              <div class="mt-2.5 p-2.5 rounded-xl border-2 ${wCls} shadow space-y-1">
+                <div class="text-[8.5px] uppercase tracking-[0.2em] font-black text-[#E2C070]">📡 DALAL STREET BREAKING WIRE</div>
+                <div class="text-xs font-extrabold leading-snug">${wire.headline}</div>
+                ${wire.bullets.length > 0 ? `<div class="space-y-0.5 pt-0.5">${wire.bullets.map(b => `<div class="text-[9.5px] opacity-90">${b}</div>`).join('')}</div>` : ''}
+              </div>
+            `;
+          })()}
           ${s.config.macroEnabled && s.currentMacro ? `
             <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-100/90 border border-amber-500/50 text-[10.5px] font-bold text-amber-950">
               📰 ${s.currentMacro.icon} ${s.currentMacro.title} (${getMacroEffectSummary(s.currentMacro, s.config.goldEnabled)})
@@ -3185,6 +3300,24 @@ const UI = {
             <div class="mt-2 p-2 rounded-xl bg-emerald-50 border border-emerald-400/70 space-y-0.5">
               <div class="text-[9px] uppercase font-extrabold text-emerald-900">🏭 Sector Synergy Dividends (+₹20K)</div>
               ${s.lastSectorBonuses.map(b => `<div class="text-[10px] font-semibold text-emerald-950">${b.icon} <b>${b.playerName}</b> · ${b.sectorIcon} ${b.sector} (${b.stocks.join(' + ')}) → <b>+${formatINR(b.amount, true)}</b></div>`).join('')}
+            </div>
+          ` : ''}
+          ${s.lastContagionEvents && s.lastContagionEvents.length > 0 ? `
+            <div class="mt-2 p-2 rounded-xl bg-amber-50 border border-amber-500/70 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-amber-950">🦠 Sector Contagion & Halo</div>
+              ${s.lastContagionEvents.map(c => `<div class="text-[10px] font-semibold text-amber-950"><b>${c.sourceName}</b> → <b>${c.peerName}</b> (${c.sector}) <b>${c.delta > 0 ? '+' : ''}₹${c.delta}</b></div>`).join('')}
+            </div>
+          ` : ''}
+          ${s.lastCapitalCalls && s.lastCapitalCalls.length > 0 ? `
+            <div class="mt-2 p-2 rounded-xl bg-rose-50 border border-rose-400 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-rose-900">⚠️ Distressed Capital Calls (A5)</div>
+              ${s.lastCapitalCalls.map(n => `<div class="text-[10px] font-semibold text-rose-950">${n}</div>`).join('')}
+            </div>
+          ` : ''}
+          ${s.lastWealthTaxNotes && s.lastWealthTaxNotes.length > 0 ? `
+            <div class="mt-2 p-2 rounded-xl bg-orange-50 border border-orange-400 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-orange-900">💸 Idle-Cash Wealth Tax (A10)</div>
+              ${s.lastWealthTaxNotes.map(n => `<div class="text-[10px] font-semibold text-orange-950">${n}</div>`).join('')}
             </div>
           ` : ''}
           ${s.lastMarginNotes && s.lastMarginNotes.length > 0 ? `
@@ -3353,6 +3486,16 @@ const UI = {
                   ${this.endgameProgression.newlyUnlockedThemes.length > 0 ? ` · Unlocked 🎨 ${this.endgameProgression.newlyUnlockedThemes.map(t => t.name).join(', ')}!` : ''}
                 </div>
               ` : ''}
+              ${this.endgameProgression.ascensionUnlocked ? `
+                <div class="px-2 py-1 rounded-lg bg-rose-900 text-rose-50 text-[10.5px] font-extrabold">
+                  🔥 ASCENSION UNLOCKED: Tier A${this.endgameProgression.ascensionUnlocked} (${(ASCENSION_LEVELS[this.endgameProgression.ascensionUnlocked] || {}).title || ''})!
+                </div>
+              ` : ''}
+              ${s.mandateAwarded ? `
+                <div class="px-2 py-1 rounded-lg ${s.mandateAwarded.cleared ? 'bg-emerald-800 text-emerald-50' : 'bg-stone-900/10 text-stone-700'} text-[10px] font-extrabold">
+                  ${s.mandateAwarded.icon} Secret Mandate (${s.mandateAwarded.title}): ${s.mandateAwarded.cleared ? `CLEARED +${formatINR(s.mandateAwarded.bonus, true)}!` : 'Missed'}
+                </div>
+              ` : ''}
               ${this.endgameProgression.completedBounties.length > 0 ? `
                 <div class="text-[10.5px] font-bold text-emerald-900">
                   🎯 Bounties Cleared: ${this.endgameProgression.completedBounties.map(b => `${b.icon} ${b.title} (+${b.xp} XP)`).join(' · ')}
@@ -3385,7 +3528,27 @@ const UI = {
           </div>
         </div>
 
-        <!-- 📽️ Animated Net-Worth Race Scrubber (v5.9) -->
+        <!-- 📰 Offline Closing Bell Newsroom Chronicle (v5.10) -->
+        ${(() => {
+          const chr = engine.buildEndgameChronicle();
+          if (!chr || !chr.headline) return '';
+          return `
+            <div class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg space-y-2">
+              <div class="flex items-start justify-between gap-2 border-b border-stone-900/15 pb-1.5">
+                <div>
+                  <div class="text-[8.5px] uppercase tracking-[0.22em] font-black text-[#9A6E1C]">📰 Closing Bell Chronicle · AI Desk Summary</div>
+                  <h3 class="font-serif-heritage text-sm font-extrabold text-[#1C1917] leading-snug mt-0.5">${chr.headline}</h3>
+                </div>
+                <button type="button" onclick="UI.copyEndgameChronicle()" class="px-2 py-1 rounded-lg bg-stone-900/10 hover:bg-stone-900/20 text-[9.5px] font-extrabold text-[#1C1917] shrink-0">${this.chronicleCopyStatus || '📋 Copy'}</button>
+              </div>
+              <div class="space-y-1.5 text-[11px] leading-relaxed text-stone-800">
+                ${chr.paragraphs.map(par => `<p>${par}</p>`).join('')}
+              </div>
+            </div>
+          `;
+        })()}
+
+        <!-- 📽️ Animated Net-Worth Race & Line-Graph Replay (v5.10) -->
         ${this.renderNetWorthRaceCard()}
 
         ${awards.length > 0 ? `
@@ -4656,7 +4819,7 @@ const UI = {
               ${rInfo.next ? `Next Rank: <b>${rInfo.next.title}</b>${rInfo.next.unlockLabel ? ` (${rInfo.next.unlockLabel})` : ''}` : '🏛️ You have reached Dalal Street Mogul!'}
               ${prog.prestige > 0 ? ` · <b class="text-[#FFE58F]">Prestige ★${prog.prestige}</b>` : ''}
             </div>
-            ${rInfo.current.rank >= 10 ? `
+            ${rInfo.current.rank >= 15 ? `
               <button onclick="UI.triggerCareerPrestige()" class="mt-2 w-full py-1.5 rounded-lg bg-gradient-to-r from-[#E2C070] to-[#F6DE99] text-[#1C1917] font-extrabold text-[10.5px] shadow">
                 🌟 Prestige to ★${(prog.prestige || 0) + 1} (Keep All Unlocks · Fresh XP Climb)
               </button>
@@ -4665,18 +4828,22 @@ const UI = {
 
           <div class="space-y-2">
             <div class="flex items-center justify-between text-[10px] uppercase font-extrabold text-stone-600">
-              <span>🎯 3 Active Match Bounties</span>
-              <span class="font-mono-num text-emerald-800">${prog.bountiesCompleted || 0} Completed</span>
+              <span>🎯 Daily 3-Contract Board (Pro+ · Top 2)</span>
+              <span class="font-mono-num text-emerald-800">${(prog.bountiesClearedToday || []).length}/3 Today · 🔥A${prog.maxAscensionCleared || 0}</span>
             </div>
-            ${activeBounties.map(b => `
-              <div class="p-2.5 rounded-xl bg-white/90 border border-[#C59B43]/50 flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-xs font-extrabold text-[#1C1917]">${b.icon} ${b.title}</div>
-                  <div class="text-[10.5px] text-stone-600 leading-snug">${b.desc}</div>
+            ${activeBounties.map(b => {
+              const done = (prog.bountiesClearedToday || []).includes(b.id);
+              const dailyXp = Math.round(b.xp * 0.65);
+              return `
+                <div class="p-2.5 rounded-xl ${done ? 'bg-emerald-50 border-emerald-500/60 opacity-85' : 'bg-white/90 border-[#C59B43]/50'} border flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold text-[#1C1917]">${b.icon} ${b.title}</div>
+                    <div class="text-[10.5px] text-stone-600 leading-snug">${b.desc}</div>
+                  </div>
+                  <span class="px-2 py-1 rounded-lg ${done ? 'bg-emerald-700 text-white' : 'bg-emerald-700/15 text-emerald-900'} font-mono-num text-[10px] font-extrabold shrink-0">${done ? '✓ DONE' : `+${dailyXp} XP`}</span>
                 </div>
-                <span class="px-2 py-1 rounded-lg bg-emerald-700/15 text-emerald-900 font-mono-num text-[10px] font-extrabold shrink-0">+${b.xp} XP</span>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         </div>
       </div>
@@ -5003,29 +5170,64 @@ const UI = {
   },
 
   // --- v5.9: ANIMATED NET-WORTH RACE SCRUBBER CARD (ENDGAME) ---
+  _getRaceSeries() {
+    const s = engine.state;
+    if (!s || !Array.isArray(s.players) || s.players.length === 0) return { points: [], isTurns: false };
+    const useTurns = this.raceScope === 'turns' && Array.isArray(s.turnSnapshots) && s.turnSnapshots.length > 2;
+    if (useTurns) {
+      return {
+        isTurns: true,
+        points: s.turnSnapshots.map((sn, i) => ({
+          idx: i,
+          period: sn.period,
+          label: sn.label || `S${i}`,
+          isShowdown: !!sn.isShowdown,
+          values: s.players.map((p, pi) => (sn.netWorths && typeof sn.netWorths[pi] === 'number') ? sn.netWorths[pi] : p.startingCash)
+        }))
+      };
+    }
+    const len = s.players[0]?.roundHistory?.length || 1;
+    const pts = [];
+    for (let i = 0; i < len; i++) {
+      const rnd = s.players[0].roundHistory?.[i]?.round ?? i;
+      pts.push({
+        idx: i,
+        period: rnd,
+        label: rnd === 0 ? 'Opening Bell (P0)' : `After Period ${rnd}`,
+        isShowdown: true,
+        values: s.players.map(p => (p.roundHistory?.[i]?.netWorth ?? p.startingCash))
+      });
+    }
+    return { isTurns: false, points: pts };
+  },
+
   _computeRaceSnapshot(progressVal) {
     const s = engine.state;
-    const maxIdx = Math.max(0, (s?.players?.[0]?.roundHistory?.length || 1) - 1);
+    const series = this._getRaceSeries();
+    const pts = series.points;
+    const maxIdx = Math.max(0, pts.length - 1);
     const prog = Math.min(maxIdx, Math.max(0, Number(progressVal) || 0));
     const lo = Math.floor(prog);
     const hi = Math.min(maxIdx, lo + 1);
     const rawFrac = prog - lo;
-    // Ease across the first 78% of each period, then hold cleanly for the final 22% so each round registers!
-    const moveFrac = Math.min(1, rawFrac / 0.78);
+    const moveFrac = Math.min(1, rawFrac / (series.isTurns ? 0.88 : 0.78));
     const eased = moveFrac < 0.5
       ? 2 * moveFrac * moveFrac
       : 1 - Math.pow(-2 * moveFrac + 2, 2) / 2;
 
-    const rows = (s?.players || []).map(p => {
-      const hLo = p.roundHistory?.[lo] || { netWorth: p.startingCash, round: lo };
-      const hHi = p.roundHistory?.[hi] || hLo;
-      const curNw = hLo.netWorth + (hHi.netWorth - hLo.netWorth) * eased;
-      const refIdx = rawFrac >= 0.5 ? hi : lo;
-      const prevIdx = Math.max(0, refIdx - 1);
-      const hCur = p.roundHistory?.[refIdx] || hLo;
-      const hPrev = p.roundHistory?.[prevIdx] || hCur;
-      const periodDelta = refIdx === 0 ? 0 : (hCur.netWorth - hPrev.netWorth);
-      return { p, curNw, periodDelta };
+    const pLo = pts[lo] || { period: 0, label: 'Open', values: (s?.players || []).map(p => p.startingCash) };
+    const pHi = pts[hi] || pLo;
+    const refIdx = rawFrac >= 0.5 ? hi : lo;
+    const prevIdx = Math.max(0, refIdx - 1);
+    const pCur = pts[refIdx] || pLo;
+    const pPrev = pts[prevIdx] || pCur;
+
+    const rows = (s?.players || []).map((p, pi) => {
+      const vLo = pLo.values[pi] ?? p.startingCash;
+      const vHi = pHi.values[pi] ?? vLo;
+      const curNw = vLo + (vHi - vLo) * eased;
+      const periodDelta = refIdx === 0 ? 0 : ((pCur.values[pi] ?? vLo) - (pPrev.values[pi] ?? vLo));
+      return { p, pi, curNw, periodDelta };
     });
 
     const ranked = [...rows].sort((a, b) => (b.curNw - a.curNw) || (a.p.idx - b.p.idx));
@@ -5034,8 +5236,90 @@ const UI = {
     const topNw = Math.max(100000, ranked[0]?.curNw || 100000);
 
     const displayIdx = rawFrac >= 0.65 ? hi : lo;
-    const roundNum = s?.players?.[0]?.roundHistory?.[displayIdx]?.round ?? displayIdx;
-    return { maxIdx, prog, displayIdx, roundNum, rows, ranked, rankByIdx, topNw };
+    const dispPt = pts[displayIdx] || pLo;
+    return {
+      isTurns: series.isTurns,
+      points: pts,
+      maxIdx,
+      prog,
+      displayIdx,
+      roundNum: dispPt.period ?? 0,
+      stepLabel: dispPt.label || 'Open',
+      rows,
+      ranked,
+      rankByIdx,
+      topNw
+    };
+  },
+
+  _buildRaceLineSVG(snap) {
+    const s = engine.state;
+    const pts = snap.points || [];
+    const maxIdx = Math.max(1, snap.maxIdx);
+    const W = 360, H = 166;
+    const padL = 40, padR = 12, padT = 14, padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const colors = ['#15803D', '#C59B43', '#DC2626', '#2563EB', '#9333EA', '#EA580C', '#0891B2', '#BE185D'];
+
+    let minVal = Infinity, maxVal = 0;
+    pts.forEach(pt => pt.values.forEach(v => {
+      if (v < minVal) minVal = v;
+      if (v > maxVal) maxVal = v;
+    }));
+    if (!isFinite(minVal)) minVal = 0;
+    minVal = Math.max(0, Math.min(minVal * 0.9, (s.players[0]?.startingCash || 500000) * 0.5));
+    maxVal = Math.max(minVal + 100000, maxVal * 1.06);
+
+    const xOf = (i) => padL + (i / maxIdx) * plotW;
+    const yOf = (v) => padT + plotH - ((Math.max(minVal, v) - minVal) / (maxVal - minVal)) * plotH;
+    const headX = xOf(snap.prog);
+
+    const gridTicks = [0, 0.5, 1].map(f => {
+      const val = minVal + (maxVal - minVal) * f;
+      const y = yOf(val);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(28,25,23,0.12)" stroke-dasharray="3,3" />
+        <text x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#57534E" font-size="8" font-family="JetBrains Mono, monospace">${formatINR(val, true)}</text>`;
+    }).join('');
+
+    const tp = s.stats?.turningPoint;
+    let tpMarker = '';
+    if (tp) {
+      const tpPt = pts.find(pt => pt.period === tp.period && pt.isShowdown);
+      if (tpPt) {
+        const tx = xOf(tpPt.idx);
+        tpMarker = `<line x1="${tx.toFixed(1)}" y1="${padT}" x2="${tx.toFixed(1)}" y2="${H - padB}" stroke="#D97706" stroke-width="1.2" stroke-dasharray="2,2" />
+          <text x="${tx.toFixed(1)}" y="${padT - 3}" text-anchor="middle" fill="#B45309" font-size="7.5" font-weight="800">📰P${tp.period}</text>`;
+      }
+    }
+
+    const lo = Math.floor(snap.prog);
+    const lines = snap.rows.map(row => {
+      const col = colors[row.pi % colors.length];
+      const coords = [];
+      for (let i = 0; i <= lo && i < pts.length; i++) {
+        coords.push(`${xOf(i).toFixed(1)},${yOf(pts[i].values[row.pi]).toFixed(1)}`);
+      }
+      coords.push(`${headX.toFixed(1)},${yOf(row.curNw).toFixed(1)}`);
+      const isHum = row.p.idx === 0;
+      const hx = headX.toFixed(1);
+      const hy = yOf(row.curNw).toFixed(1);
+      return `
+        <polyline fill="none" stroke="${col}" stroke-width="${isHum ? 2.6 : 1.7}" stroke-linecap="round" stroke-linejoin="round" opacity="${isHum ? 1 : 0.82}" points="${coords.join(' ')}" />
+        <circle cx="${hx}" cy="${hy}" r="${isHum ? 3.8 : 2.6}" fill="${col}" stroke="#FFFDF8" stroke-width="1.2" />
+      `;
+    }).join('');
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block select-none">
+        ${gridTicks}
+        ${tpMarker}
+        <line x1="${headX.toFixed(1)}" y1="${padT}" x2="${headX.toFixed(1)}" y2="${H - padB}" stroke="#194737" stroke-width="1" opacity="0.45" />
+        ${lines}
+        <text x="${padL}" y="${H - 6}" fill="#57534E" font-size="8" font-family="JetBrains Mono, monospace">Start</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="#57534E" font-size="8" font-family="JetBrains Mono, monospace">${snap.isTurns ? `${pts.length - 1} Turns` : `P${snap.maxIdx}`}</text>
+      </svg>
+    `;
   },
 
   renderNetWorthRaceCard() {
@@ -5044,26 +5328,41 @@ const UI = {
     const snap = this._computeRaceSnapshot(this.raceProgress);
     const ROW_H = 38;
     const trackH = s.players.length * ROW_H;
+    const hasTurns = Array.isArray(s.turnSnapshots) && s.turnSnapshots.length > 2;
     const tp = s.stats?.turningPoint;
     const isTp = tp && tp.period === snap.roundNum;
     const ledRow = (s.ledgerHistory || []).find(l => l.period === snap.roundNum);
     const bustedNames = ledRow ? Object.values(ledRow.prices || {}).filter(pr => pr && pr.insolvent).map(pr => pr.name) : [];
+    const colors = ['#15803D', '#C59B43', '#DC2626', '#2563EB', '#9333EA', '#EA580C', '#0891B2', '#BE185D'];
 
     return `
       <div id="race-replay-card" class="ledger-paper rounded-2xl p-3.5 pl-7 border-2 border-[#C59B43]/85 shadow-lg space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">📽️ Net-Worth Race Replay</div>
-            <div id="race-period-label" class="text-xs font-extrabold text-[#1C1917] font-mono-num">${snap.roundNum === 0 ? 'Opening Bell (P0)' : `After Period ${snap.roundNum} / ${snap.maxIdx}`}</div>
+            <div class="text-[9px] uppercase tracking-[0.2em] font-extrabold text-[#9A6E1C]">📽️ Net-Worth Replay</div>
+            <div id="race-period-label" class="text-xs font-extrabold text-[#1C1917] font-mono-num">${snap.stepLabel}</div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             ${[0.5, 1, 2].map(sp => `
               <button type="button" data-race-speed="${sp}" onclick="UI.setRaceSpeed(${sp})" class="race-speed-btn font-mono-num ${this.raceSpeed === sp ? 'is-active' : ''}">${sp}×</button>
             `).join('')}
             <button type="button" id="race-play-btn" onclick="UI.toggleRacePlayback()" class="px-2.5 py-1 rounded-lg ${this.racePlaying ? 'bg-rose-700 text-white' : 'bg-[#194737] text-[#FFE58F]'} text-[10px] font-extrabold ml-0.5">
-              ${this.racePlaying ? '⏸ Pause' : '▶ Play Race'}
+              ${this.racePlaying ? '⏸ Pause' : '▶ Play'}
             </button>
           </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1">
+            <button type="button" data-race-view="line" onclick="UI.setRaceViewMode('line')" class="race-speed-btn ${this.raceViewMode === 'line' ? 'is-active' : ''}">📈 Line Graph</button>
+            <button type="button" data-race-view="bars" onclick="UI.setRaceViewMode('bars')" class="race-speed-btn ${this.raceViewMode === 'bars' ? 'is-active' : ''}">📊 Bar Race</button>
+          </div>
+          ${hasTurns ? `
+            <div class="flex items-center gap-1">
+              <button type="button" data-race-scope="periods" onclick="UI.setRaceScope('periods')" class="race-speed-btn ${this.raceScope === 'periods' ? 'is-active' : ''}">Periods</button>
+              <button type="button" data-race-scope="turns" onclick="UI.setRaceScope('turns')" class="race-speed-btn ${this.raceScope === 'turns' ? 'is-active' : ''}">All Turns</button>
+            </div>
+          ` : ''}
         </div>
 
         <div id="race-event-slot" class="space-y-1">
@@ -5071,13 +5370,28 @@ const UI = {
           ${bustedNames.length > 0 ? `<div class="px-2 py-1 rounded bg-rose-100 border border-rose-400 text-[9.5px] font-bold text-rose-900">💥 Bankruptcy Round: ${bustedNames.join(', ')}</div>` : ''}
         </div>
 
-        <div class="race-track" style="height:${trackH}px">
+        <div id="race-line-wrap" class="rounded-xl bg-white/80 border border-stone-900/12 p-1.5 space-y-1.5" style="display:${this.raceViewMode === 'line' ? 'block' : 'none'}">
+          <div id="race-line-svg">${this._buildRaceLineSVG(snap)}</div>
+          <div id="race-line-legend" class="grid grid-cols-2 gap-1">
+            ${snap.ranked.map((row, idx) => `
+              <div class="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-stone-900/5 text-[9px] font-mono-num">
+                <span class="flex items-center gap-1 truncate font-bold text-[#1C1917]">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background:${colors[row.pi % colors.length]}"></span>
+                  #${idx + 1} ${row.p.icon} ${row.p.name}
+                </span>
+                <span class="font-extrabold text-[#194737] shrink-0">${formatINR(row.curNw, true)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div id="race-bars-wrap" class="race-track" style="height:${trackH}px; display:${this.raceViewMode === 'bars' ? 'block' : 'none'}">
           ${snap.rows.map(row => {
             const rank = snap.rankByIdx[row.p.idx] || 0;
             const pct = Math.max(6, Math.min(100, (Math.max(0, row.curNw) / snap.topNw) * 100));
             const isHum = row.p.idx === 0;
             const dCls = row.periodDelta > 0 ? 'is-up' : row.periodDelta < 0 ? 'is-down' : 'is-flat';
-            const dTxt = snap.roundNum === 0 ? '' : `${row.periodDelta > 0 ? '+' : ''}${formatINR(row.periodDelta, true)}`;
+            const dTxt = snap.displayIdx === 0 ? '' : `${row.periodDelta > 0 ? '+' : ''}${formatINR(row.periodDelta, true)}`;
             return `
               <div class="race-row" data-race-player="${row.p.idx}" style="transform:translateY(${rank * ROW_H}px)">
                 <div class="flex items-center justify-between text-[10px] font-mono-num gap-1">
@@ -5098,11 +5412,11 @@ const UI = {
         </div>
 
         <div class="pt-1 flex items-center gap-1.5">
-          <button type="button" onclick="UI.stepRaceRound(-1)" class="race-step-btn" title="Previous Period">◀</button>
-          <span class="text-[9px] font-mono-num font-bold text-stone-500">P0</span>
+          <button type="button" onclick="UI.stepRaceRound(-1)" class="race-step-btn" title="Previous Step">◀</button>
+          <span class="text-[9px] font-mono-num font-bold text-stone-500">Start</span>
           <input id="race-scrubber" type="range" min="0" max="${snap.maxIdx * 100}" value="${Math.round(snap.prog * 100)}" oninput="UI.scrubRaceRound(this.value)" class="flex-1 accent-[#194737]" />
-          <span class="text-[9px] font-mono-num font-bold text-stone-500">P${snap.maxIdx}</span>
-          <button type="button" onclick="UI.stepRaceRound(1)" class="race-step-btn" title="Next Period">▶</button>
+          <span id="race-end-label" class="text-[9px] font-mono-num font-bold text-stone-500">${snap.isTurns ? `T${snap.maxIdx}` : `P${snap.maxIdx}`}</span>
+          <button type="button" onclick="UI.stepRaceRound(1)" class="race-step-btn" title="Next Step">▶</button>
         </div>
       </div>
     `;
@@ -5900,30 +6214,43 @@ const UI = {
     const s = engine.state;
     const snap = this._computeRaceSnapshot(this.raceProgress);
     const ROW_H = 38;
+    const colors = ['#15803D', '#C59B43', '#DC2626', '#2563EB', '#9333EA', '#EA580C', '#0891B2', '#BE185D'];
 
     const lbl = document.getElementById('race-period-label');
-    if (lbl) {
-      lbl.textContent = snap.roundNum === 0 ? 'Opening Bell (P0)' : `After Period ${snap.roundNum} / ${snap.maxIdx}`;
-    }
+    if (lbl) lbl.textContent = snap.stepLabel;
+
+    const endLbl = document.getElementById('race-end-label');
+    if (endLbl) endLbl.textContent = snap.isTurns ? `T${snap.maxIdx}` : `P${snap.maxIdx}`;
 
     const playBtn = document.getElementById('race-play-btn');
     if (playBtn) {
-      playBtn.textContent = this.racePlaying ? '⏸ Pause' : (snap.prog >= snap.maxIdx - 0.01 ? '↺ Replay' : '▶ Play Race');
+      playBtn.textContent = this.racePlaying ? '⏸ Pause' : (snap.prog >= snap.maxIdx - 0.01 ? '↺ Replay' : '▶ Play');
       playBtn.className = `px-2.5 py-1 rounded-lg ${this.racePlaying ? 'bg-rose-700 text-white' : 'bg-[#194737] text-[#FFE58F]'} text-[10px] font-extrabold ml-0.5`;
     }
 
     card.querySelectorAll('[data-race-speed]').forEach(btn => {
-      const sp = Number(btn.getAttribute('data-race-speed'));
-      btn.classList.toggle('is-active', sp === this.raceSpeed);
+      btn.classList.toggle('is-active', Number(btn.getAttribute('data-race-speed')) === this.raceSpeed);
     });
+    card.querySelectorAll('[data-race-view]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-race-view') === this.raceViewMode);
+    });
+    card.querySelectorAll('[data-race-scope]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-race-scope') === this.raceScope);
+    });
+
+    const lineWrap = document.getElementById('race-line-wrap');
+    const barsWrap = document.getElementById('race-bars-wrap');
+    if (lineWrap) lineWrap.style.display = this.raceViewMode === 'line' ? 'block' : 'none';
+    if (barsWrap) barsWrap.style.display = this.raceViewMode === 'bars' ? 'block' : 'none';
 
     const scrubber = document.getElementById('race-scrubber');
     if (scrubber) {
+      const mxStr = String(snap.maxIdx * 100);
+      if (scrubber.max !== mxStr) scrubber.max = mxStr;
       const targetVal = String(Math.round(snap.prog * 100));
       if (scrubber.value !== targetVal) scrubber.value = targetVal;
     }
 
-    // Update Turning Point & Bankruptcy event badges in-place (zero full-page flicker)
     const evSlot = document.getElementById('race-event-slot');
     if (evSlot) {
       const prevKey = evSlot.getAttribute('data-round-key');
@@ -5941,38 +6268,65 @@ const UI = {
       }
     }
 
-    // Update each player row smoothly in-place (sliding translateY + bar width + live net worth)
-    snap.rows.forEach(row => {
-      const pidx = row.p.idx;
-      const rank = snap.rankByIdx[pidx] || 0;
-      const pct = Math.max(6, Math.min(100, (Math.max(0, row.curNw) / snap.topNw) * 100));
-
-      const rowEl = card.querySelector(`[data-race-player="${pidx}"]`);
-      if (rowEl) rowEl.style.transform = `translateY(${rank * ROW_H}px)`;
-
-      const rankEl = card.querySelector(`[data-race-rank="${pidx}"]`);
-      if (rankEl) rankEl.textContent = rank === 0 ? '👑 #1' : `#${rank + 1}`;
-
-      const nwEl = card.querySelector(`[data-race-nw="${pidx}"]`);
-      if (nwEl) nwEl.textContent = formatINR(row.curNw, true);
-
-      const barEl = card.querySelector(`[data-race-bar="${pidx}"]`);
-      if (barEl) {
-        barEl.style.width = `${pct.toFixed(2)}%`;
-        barEl.classList.toggle('is-leader', rank === 0);
+    if (this.raceViewMode === 'line') {
+      const svgBox = document.getElementById('race-line-svg');
+      if (svgBox) svgBox.innerHTML = this._buildRaceLineSVG(snap);
+      const legBox = document.getElementById('race-line-legend');
+      if (legBox) {
+        legBox.innerHTML = snap.ranked.map((row, idx) => `
+          <div class="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-stone-900/5 text-[9px] font-mono-num">
+            <span class="flex items-center gap-1 truncate font-bold text-[#1C1917]">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${colors[row.pi % colors.length]}"></span>
+              #${idx + 1} ${row.p.icon} ${row.p.name}
+            </span>
+            <span class="font-extrabold text-[#194737] shrink-0">${formatINR(row.curNw, true)}</span>
+          </div>
+        `).join('');
       }
+    } else {
+      snap.rows.forEach(row => {
+        const pidx = row.p.idx;
+        const rank = snap.rankByIdx[pidx] || 0;
+        const pct = Math.max(6, Math.min(100, (Math.max(0, row.curNw) / snap.topNw) * 100));
 
-      const dEl = card.querySelector(`[data-race-delta="${pidx}"]`);
-      if (dEl) {
-        if (snap.roundNum === 0) {
-          dEl.style.display = 'none';
-        } else {
-          dEl.style.display = 'inline-block';
-          dEl.textContent = `${row.periodDelta > 0 ? '+' : ''}${formatINR(row.periodDelta, true)}`;
-          dEl.className = `race-delta ${row.periodDelta > 0 ? 'is-up' : row.periodDelta < 0 ? 'is-down' : 'is-flat'}`;
+        const rowEl = card.querySelector(`[data-race-player="${pidx}"]`);
+        if (rowEl) rowEl.style.transform = `translateY(${rank * ROW_H}px)`;
+        const rankEl = card.querySelector(`[data-race-rank="${pidx}"]`);
+        if (rankEl) rankEl.textContent = rank === 0 ? '👑 #1' : `#${rank + 1}`;
+        const nwEl = card.querySelector(`[data-race-nw="${pidx}"]`);
+        if (nwEl) nwEl.textContent = formatINR(row.curNw, true);
+        const barEl = card.querySelector(`[data-race-bar="${pidx}"]`);
+        if (barEl) {
+          barEl.style.width = `${pct.toFixed(2)}%`;
+          barEl.classList.toggle('is-leader', rank === 0);
         }
-      }
-    });
+        const dEl = card.querySelector(`[data-race-delta="${pidx}"]`);
+        if (dEl) {
+          if (snap.displayIdx === 0) {
+            dEl.style.display = 'none';
+          } else {
+            dEl.style.display = 'inline-block';
+            dEl.textContent = `${row.periodDelta > 0 ? '+' : ''}${formatINR(row.periodDelta, true)}`;
+            dEl.className = `race-delta ${row.periodDelta > 0 ? 'is-up' : row.periodDelta < 0 ? 'is-down' : 'is-flat'}`;
+          }
+        }
+      });
+    }
+  },
+  setRaceViewMode(mode) {
+    this.raceViewMode = mode === 'bars' ? 'bars' : 'line';
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateRaceDOM();
+  },
+  setRaceScope(scope) {
+    this.stopRaceAnimation();
+    this.raceScope = scope === 'turns' ? 'turns' : 'periods';
+    const maxIdx = Math.max(0, this._getRaceSeries().points.length - 1);
+    this.raceProgress = maxIdx;
+    this.raceRoundIdx = maxIdx;
+    this._raceLastRoundSound = maxIdx;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.updateRaceDOM();
   },
   setRaceSpeed(mult) {
     this.raceSpeed = [0.5, 1, 2].includes(mult) ? mult : 1;
@@ -5981,7 +6335,7 @@ const UI = {
   },
   stepRaceRound(dir) {
     this.stopRaceAnimation();
-    const maxIdx = Math.max(0, (engine.state?.players?.[0]?.roundHistory?.length || 1) - 1);
+    const maxIdx = Math.max(0, this._getRaceSeries().points.length - 1);
     const cur = Math.round(this.raceProgress);
     const next = Math.min(maxIdx, Math.max(0, cur + (dir > 0 ? 1 : -1)));
     this.raceProgress = next;
@@ -5992,7 +6346,7 @@ const UI = {
   },
   scrubRaceRound(val) {
     this.stopRaceAnimation();
-    const maxIdx = Math.max(0, (engine.state?.players?.[0]?.roundHistory?.length || 1) - 1);
+    const maxIdx = Math.max(0, this._getRaceSeries().points.length - 1);
     const p = Math.min(maxIdx, Math.max(0, (Number(val) || 0) / 100));
     this.raceProgress = p;
     this.raceRoundIdx = Math.round(p);
@@ -6011,7 +6365,8 @@ const UI = {
       this.updateRaceDOM();
       return;
     }
-    const maxIdx = Math.max(0, (engine.state?.players?.[0]?.roundHistory?.length || 1) - 1);
+    const series = this._getRaceSeries();
+    const maxIdx = Math.max(0, series.points.length - 1);
     if (maxIdx <= 0) return;
     if (this.raceProgress >= maxIdx - 0.02) {
       this.raceProgress = 0;
@@ -6022,9 +6377,8 @@ const UI = {
     SoundFX.playCardFlick(); Haptics.tap();
     this.updateRaceDOM();
 
-    // Smooth 60fps bar-chart race: ~2.1s per period at 1x (4.2s at 0.5x, 1.05s at 2x) — zero page refreshes!
     let lastTs = performance.now();
-    const BASE_MS_PER_ROUND = 2100;
+    const BASE_MS_PER_STEP = series.isTurns ? 680 : 2100;
     const tick = (now) => {
       if (!this.racePlaying || this.screen !== 'endgame' || !engine.state) {
         this.stopRaceAnimation();
@@ -6032,8 +6386,8 @@ const UI = {
       }
       const dt = Math.min(64, Math.max(0, now - lastTs));
       lastTs = now;
-      const mx = Math.max(0, (engine.state?.players?.[0]?.roundHistory?.length || 1) - 1);
-      const step = (dt / BASE_MS_PER_ROUND) * (this.raceSpeed || 1);
+      const mx = Math.max(0, this._getRaceSeries().points.length - 1);
+      const step = (dt / BASE_MS_PER_STEP) * (this.raceSpeed || 1);
       this.raceProgress = Math.min(mx, this.raceProgress + step);
       const curFloor = Math.floor(this.raceProgress + 0.001);
       this.raceRoundIdx = Math.round(this.raceProgress);
@@ -6056,6 +6410,71 @@ const UI = {
       this.raceRaf = requestAnimationFrame(tick);
     };
     this.raceRaf = requestAnimationFrame(tick);
+  },
+  selectArchetype(archId) {
+    const ar = BROKER_ARCHETYPE_MAP[archId];
+    if (!ar) return;
+    if (!StorageManager.isRankUnlocked(ar.rank)) {
+      this.rankLockNotice = `🔒 ${ar.icon} ${ar.name} Persona unlocks at Broker Rank ${ar.rank}!`;
+      Haptics.error();
+      this.render();
+      return;
+    }
+    this.rankLockNotice = '';
+    this.setup.archetypeId = ar.id;
+    StorageManager.saveSetupPrefs(this.setup);
+    SoundFX.playChipClack(); Haptics.tap();
+    this.render();
+  },
+  stepAscension(dir) {
+    const maxAsc = StorageManager.loadProgression().maxAscensionCleared || 0;
+    const cur = Number(this.setup.ascensionLevel) || 0;
+    if (dir > 0 && cur >= maxAsc) {
+      this.rankLockNotice = maxAsc >= 10
+        ? '🔥 You are already at max Ascension A10!'
+        : `🔒 Win a Pro+ match (≤₹10L start) on A${maxAsc} to unlock Ascension A${maxAsc + 1}!`;
+      Haptics.error();
+      this.render();
+      return;
+    }
+    this.rankLockNotice = '';
+    this.setup.ascensionLevel = Math.min(maxAsc, Math.max(0, cur + (dir > 0 ? 1 : -1)));
+    StorageManager.saveSetupPrefs(this.setup);
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  toggleMulliganMode() {
+    this.mulliganMode = !this.mulliganMode;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  executeMulligan(cardUid) {
+    const viewer = this.getViewer();
+    if (!viewer) return;
+    const res = engine.dispatch({ type: 'MULLIGAN_CARD', playerIdx: viewer.idx, cardUid });
+    this.mulliganMode = false;
+    if (res && res.ok) {
+      this.callout = { text: res.msg, tone: 'brass' };
+      SoundFX.playChipClack(); Haptics.trade();
+      StorageManager.saveActive({ phase: 'trading' });
+    }
+    this.render();
+  },
+  async copyEndgameChronicle() {
+    const chr = engine.buildEndgameChronicle();
+    if (!chr || !chr.copyText) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(chr.copyText);
+        this.chronicleCopyStatus = '✓ Copied';
+      } else {
+        this.chronicleCopyStatus = 'Ready';
+      }
+      SoundFX.playChipClack(); Haptics.tap();
+    } catch (e) {
+      this.chronicleCopyStatus = 'Copy failed';
+    }
+    this.render();
   },
   async shareSeededChallenge() {
     const s = engine.state;
@@ -6733,7 +7152,8 @@ const UI = {
   openTradeModal(companyId) {
     const comp = engine.state.companies[companyId];
     const viewer = this.getViewer();
-    const maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    let maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    while (maxBuy > 0 && (maxBuy * comp.price + engine.getTradeFee(maxBuy * comp.price)) > viewer.cash) maxBuy -= LOT_SIZE;
     this.tradeModal = { companyId, mode: 'buy', qty: Math.min(10000, maxBuy), stepDir: 1 };
     SoundFX.playCardFlick(); Haptics.tap();
     this.render();
