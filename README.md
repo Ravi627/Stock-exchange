@@ -1,9 +1,10 @@
-# Dalal Street — Tabletop Edition (v5.10a PWA)
+# Dalal Street — Tabletop Edition (v5.10b PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's Fixed in v5.10a (Simple/Complex Mode + Zero-Clutter Portrait, Landscape & Desktop/Tablet UI)
-- **Simple vs. Complex Switch (`meta.js`, `ui.js`, `engine.js`):** Added a 1-tap **🎯 Simple / 🔥 Complex** toggle in `⚙️ Settings` (and quick pill in the Lobby header). **Simple** delivers pure classic tabletop gameplay without Personas, Ascension, Secret Mandates, Market Cycles, Slippage, Contagion, or 2% STT; **Complex** unlocks every `v5.10` mechanic while preserving your saved preferences across toggles.
-- **Zero-Clutter Play Screen (`ui.js`, `styles.css`):** Replaced all 7 stacked full-width banners with **one single slim 28px `.play-intel-strip` chip bar** (`🌊 Cycle · 📰 Macro · 🎯 Mandate · 🔥 A4 · 📣 Flash`) that opens the **📡 Floor Intel Modal** on tap — giving the hexagon board 100% of its height back in Portrait, Phone Landscape, and Desktop/Tablet.
-- **Zero-Scroll Lobby Across All 3 Viewports (`ui.js`, `styles.css`):** Collapsed Persona & Ascension into a 1-line button opening **`Persona & Ascension Modal`**, trimmed the Rules tab to **3 One-Tap Presets + 6 Core Toggles + Pop-Up Advanced Volatility Modal**, switched `.setup-sticky-dock` to non-overlapping normal flow, and upgraded **Tablet & Desktop (`>=820px`)** to a full 2-column Lobby dashboard.
-- **Tabbed Endgame & 2-Column Desktop Dashboard (`ui.js`, `styles.css`):** Replaced the long Endgame scroll wall with a compact Winner Header, **3 clean tabs** (`Scorecard` · `Replay & Chronicle` · `Standings`) on mobile, a **2-column Endgame Dashboard** on Tablet/Desktop (`>=820px`), and a pinned bottom Rematch bar.
+## What's New in v5.10b (To My Veto + Pool-Scaled 3-Tier Boardroom + VP Half-Shield + Full Rulebook)
+- **`⏩ My Veto` in Showdown (`ui.js`):** Fast-forwards past card-by-card flips and stocks where you hold no veto right (still running AI vetoes & settlements accurately), then pauses right at your next **Chairman, Director, VP, or Proxy** veto prompt—or goes straight to Gazette if none remain.
+- **Pool-Scaled 3-Tier Governance (`engine.js`, `ui.js`):** Thresholds now scale to the Bank Share Pool (`2L`: `25K VP / 50K Dir / 100K Chair`; `5L`: `50K / 100K / 200K`; `10L`: `100K / 200K / 400K`, plus automatic scaling under Ascension A2 Tight Float and Promoter −20% Chair).
+- **Hung Boards (`engine.js`, `ui.js`):** If 2+ players tie at the top Chairman threshold, the Chairman seat stays vacant (`🏛️ Hung Board`), Boardroom Power locks until someone buys `+1K`, and tied leaders drop to Board of Directors vetoes.
+- **VP 50% Half-Shield (`engine.js`, `ui.js`):** Vice Presidents can trim 1 of their own cards in half at Showdown (`−₹20 → −₹10`, `−₹15 → −₹5`, `−₹10 → −₹5`, `−₹5 → ₹0`) with a dedicated amber `🛡️ HALF (VP)` stamp.
+- **Updated 4-Tab Rulebook & Setup Tour (`ui.js`):** Added the **`🔥 Complex`** Rulebook tab documenting Simple vs. Complex Mode, all 4 Volatility Rules, 5 Broker Personas, 6 Secret Mandates, and the A1–A10 Ascension Ladder, and updated Walkthrough, Quick Rules, and the Setup Guided Tour.

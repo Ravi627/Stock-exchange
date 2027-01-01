@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10a PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10b PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -152,6 +152,7 @@ const UI = {
 
   // Showdown & Gazette
   showdown: null,
+  showdownSkipToVeto: false,
   gazette: null,
   humanVetoResolver: null,
 
@@ -560,9 +561,54 @@ const UI = {
     }).filter(h => h.shares > 0 || h.shortQty > 0 || h.isProxy);
   },
 
+  _getCardEffectiveDelta(card, vetoedMap) {
+    const v = vetoedMap && vetoedMap[card.uid];
+    if (!v) return card.delta;
+    if (v.halved) return v.newDelta;
+    return 0;
+  },
+
+  _buildShowdownVetoQueue(cid, cards) {
+    const s = engine.state;
+    const comp = s.companies[cid];
+    const queue = [];
+    const added = new Set();
+    if (comp.chairmanIdx !== null) {
+      queue.push({ playerIdx: comp.chairmanIdx, role: 'chairman' });
+      added.add(comp.chairmanIdx);
+    }
+    // Board of Directors (includes tied Hung Board leaders!)
+    s.players.forEach(p => {
+      if (added.has(p.idx)) return;
+      const role = engine.getPlayerRole(p.idx, cid);
+      if (role === 'director' && cards.some(card => card.playerIdx === p.idx)) {
+        queue.push({ playerIdx: p.idx, role: 'director' });
+        added.add(p.idx);
+      }
+    });
+    // Vice Presidents (Option B: 50% Half-Shield on 1 own card)
+    s.players.forEach(p => {
+      if (added.has(p.idx)) return;
+      const role = engine.getPlayerRole(p.idx, cid);
+      if (role === 'vp' && cards.some(card => card.playerIdx === p.idx)) {
+        queue.push({ playerIdx: p.idx, role: 'vp' });
+        added.add(p.idx);
+      }
+    });
+    // Proxy Votes (can cancel any card)
+    ((s.proxyVotes && s.proxyVotes[cid]) || []).forEach(pIdx => {
+      if (!added.has(pIdx)) {
+        queue.push({ playerIdx: pIdx, role: 'proxy' });
+        added.add(pIdx);
+      }
+    });
+    return queue;
+  },
+
   startShowdown() {
     Playback.cancelAll();
     this.undoSnapshot = null;
+    this.showdownSkipToVeto = false;
     const s = engine.state;
     s.activeCompanyIds.forEach(cid => {
       const ch = s.companies[cid].chairmanIdx;
@@ -586,6 +632,17 @@ const UI = {
     SoundFX.playBell();
     Haptics.tap();
     this.runShowdownLoop();
+  },
+
+  skipToMyVeto() {
+    if (this.phase !== 'showdown' || !this.showdown) return;
+    if (this.showdown.activeHumanVeto) return; // Already paused at your veto!
+    this.showdownSkipToVeto = true;
+    Playback.paused = false;
+    Playback.waitingForStep = false;
+    Playback.skipCurrent = true;
+    SoundFX.playCardFlick();
+    Haptics.tap();
   },
 
   async runShowdownLoop() {
@@ -617,53 +674,55 @@ const UI = {
       sd.activeHumanVeto = null;
       sd.holderSnap = this._captureShowdownHolders(cid, false);
       sd.stage = 'intro';
-      this.render();
 
-      if (!(await Playback.wait(1100, { token: myToken, stopForStep: true }))) return;
+      if (!this.showdownSkipToVeto) {
+        this.render();
+        if (!(await Playback.wait(1100, { token: myToken, stopForStep: true }))) return;
+      }
 
       if (comp.suspended) {
         const res = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta: 0 });
         sd.results.push(res.result);
         sd.stage = 'settled';
-        this.render();
-        if (!(await Playback.wait(1300, { token: myToken, stopForStep: true }))) return;
+        if (!this.showdownSkipToVeto) {
+          this.render();
+          if (!(await Playback.wait(1300, { token: myToken, stopForStep: true }))) return;
+        }
         continue;
       }
 
       sd.stage = 'flipping';
-      for (let k = 1; k <= cards.length; k++) {
-        if (myToken !== Playback.token) return;
-        sd.revealedCount = k;
-        SoundFX.playCardFlick();
-        Haptics.tap();
-        this.render();
-        if (!(await Playback.wait(1250, { token: myToken, stopForStep: true }))) return;
+      if (this.showdownSkipToVeto) {
+        sd.revealedCount = cards.length;
+      } else {
+        for (let k = 1; k <= cards.length; k++) {
+          if (myToken !== Playback.token) return;
+          if (this.showdownSkipToVeto) {
+            sd.revealedCount = cards.length;
+            break;
+          }
+          sd.revealedCount = k;
+          SoundFX.playCardFlick();
+          Haptics.tap();
+          this.render();
+          if (!(await Playback.wait(1250, { token: myToken, stopForStep: true }))) return;
+        }
       }
 
-      // Boardroom Veto Queue (Chairman + Directors + ⚖️ Proxy Votes)
-      const vetoQueue = [];
-      if (comp.chairmanIdx !== null) vetoQueue.push({ playerIdx: comp.chairmanIdx, role: 'chairman' });
-      s.players.forEach(p => {
-        if (p.idx !== comp.chairmanIdx && p.positions[cid].shares >= DIRECTOR_THRESHOLD) {
-          if (cards.some(card => card.playerIdx === p.idx)) {
-            vetoQueue.push({ playerIdx: p.idx, role: 'director' });
-          }
-        }
-      });
-      ((s.proxyVotes && s.proxyVotes[cid]) || []).forEach(pIdx => {
-        if (!vetoQueue.some(v => v.playerIdx === pIdx)) {
-          vetoQueue.push({ playerIdx: pIdx, role: 'proxy' });
-        }
-      });
+      // 3-Tier Boardroom Veto Queue (Chairman -> Directors -> VP Half-Shield -> Proxy)
+      const vetoQueue = this._buildShowdownVetoQueue(cid, cards);
 
       if (vetoQueue.length > 0 && cards.length > 0) {
         sd.stage = 'veto';
         for (const v of vetoQueue) {
           if (myToken !== Playback.token) return;
           const player = s.players[v.playerIdx];
+          const isAnyCard = v.role === 'chairman' || v.role === 'proxy';
+          const isVp = v.role === 'vp';
+          const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (isAnyCard || card.playerIdx === player.idx) && (!isVp || getVpHalvedDelta(card.delta) !== card.delta));
+          if (eligible.length === 0) continue;
 
           if (player.isAI) {
-            const eligible = cards.filter(card => !sd.vetoedMap[card.uid] && (v.role === 'chairman' || v.role === 'proxy' || card.playerIdx === player.idx));
             const owned = player.positions[cid].shares;
             const aiDiff = player.aiDifficulty || s.config.difficulty || 'pro';
             const topRival = s.players
@@ -673,12 +732,13 @@ const UI = {
             const humanLeader = (s.config.ascensionLevel || 0) >= 8 && v.role === 'chairman' && s.players[0] && !s.players[0].isAI && engine.getPlayerRank(0) === 1;
             const humanOwned = humanLeader ? (s.players[0].positions[cid]?.shares || 0) : 0;
             const vetoScore = (card) => {
-              const ownImpact = owned * (-card.delta);
+              const deltaGain = isVp ? (getVpHalvedDelta(card.delta) - card.delta) : (-card.delta);
+              const ownImpact = owned * deltaGain;
               if (humanLeader && humanOwned > 0 && card.delta > 0) {
                 return ownImpact + humanOwned * card.delta * 1.1;
               }
               if (aiDiff === 'dalalgod' && v.role === 'chairman' && topRival) {
-                const rivalImpact = rivalOwned * (-card.delta);
+                const rivalImpact = rivalOwned * deltaGain;
                 return ownImpact - rivalImpact * 0.85;
               }
               return ownImpact;
@@ -688,18 +748,31 @@ const UI = {
               .sort((a, b) => vetoScore(b) - vetoScore(a))[0];
 
             if (best) {
-              sd.vetoedMap[best.uid] = { byName: player.name, role: v.role };
+              if (isVp) {
+                const newDelta = getVpHalvedDelta(best.delta);
+                sd.vetoedMap[best.uid] = { byName: player.name, role: 'vp', halved: true, origDelta: best.delta, newDelta };
+                sd.vetoBanner = `🛡️ ${player.icon} ${player.name} (VP) HALF-SHIELDED ${best.playerName}’s ₹${best.delta} → ${newDelta >= 0 ? '+' : ''}₹${newDelta}!`;
+              } else {
+                sd.vetoedMap[best.uid] = { byName: player.name, role: v.role, halved: false };
+                sd.vetoBanner = `⚖️ ${player.icon} ${player.name} (${v.role.toUpperCase()}) VETOED ${best.playerName}’s ${best.delta > 0 ? '+' : ''}₹${best.delta} card!`;
+              }
               s.stats.vetoesUsed[player.idx]++;
-              sd.vetoBanner = `⚖️ ${player.icon} ${player.name} (${v.role.toUpperCase()}) VETOED ${best.playerName}’s ${best.delta > 0 ? '+' : ''}₹${best.delta} card!`;
-              SoundFX.playGavel();
-              Haptics.veto();
-              QuipEngine.show(player, 'veto');
-              this.render();
-              if (!(await Playback.wait(1700, { token: myToken, stopForStep: true }))) return;
+              if (!this.showdownSkipToVeto) {
+                SoundFX.playGavel();
+                Haptics.veto();
+                QuipEngine.show(player, 'veto');
+                this.render();
+                if (!(await Playback.wait(1700, { token: myToken, stopForStep: true }))) return;
+              }
             }
           } else {
+            // Reached a human veto! Stop fast-forwarding & reveal full boardroom prompt cleanly
+            this.showdownSkipToVeto = false;
+            sd.revealedCount = cards.length;
             sd.activeHumanVeto = v;
-            sd.vetoBanner = `⚖️ Your ${v.role.toUpperCase()} Veto — Tap ${(v.role === 'chairman' || v.role === 'proxy') ? 'ANY card' : '1 of YOUR OWN cards'} to veto it, or keep all.`;
+            sd.vetoBanner = isVp
+              ? `🛡️ Your VP Half-Shield — Tap 1 of YOUR OWN cards to cut its impact in HALF (50% trim), or keep all.`
+              : `⚖️ Your ${v.role.toUpperCase()} Veto — Tap ${isAnyCard ? 'ANY card' : '1 of YOUR OWN cards'} to cancel it, or keep all.`;
             Haptics.chairman();
             this.render();
             const chosenUid = await new Promise(res => { this.humanVetoResolver = res; });
@@ -709,18 +782,26 @@ const UI = {
             sd.activeHumanVeto = null;
             if (chosenUid) {
               const targetCard = cards.find(x => x.uid === chosenUid);
-              sd.vetoedMap[chosenUid] = { byName: player.name, role: v.role };
-              s.stats.vetoesUsed[player.idx]++;
-              if (player.idx === 0 && s.matchMetrics) {
-                s.matchMetrics.vetoExecuted = true;
-                s.matchMetrics.humanVetoesCount = (s.matchMetrics.humanVetoesCount || 0) + 1;
-                AchievementEngine.checkLive(s);
+              if (targetCard) {
+                if (isVp) {
+                  const newDelta = getVpHalvedDelta(targetCard.delta);
+                  sd.vetoedMap[chosenUid] = { byName: player.name, role: 'vp', halved: true, origDelta: targetCard.delta, newDelta };
+                  sd.vetoBanner = `🛡️ You (VP) HALF-SHIELDED ₹${targetCard.delta} → ${newDelta >= 0 ? '+' : ''}₹${newDelta}!`;
+                } else {
+                  sd.vetoedMap[chosenUid] = { byName: player.name, role: v.role, halved: false };
+                  sd.vetoBanner = `⚖️ You (${v.role.toUpperCase()}) VETOED ${targetCard.playerName}’s ${targetCard.delta > 0 ? '+' : ''}₹${targetCard.delta} card!`;
+                }
+                s.stats.vetoesUsed[player.idx]++;
+                if (player.idx === 0 && s.matchMetrics) {
+                  s.matchMetrics.vetoExecuted = true;
+                  s.matchMetrics.humanVetoesCount = (s.matchMetrics.humanVetoesCount || 0) + 1;
+                  AchievementEngine.checkLive(s);
+                }
+                SoundFX.playGavel();
+                Haptics.veto();
+                this.render();
+                if (!(await Playback.wait(1100, { token: myToken }))) return;
               }
-              sd.vetoBanner = `⚖️ You (${v.role.toUpperCase()}) VETOED ${targetCard.playerName}’s ${targetCard.delta > 0 ? '+' : ''}₹${targetCard.delta} card!`;
-              SoundFX.playGavel();
-              Haptics.veto();
-              this.render();
-              if (!(await Playback.wait(1100, { token: myToken }))) return;
             } else {
               sd.vetoBanner = '';
             }
@@ -728,7 +809,7 @@ const UI = {
         }
       }
 
-      const netDelta = cards.filter(card => !sd.vetoedMap[card.uid]).reduce((sum, card) => sum + card.delta, 0);
+      const netDelta = cards.reduce((sum, card) => sum + this._getCardEffectiveDelta(card, sd.vetoedMap), 0);
       const settleRes = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta });
 
       if (settleRes.debentureClaimsCreated) {
@@ -740,13 +821,14 @@ const UI = {
       }
 
       this.handleDispatchEvents(settleRes.events);
-      if (settleRes.result.insolvent) { SoundFX.playBell(); Haptics.bankrupt(); }
-      else SoundFX.playPegSlide();
-
       sd.results.push(settleRes.result);
       sd.stage = 'settled';
-      this.render();
-      if (!(await Playback.wait(1500, { token: myToken, stopForStep: true }))) return;
+      if (!this.showdownSkipToVeto) {
+        if (settleRes.result.insolvent) { SoundFX.playBell(); Haptics.bankrupt(); }
+        else SoundFX.playPegSlide();
+        this.render();
+        if (!(await Playback.wait(1500, { token: myToken, stopForStep: true }))) return;
+      }
     }
 
     // Final Showdown Step: Gold Bullion (±15%–25% Safe-Haven)
@@ -768,29 +850,43 @@ const UI = {
       sd.activeHumanVeto = null;
       sd.holderSnap = this._captureShowdownHolders('GOLD', true);
       sd.stage = 'intro';
-      this.render();
-      if (!(await Playback.wait(1000, { token: myToken, stopForStep: true }))) return;
+
+      if (!this.showdownSkipToVeto) {
+        this.render();
+        if (!(await Playback.wait(1000, { token: myToken, stopForStep: true }))) return;
+      }
 
       sd.stage = 'flipping';
-      for (let k = 1; k <= gCards.length; k++) {
-        if (myToken !== Playback.token) return;
-        sd.revealedCount = k;
-        SoundFX.playCardFlick();
-        Haptics.tap();
-        this.render();
-        if (!(await Playback.wait(1150, { token: myToken, stopForStep: true }))) return;
+      if (this.showdownSkipToVeto) {
+        sd.revealedCount = gCards.length;
+      } else {
+        for (let k = 1; k <= gCards.length; k++) {
+          if (myToken !== Playback.token) return;
+          if (this.showdownSkipToVeto) {
+            sd.revealedCount = gCards.length;
+            break;
+          }
+          sd.revealedCount = k;
+          SoundFX.playCardFlick();
+          Haptics.tap();
+          this.render();
+          if (!(await Playback.wait(1150, { token: myToken, stopForStep: true }))) return;
+        }
       }
 
       const netPct = gCards.reduce((sum, c) => sum + c.pct, 0);
       const gRes = engine.dispatch({ type: 'SETTLE_GOLD', netPct });
-      SoundFX.playPegSlide();
       sd.results.push(gRes.result);
       sd.stage = 'settled';
-      this.render();
-      if (!(await Playback.wait(1400, { token: myToken, stopForStep: true }))) return;
+      if (!this.showdownSkipToVeto) {
+        SoundFX.playPegSlide();
+        this.render();
+        if (!(await Playback.wait(1400, { token: myToken, stopForStep: true }))) return;
+      }
       sd.isGoldStep = false;
     }
 
+    this.showdownSkipToVeto = false;
     if (myToken === Playback.token) this.finishShowdown();
   },
 
@@ -800,6 +896,7 @@ const UI = {
 
   instantSettleShowdown() {
     Playback.cancelAll();
+    this.showdownSkipToVeto = false;
     if (this.humanVetoResolver) { this.humanVetoResolver(null); this.humanVetoResolver = null; }
     const sd = this.showdown;
     const s = engine.state;
@@ -811,18 +908,21 @@ const UI = {
         } else {
           const cards = [];
           s.players.forEach(p => p.hand.forEach(c => { if (c.type === 'price' && c.companyId === cid) cards.push({ ...c, delta: c.isDecoy ? 0 : c.delta, playerIdx: p.idx }); }));
-          const vetoed = new Set();
-          if (comp.chairmanIdx !== null) {
-            const best = cards.filter(x => x.delta < 0).sort((a, b) => a.delta - b.delta)[0];
-            if (best) vetoed.add(best.uid);
-          }
-          s.players.forEach(p => {
-            if (p.idx !== comp.chairmanIdx && p.positions[cid].shares >= DIRECTOR_THRESHOLD) {
-              const best = cards.filter(x => x.playerIdx === p.idx && !vetoed.has(x.uid) && x.delta < 0).sort((a, b) => a.delta - b.delta)[0];
-              if (best) vetoed.add(best.uid);
+          const vMap = {};
+          const vq = this._buildShowdownVetoQueue(cid, cards);
+          vq.forEach(v => {
+            const isAny = v.role === 'chairman' || v.role === 'proxy';
+            const isVp = v.role === 'vp';
+            const best = cards
+              .filter(x => !vMap[x.uid] && (isAny || x.playerIdx === v.playerIdx) && x.delta < 0)
+              .sort((a, b) => a.delta - b.delta)[0];
+            if (best) {
+              vMap[best.uid] = isVp
+                ? { role: 'vp', halved: true, origDelta: best.delta, newDelta: getVpHalvedDelta(best.delta) }
+                : { role: v.role, halved: false };
             }
           });
-          const netDelta = cards.filter(x => !vetoed.has(x.uid)).reduce((sum, x) => sum + x.delta, 0);
+          const netDelta = cards.reduce((sum, x) => sum + this._getCardEffectiveDelta(x, vMap), 0);
           const res = engine.dispatch({ type: 'SETTLE_COMPANY', companyId: cid, netDelta });
           if (res.debentureClaimsCreated) {
             res.debentureClaimsCreated.forEach(item => {
@@ -1211,7 +1311,7 @@ const UI = {
                     <div class="mt-0.5 flex flex-wrap gap-0.5 min-h-[10px]">
                       ${heldCids.length === 0 ? `<span class="text-[7.5px] text-white/30">Cash</span>` : heldCids.slice(0, 4).map(cid => {
                         const role = engine.getPlayerRole(p.idx, cid);
-                        return `<span class="px-1 rounded text-[7px] font-bold text-white leading-tight" style="background:${s.companies[cid].color}">${formatShares(p.positions[cid].shares)}${role === 'chairman' ? '👑' : role === 'director' ? 'D' : ''}</span>`;
+                        return `<span class="px-1 rounded text-[7px] font-bold text-white leading-tight" style="background:${s.companies[cid].color}">${formatShares(p.positions[cid].shares)}${role === 'chairman' ? '👑' : role === 'director' ? 'D' : role === 'vp' ? 'VP' : ''}</span>`;
                       }).join('')}
                     </div>
                   </button>
@@ -1524,7 +1624,7 @@ const UI = {
             <div onclick="UI.openTradeModal('${cid}')" class="share-cert shrink-0 w-[142px] p-2 cursor-pointer border-t-4" style="border-top-color:${comp.color}">
               <div class="flex items-center justify-between">
                 <span class="text-[10.5px] font-extrabold truncate">${comp.name}</span>
-                ${role === 'chairman' ? `<span class="text-[10px]">👑</span>` : role === 'director' ? `<span class="px-1 rounded bg-amber-600 text-white text-[8px] font-bold">D</span>` : ''}
+                ${role === 'chairman' ? `<span class="text-[10px]">👑</span>` : role === 'director' ? `<span class="px-1 rounded bg-amber-600 text-white text-[8px] font-bold">D</span>` : role === 'vp' ? `<span class="px-1 rounded bg-sky-700 text-white text-[8px] font-bold">VP</span>` : ''}
               </div>
               <div class="flex items-center justify-between mt-0.5">
                 <span class="text-xs font-mono-num font-extrabold" style="color:${comp.color}">${formatShares(pos.shares)}</span>
@@ -1618,7 +1718,7 @@ const UI = {
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
               <div class="flex items-center gap-1.5 mt-0.5">
-                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.10a · ${s.selectedCompanies.length}-Stock</p>
+                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.10b · ${s.selectedCompanies.length}-Stock</p>
                 <button type="button" onclick="UI.toggleExperienceMode()" class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold border ${this.experienceMode === 'simple' ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200' : 'bg-amber-950/80 border-[#E2C070]/60 text-[#FFE58F]'}" title="Switch between Simple Classic and Complex Pro Mode">${this.experienceMode === 'simple' ? '🎯 Simple' : '🔥 Complex'}</button>
               </div>
             </div>
@@ -2099,8 +2199,10 @@ const UI = {
     const sttFee = engine.getTradeFee(grossTotal);
     const total = tm.mode === 'buy' ? (grossTotal + sttFee) : Math.max(0, grossTotal - sttFee);
     const cashAfter = tm.mode === 'buy' ? viewer.cash - total : viewer.cash + total;
-    const needDir = Math.max(0, DIRECTOR_THRESHOLD - maxSell);
-    const needChair = Math.max(0, engine.getChairmanThreshold(viewer) - maxSell);
+    const govTh = !isSpecialAsset(comp) ? engine.getGovernanceThresholds(comp.id, viewer) : { vp: 0, director: 0, chairman: 0 };
+    const needVp = Math.max(0, govTh.vp - maxSell);
+    const needDir = Math.max(0, govTh.director - maxSell);
+    const needChair = Math.max(0, govTh.chairman - maxSell);
     const stepAmounts = [1000, 2000, 3000, 5000, 10000, 20000];
 
     return `
@@ -2121,6 +2223,12 @@ const UI = {
             </div>
             <button onclick="UI.closeTradeModal()" class="w-7 h-7 rounded-full bg-stone-800/10 text-stone-800 font-bold shrink-0">✕</button>
           </div>
+
+          ${(!isSpecialAsset(comp) && comp.hungBoard) ? `
+            <div class="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-100 border border-amber-500/70 text-[10px] font-extrabold text-amber-950">
+              🏛️ HUNG BOARD — Tied at top stake! No Chairman until someone buys +1K more.
+            </div>
+          ` : ''}
 
           ${(!isSpecialAsset(comp) && engine.state.config.chairmanPowerEnabled && comp.chairmanIdx === viewer.idx && isMyTurn) ? `
             <div class="mt-2 p-2 rounded-xl bg-amber-50/95 border border-[#C59B43]/70 space-y-1.5">
@@ -2207,10 +2315,11 @@ const UI = {
             </button>
           </div>
 
-          ${!comp.isGold && !comp.isIndex && tm.mode === 'buy' && ((needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
+          ${!comp.isGold && !comp.isIndex && tm.mode === 'buy' && ((needVp > 0 && needVp <= maxBuy) || (needDir > 0 && needDir <= maxBuy) || (needChair > 0 && needChair <= maxBuy)) ? `
             <div class="mt-1.5 flex gap-1.5">
-              ${needDir > 0 && needDir <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needDir})" class="flex-1 py-1.5 rounded-lg bg-amber-600/20 border border-amber-700/40 text-[10px] font-extrabold text-amber-950">🏅 Hit Director (+${formatShares(needDir)})</button>` : ''}
-              ${needChair > 0 && needChair <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needChair})" class="flex-1 py-1.5 rounded-lg bg-amber-600/25 border border-amber-700/50 text-[10px] font-extrabold text-amber-950">👑 Hit Chairman (+${formatShares(needChair)})</button>` : ''}
+              ${(needVp > 0 && needVp <= maxBuy) ? `<button type="button" onclick="UI.setTradeQtyDirect(${needVp})" class="flex-1 py-1.5 rounded-lg bg-sky-700/15 border border-sky-700/40 text-[10px] font-extrabold text-sky-950">🎖️ Hit VP (+${formatShares(needVp)})</button>` : ''}
+              ${(needDir > 0 && needDir <= maxBuy && !(needVp > 0 && needChair > 0 && needChair <= maxBuy)) ? `<button type="button" onclick="UI.setTradeQtyDirect(${needDir})" class="flex-1 py-1.5 rounded-lg bg-amber-600/20 border border-amber-700/40 text-[10px] font-extrabold text-amber-950">🏅 Hit Dir (+${formatShares(needDir)})</button>` : ''}
+              ${needChair > 0 && needChair <= maxBuy ? `<button type="button" onclick="UI.setTradeQtyDirect(${needChair})" class="flex-1 py-1.5 rounded-lg bg-amber-600/25 border border-amber-700/50 text-[10px] font-extrabold text-amber-950">👑 Hit Chair (+${formatShares(needChair)})</button>` : ''}
             </div>
           ` : ''}
 
@@ -2966,7 +3075,7 @@ const UI = {
                 held.map(cid => {
                   const comp = s.companies[cid];
                   const role = engine.getPlayerRole(p.idx, cid);
-                  return `<div class="p-1.5 rounded bg-white/80 border-l-4" style="border-left-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name} ${role === 'chairman' ? '👑' : role === 'director' ? '🏅' : ''}</div><div class="text-[10.5px] font-mono-num font-bold text-stone-700">${formatShares(p.positions[cid].shares)}</div></div>`;
+                  return `<div class="p-1.5 rounded bg-white/80 border-l-4" style="border-left-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name} ${role === 'chairman' ? '👑' : role === 'director' ? '🏅' : role === 'vp' ? '🎖️' : ''}</div><div class="text-[10.5px] font-mono-num font-bold text-stone-700">${formatShares(p.positions[cid].shares)}</div></div>`;
                 }).join('')
               }
             </div>
@@ -3025,7 +3134,7 @@ const UI = {
     const revealed = sd.cards.slice(0, sd.revealedCount);
     const runningNet = isGold
       ? revealed.reduce((sum, x) => sum + x.pct, 0)
-      : revealed.filter(x => !sd.vetoedMap[x.uid]).reduce((sum, x) => sum + x.delta, 0);
+      : revealed.reduce((sum, x) => sum + this._getCardEffectiveDelta(x, sd.vetoedMap), 0);
     const macroAdj = s.config.macroEnabled && s.currentMacro
       ? (isGold ? getMacroGoldPct(s.currentMacro) : getMacroDeltaForStock(s.currentMacro, comp))
       : 0;
@@ -3082,6 +3191,7 @@ const UI = {
               <button onclick="Playback.togglePause()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.paused ? 'bg-amber-400 text-[#1C1917]' : 'bg-white/15 text-white'}">${Playback.paused ? '▶ Play' : '⏸ Pause'}</button>
               <button onclick="Playback.toggleStepMode()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.stepMode ? 'bg-emerald-500 text-[#1C1917]' : 'bg-white/15 text-white'}">✋ Step</button>
               ${!hv ? `<button onclick="Playback.triggerNext()" class="px-2 py-0.5 rounded text-[10px] font-extrabold ${Playback.waitingForStep ? 'bg-[#E2C070] text-[#1C1917] animate-pulse' : 'bg-white/20 text-white'}">Next ⏭</button>` : ''}
+              ${(!hv && !isGold) ? `<button onclick="UI.skipToMyVeto()" class="px-2 py-0.5 rounded bg-[#C59B43] text-[#1C1917] text-[10px] font-extrabold" title="Fast-forward to your next Veto or Half-Shield">⏩ My Veto</button>` : ''}
               <button onclick="UI.instantSettleShowdown()" class="px-2 py-0.5 rounded bg-rose-700/85 text-[10px] font-extrabold text-white">⚡ Settle</button>
             </div>
           </div>
@@ -3089,7 +3199,7 @@ const UI = {
           ${(s.period === 1 && s.config.coachEnabled && !this.coachDismissed && this.coachStep === 3) ? `
             <div class="mt-2 p-2.5 rounded-xl bg-amber-950/90 border border-[#E2C070] text-[10.5px] text-[#FFF3CE] flex items-start justify-between gap-2">
               <div class="leading-snug">
-                <b class="text-[#FFE58F]">🎓 Coach 4/4 · Showdown & Vetoes:</b> Every player’s price cards flip here. Hold <b>50K+</b> (Director) to veto 1 of your own cards, or <b>100K+</b> top stake (Chairman) to veto <b>ANY</b> card!
+                <b class="text-[#FFE58F]">🎓 Coach 4/4 · Showdown & Vetoes:</b> Cards flip here! <b>🎖️ VP</b> halves 1 own card, <b>🏅 Director</b> cancels 1 own card, and <b>👑 Sole Chairman</b> cancels <b>ANY</b> card (ties = Hung Board). Tap <b>⏩ My Veto</b> anytime to jump straight to your vetoes!
               </div>
               <button onclick="UI.skipCoach()" class="px-2 py-1 rounded bg-[#C59B43] text-[#1C1917] text-[9.5px] font-extrabold shrink-0">Got It ✓</button>
             </div>
@@ -3101,6 +3211,7 @@ const UI = {
               <div class="flex items-center gap-2 mt-0.5">
                 <span class="w-3.5 h-3.5 rounded-full border border-white/40" style="background:${comp.color}"></span>
                 <h3 class="font-serif-heritage text-xl font-extrabold text-[#F7F2E7]">${isGold ? '🥇 ' : ''}${comp.name}</h3>
+                ${comp.hungBoard ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-300/60 text-[8.5px] font-extrabold text-amber-200 uppercase">🏛️ Hung Board</span>` : ''}
               </div>
             </div>
             <div class="text-right font-mono-num">
@@ -3142,7 +3253,7 @@ const UI = {
                     : h.totalImpact === 0
                       ? '₹0'
                       : `${h.totalImpact > 0 ? '+' : ''}${formatINR(h.totalImpact, true)}`;
-                  const roleTag = h.role === 'chairman' ? '👑' : h.role === 'director' ? 'D' : h.isProxy ? '⚖️' : '';
+                  const roleTag = h.role === 'chairman' ? '👑' : h.role === 'director' ? 'D' : h.role === 'vp' ? 'VP' : h.isProxy ? '⚖️' : '';
                   const qtyTag = h.shares > 0
                     ? `${formatShares(h.shares)}${h.shortQty > 0 ? ` · 📉${formatShares(h.shortQty)}` : ''}`
                     : h.shortQty > 0
@@ -3175,7 +3286,7 @@ const UI = {
               ${revealed.length === 0 ? `<div class="col-span-2 text-center text-xs text-white/60 py-4">No ${isGold ? 'bullion' : 'price'} cards held for ${comp.name}.</div>` :
                 revealed.map((card, idx) => {
                   const vetoInfo = sd.vetoedMap[card.uid];
-                  const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || hv.role === 'proxy' || card.playerIdx === hv.playerIdx);
+                  const canHumanVeto = !isGold && !!hv && !vetoInfo && (hv.role === 'chairman' || hv.role === 'proxy' || card.playerIdx === hv.playerIdx) && (hv.role !== 'vp' || getVpHalvedDelta(card.delta) !== card.delta);
                   const isNewest = idx === revealed.length - 1 && sd.stage === 'flipping';
                   const val = isGold ? card.pct : card.delta;
                   return `
@@ -3184,7 +3295,7 @@ const UI = {
                       <div class="text-[10px] font-bold text-stone-700 truncate">${card.icon} ${card.playerName}</div>
                       <div class="text-lg font-extrabold font-mono-num ${card.isDecoy ? 'text-stone-500' : val > 0 ? 'text-emerald-800' : 'text-rose-800'}">${card.isDecoy ? '🎭 ₹0' : `${val > 0 ? '+' : ''}${isGold ? `${val}%` : `₹${val}`}`}</div>
                       ${card.isDecoy ? `<div class="text-[8px] font-extrabold text-amber-800 uppercase">Ascension Decoy</div>` : ''}
-                      ${vetoInfo ? `<div class="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center p-1"><span class="px-2 py-0.5 bg-[#B83A3A] border border-white/60 text-white text-[8.5px] font-extrabold rounded text-center animate-stamp">VETOED (${vetoInfo.role.toUpperCase()})</span></div>` : ''}
+                      ${vetoInfo ? `<div class="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center p-1"><span class="px-2 py-0.5 ${vetoInfo.halved ? 'bg-amber-700' : 'bg-[#B83A3A]'} border border-white/60 text-white text-[8.5px] font-extrabold rounded text-center animate-stamp">${vetoInfo.halved ? `🛡️ HALF (VP) → ${vetoInfo.newDelta >= 0 ? '+' : ''}₹${vetoInfo.newDelta}` : `VETOED (${vetoInfo.role.toUpperCase()})`}</span></div>` : ''}
                     </button>
                   `;
                 }).join('')
@@ -4478,26 +4589,28 @@ const UI = {
 
   renderHowToPlayModal() {
     const walkthroughSteps = [
-      { icon: '💰', title: '1. Goal & Net Worth', body: 'Finish with the highest <b>Net Worth = Liquid Cash + Share Value − Margin Debt</b> after the final Bargain Period (or hit ₹5 Cr in Endless Mode).' },
-      { icon: '🃏', title: '2. Read Your 10-Card Secret Hand', body: 'Every round, each trader receives 10 private cards. Your <b>Hand Signal strip</b> sums your Bull (+₹) and Bear (−₹) cards per stock — buy stocks you hold Bull cards for, and dump or freeze Bear stocks!' },
-      { icon: '🏛️', title: '3. Trading Turns & Floor Tape', body: 'You get 3 turns per round (2 in Blitz). Tap any wedge to buy/sell in <b>1K lots</b>. Watch the <b>📡 Floor Tape</b> — if 2 rivals pile into Tata Motors, they probably hold big Bull cards for it!' },
-      { icon: '👑', title: '4. Director, Chairman & Boardroom Power', body: 'Hold <b>50K+</b> = Director (veto 1 own card). Hold <b>100K+</b> top stake = Chairman (veto <b>ANY card</b>). Once per period inside the Trade Slip, Chairmen also use <b>🏛️ Boardroom Power</b>: pay <b>💰 ₹5/sh Dividend</b> to all holders OR <b>📈 Reinvest (+₹5 price)</b>!' },
-      { icon: '💥', title: '5. Showdown, Delisting/IPO & Debentures', body: 'After Turn 3, all price cards flip. If a stock hits <b>₹0</b>, shares wipe out and it resets to ₹20 (unless insured by a <b>🛡️ Debenture</b>). In <b>15–20 rnd & Endless</b> matches, a stock’s <b>2nd bankruptcy</b> delists it and launches a <b>🔄 Fresh IPO</b> from the 30-stock bench!' },
-      { icon: '⚡', title: '6. Sectors, NIFTY 50, Gold & Wilds', body: 'Hold <b>20K+ in 2+ same-sector stocks</b> for a <b>🏭 +₹20K Sector Dividend</b> each Gazette! Toggle <b>📈 NIFTY 50</b> (tracks board avg %), <b>🥇 Gold</b> (₹25 floor), <b>📰 Market/Flash News</b>, <b>🏦 Margin</b>, and up to <b>7 Wild Cards</b>.' }
+      { icon: '💰', title: '1. Goal & Net Worth', body: 'Finish with the highest <b>Net Worth = Liquid Cash + Share Value − Margin Debt</b> after the final Bargain Period (or cross ₹5 Cr in Endless Mode). In Complex Mode, completing your <b>🎯 Secret Mandate</b> adds a +₹4.5L–₹6L Endgame cash bonus.' },
+      { icon: '🃏', title: '2. Read Your Secret Hand', body: 'Each round, traders receive 10 private cards (9 for Arbitrageur). Your <b>Hand Signal strip</b> sums your Bull (+₹) and Bear (−₹) cards per stock — buy your Bull stocks and dump or freeze Bear stocks.' },
+      { icon: '🏛️', title: '3. Trading Turns & Skip Controls', body: 'Take 3 turns per round (2 in Blitz) in <b>1K lots</b>. Watch <b>📡 Floor Tape</b> to spot rival buys, tap <b>Skip ⏩</b> during AI turns to jump straight to your turn, and tap any chip on the <b>📡 Floor Intel</b> strip to inspect live rules.' },
+      { icon: '👑', title: '4. 3-Tier Boardroom & Hung Boards', body: 'Board seats scale with the Bank Share Pool (<b>2L / 5L / 10L</b>): <b>🎖️ VP</b> (25K / 50K / 100K) gets a <b>50% Half-Shield</b> on 1 own card; <b>🏅 Director</b> (50K / 100K / 200K) cancels 1 own card; <b>👑 Sole Chairman</b> (100K / 200K / 400K, strict #1) cancels <b>ANY card</b> + uses free <b>🏛️ Boardroom Power</b> (💰 ₹5/sh Dividend or 📈 +₹5 Reinvest). If 2+ players tie at the top, a <b>🏛️ Hung Board</b> forms: no Chairman, and tied leaders drop to Director vetoes!' },
+      { icon: '💥', title: '5. Showdown, To My Veto & Delisting', body: 'After Turn 3, cards flip with the <b>Player Ribbon unblurred</b> and live <b>Active Stakes</b> P&L swings. Tap <b>⏩ My Veto</b> to fast-forward straight to your next veto! Hits to ₹0 wipe out shares (reset to ₹20; 2nd bust in 15–20 rnd / Endless delists for a <b>🔄 Fresh IPO</b>).' },
+      { icon: '📈', title: '6. NIFTY 50, Gold & Sectors', body: 'Hold <b>20K+ in 2+ same-sector stocks</b> for a <b>🏭 +₹20K Sector Bonus</b>. <b>📈 NIFTY 50</b> tracks Rupee-Weighted board movement plus Macro, Market Cycle, and <b>FII Panic Drag</b> (−5% to −8% on multi-stock crashes) so it rises and falls realistically. <b>🥇 Gold</b> swings ±15–25% with a ₹25 floor.' },
+      { icon: '🎛️', title: '7. Simple vs. Complex Mode & Career', body: 'Toggle <b>🎯 Simple</b> (clean classic tabletop) or <b>🔥 Complex</b> (Market Cycles, Slippage, Contagion, 2% STT, Broker Personas, Secret Mandates & 10-Tier Ascension) anytime in <b>⚙️ Settings</b> or the Lobby header. Climb <b>15 Broker Ranks</b> via matches & the <b>Daily 3-Contract Bounty Board</b>, and relive matches on the <b>📈 Line-Graph / All-Turns Replay</b>.' }
     ];
     const ws = walkthroughSteps[this.walkthroughStep] || walkthroughSteps[0];
 
     return `
       <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3" onclick="if(event.target===this) UI.closeHowToPlay()">
-        <div class="ledger-paper w-full max-w-[424px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] animate-pop-in">
+        <div class="ledger-paper w-full max-w-[440px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] animate-pop-in">
           <div class="flex items-center justify-between mb-2">
             <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">Dalal Street Rulebook</h3>
             <button onclick="UI.closeHowToPlay()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
-          <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-900/10 mb-3">
-            <button onclick="UI.setRulesTab('walkthrough')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.rulesTab === 'walkthrough' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🎓 Walkthrough</button>
-            <button onclick="UI.setRulesTab('rules')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.rulesTab === 'rules' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📖 Quick Rules</button>
-            <button onclick="UI.setRulesTab('glossary')" class="py-1.5 rounded-lg text-[10px] font-extrabold ${this.rulesTab === 'glossary' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 25 Cards</button>
+          <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-900/10 mb-3">
+            <button onclick="UI.setRulesTab('walkthrough')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'walkthrough' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🎓 Tour</button>
+            <button onclick="UI.setRulesTab('rules')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'rules' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📖 Rules</button>
+            <button onclick="UI.setRulesTab('complex')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'complex' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🔥 Complex</button>
+            <button onclick="UI.setRulesTab('glossary')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'glossary' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 25 Cards</button>
           </div>
 
           ${this.rulesTab === 'walkthrough' ? `
@@ -4518,16 +4631,69 @@ const UI = {
                 ${this.walkthroughStep < walkthroughSteps.length - 1 ? `
                   <button onclick="UI.setWalkthroughStep(${this.walkthroughStep + 1})" class="px-4 py-2 rounded-xl bg-[#194737] text-white font-extrabold text-xs">Next Step →</button>
                 ` : `
-                  <button onclick="UI.setRulesTab('glossary')" class="px-4 py-2 rounded-xl bg-[#C59B43] text-[#1C1917] font-extrabold text-xs">Browse 25 Cards →</button>
+                  <button onclick="UI.setRulesTab('complex')" class="px-4 py-2 rounded-xl bg-[#C59B43] text-[#1C1917] font-extrabold text-xs">Explore Complex →</button>
                 `}
               </div>
             </div>
           ` : this.rulesTab === 'rules' ? `
-            <div class="space-y-2 text-xs text-stone-800 leading-relaxed">
-              <p><b>1. Tables, 30 Stocks & Seeded Links:</b> Solo AI (Adaptive 🦈 Syndicate & 👁️ Dalal God), Pass & Play, Hybrid, or <b>🔗 Seeded Friend Challenges</b> (identical card deals offline!). Rotate phone sideways for Landscape Split-Screen.</p>
-              <p><b>2. Chairman Power & Vetoes:</b> 50K+ = Director (veto 1 own card). 100K+ top stake = Chairman (veto ANY card + free 1/period <b>💰 Dividend ₹5/sh</b> vs. <b>📈 Reinvest +₹5</b> inside the Trade Slip).</p>
-              <p><b>3. Sectors, NIFTY 50 & Delisting/IPO:</b> Holding 20K+ in 2+ stocks of the same sector pays <b>🏭 +₹20K Sector Synergy</b>. Toggle <b>📈 NIFTY 50</b> (board avg index) and <b>🥇 Gold</b>. In 15–20 rnd / Endless games, a 2nd bust delists a stock for a <b>🔄 Fresh IPO</b>.</p>
-              <p><b>4. Desktop / Tablet Hotkeys:</b> Press <b>1–8</b> (stocks), <b>G</b> (Gold), <b>N</b> (NIFTY), <b>Space</b> (Pass / Next Step), <b>P</b> (Pause), <b>S</b> (Share Sheet), <b>A</b> (ROI), <b>Esc</b> (Close modal).</p>
+            <div class="space-y-2.5 text-xs text-stone-800 leading-relaxed">
+              <div class="p-2.5 rounded-xl bg-white/90 border border-[#C59B43]/60 space-y-1">
+                <div class="text-[9.5px] uppercase font-extrabold text-[#9A6E1C]">👑 Pool-Scaled 3-Tier Boardroom &amp; Vetoes</div>
+                <div class="grid grid-cols-4 gap-1 text-[9.5px] font-mono-num text-center pt-0.5">
+                  <div class="font-extrabold text-stone-500">Pool</div><div class="font-extrabold text-sky-900">🎖️ VP</div><div class="font-extrabold text-amber-900">🏅 Dir</div><div class="font-extrabold text-[#194737]">👑 Chair</div>
+                  <div class="font-bold">2L</div><div>25K</div><div>50K</div><div>100K</div>
+                  <div class="font-bold">5L</div><div>50K</div><div>100K</div><div>200K</div>
+                  <div class="font-bold">10L</div><div>100K</div><div>200K</div><div>400K</div>
+                </div>
+                <div class="text-[10px] text-stone-700 pt-1 space-y-0.5">
+                  <div>• <b>🎖️ VP (50% Half-Shield):</b> Cuts 1 of your own cards in HALF (e.g. −₹20 → −₹10, −₹15 → −₹5).</div>
+                  <div>• <b>🏅 Director:</b> Cancels 1 of your own cards completely (₹0).</div>
+                  <div>• <b>👑 Sole Chairman:</b> Strict #1 stake. Cancels <b>ANY</b> card + 1/period Boardroom Power (💰 ₹5/sh Dividend or 📈 +₹5).</div>
+                  <div>• <b>🏛️ Hung Board:</b> Tied at top stake → No Chairman! Tied leaders drop to Director vetoes until someone buys +1K.</div>
+                </div>
+              </div>
+              <p><b>Showdown &amp; Skip Controls:</b> Tap <b>Skip ⏩</b> on AI turns to jump to your turn; tap <b>⏩ My Veto</b> in Showdown to skip directly to your next veto prompt without missing a decision.</p>
+              <p><b>NIFTY 50, Gold &amp; Breaking Wire:</b> <b>📈 NIFTY 50</b> uses Rupee-Weighted board moves + Macro/Cycle shocks + FII Panic Drag (−5% to −8% when 2+ stocks crash). Every Gazette opens with a <b>📡 Breaking Wire</b> headline, and Endgame features the <b>📰 Closing Bell Chronicle</b> + <b>📈 Line-Graph / All-Turns Replay</b>.</p>
+              <p><b>15-Rank Career &amp; Daily Bounties:</b> Earn XP across 15 ranks (Prestige at Rank 15). Complete up to <b>3 Daily Bounties</b> per day (Pro+ · Top-2 finish). Hardcore badges require Pro+ &amp; ≤₹10L start.</p>
+              <p><b>Desktop Hotkeys:</b> <b>1–8</b> (stocks), <b>G</b> (Gold), <b>N</b> (NIFTY), <b>Space</b> (Pass / Next), <b>P</b> (Pause), <b>S</b> (Sheet), <b>A</b> (ROI), <b>Esc</b> (Close).</p>
+            </div>
+          ` : this.rulesTab === 'complex' ? `
+            <div class="space-y-2.5 text-xs text-stone-800">
+              <div class="p-2.5 rounded-xl bg-amber-50 border border-[#C59B43]/60 space-y-1">
+                <div class="text-[9.5px] uppercase font-extrabold text-[#9A6E1C]">🎛️ Simple vs. Complex Mode</div>
+                <div class="text-[10.5px] leading-snug">Switch anytime in <b>⚙️ Settings</b> or the Lobby header. <b>🎯 Simple</b> runs lean classic rules; <b>🔥 Complex</b> unlocks Volatility Rules, Personas, Secret Mandates &amp; Ascension (while keeping Play clutter-free via the <b>📡 Floor Intel</b> chip strip).</div>
+              </div>
+
+              <div class="space-y-1">
+                <div class="text-[9.5px] uppercase font-extrabold text-rose-900">🌊 4 Volatility &amp; Market Rules</div>
+                <div class="grid grid-cols-1 gap-1 text-[10.5px]">
+                  <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>🌊 Market Cycles:</b> Shifts every 2–3 periods (Bull Run, FII Sell-Off, RBI Squeeze 2× margin int, Retail Mania 1.5× Small/Mid swings, Stagflation ±₹20 whipsaws).</div>
+                  <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>⚖️ Intraday Slippage:</b> Every 50K net shares bought bumps price +₹5 intraday; every 50K dumped drops −₹5 (capped ±₹15).</div>
+                  <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>🦠 Sector Contagion:</b> A ≥₹25 crash or bust hits same-sector peers −₹10; a ₹200+ mega-rally lifts peers +₹5.</div>
+                  <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>🧾 2% STT &amp; Escalating Debt:</b> 2% brokerage/STT on trades + consecutive Margin rounds escalate 10% → 15% → 25%.</div>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <div class="text-[9.5px] uppercase font-extrabold text-[#194737]">🎩 5 Unlockable Broker Personas</div>
+                <div class="space-y-1 text-[10px]">
+                  ${BROKER_ARCHETYPES.map(ar => `
+                    <div class="p-1.5 rounded-lg bg-white/90 border border-stone-900/12 flex items-start justify-between gap-2">
+                      <div><b>${ar.icon} ${ar.name}</b> <span class="text-stone-500">(R${ar.rank})</span>: <span class="text-emerald-900">${ar.perk}</span> · <span class="text-rose-800">${ar.drawback}</span></div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-500/50 space-y-1 text-[10px]">
+                <div class="text-[9.5px] uppercase font-extrabold text-emerald-900">🎯 6 Secret Match Mandates (+₹4.5L–₹6L Bonus)</div>
+                <div>Each Complex match deals 1 hidden goal (Sector Baron, Fully Deployed, Boardroom Raider, Index Architect, Zero-Debt Discipline, or Blue-Chip Fortress). Check live progress in <b>📡 Floor Intel</b>.</div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-rose-950 text-rose-50 border border-rose-400/50 space-y-1 text-[9.5px]">
+                <div class="text-[9.5px] uppercase font-extrabold text-rose-300">🔥 10-Tier Ascension Ladder (Win Pro+ ≤₹10L to Climb)</div>
+                ${ASCENSION_LEVELS.slice(1).map(a => `<div><b>${a.short} · ${a.title}:</b> ${a.desc}</div>`).join('')}
+              </div>
             </div>
           ` : `
             <div class="space-y-3 text-xs">
@@ -4552,7 +4718,7 @@ const UI = {
               </div>
 
               <div>
-                <div class="text-[10px] uppercase font-extrabold text-purple-800 mb-1">⚡ Dalal Street Wild Pool (18 · Pick up to 6)</div>
+                <div class="text-[10px] uppercase font-extrabold text-purple-800 mb-1">⚡ Dalal Street Wild Pool (18 · Pick up to 7 at R4)</div>
                 <div class="space-y-1.5">
                   ${WILD_IDS.map(id => {
                     const t = TRUMP_DEFS[id];
@@ -4577,28 +4743,28 @@ const UI = {
     `;
   },
 
-  // --- v5.7b: 4-STEP SETUP GUIDED TOUR MODAL ---
+  // --- v5.7b + v5.10b: 4-STEP SETUP GUIDED TOUR MODAL ---
   renderSetupGuideModal() {
     const steps = [
       {
-        title: '1. Choose Your Table Mode',
-        icon: '🏛️',
-        body: 'Play <b>🤖 Solo AI</b> against smart Dalal Street bots, <b>👥 Pass & Play</b> with friends on one phone (with a privacy curtain between turns), or <b>⚡ Hybrid</b> to mix friends and bots together.'
+        title: '1. Choose Simple or Complex Mode',
+        icon: '🎛️',
+        body: 'Tap the <b>🎯 Simple / 🔥 Complex</b> pill in the Lobby (or inside ⚙️ Settings). Start in <b>Simple</b> for pure classic tabletop, or switch to <b>Complex</b> for Market Cycles, Slippage, Sector Contagion, Personas, Secret Mandates &amp; Ascension.'
       },
       {
         title: '2. Seats & 5 AI Difficulty Tiers',
         icon: '🦈',
-        body: 'Pick 2–8 seats. Start on <b>Casual (Undo)</b> to learn with 1-step Undo, or climb through <b>Dalal St. Pro</b>, <b>Big Bull 🔥</b>, <b>🦈 Syndicate</b>, and <b>👁️ Dalal God</b>.'
+        body: 'Play <b>🤖 Solo AI</b>, <b>👥 Pass &amp; Play</b>, or <b>⚡ Hybrid</b> with 2–8 seats. Learn on <b>Casual (Undo)</b>, then climb through <b>Pro</b>, <b>Big Bull 🔥</b>, <b>🦈 Syndicate</b>, and <b>👁️ Dalal God</b>.'
       },
       {
-        title: '3. Rules, Expansions & Wild Cards',
-        icon: '⚡',
-        body: 'Open the <b>⚙️ Rules</b> tab to toggle <b>🥇 Gold Bullion</b>, <b>📰 Macro Headlines</b>, <b>🏦 Margin Loans</b>, and up to <b>6 Wild Cards</b> from the 18-card pool (all 7 Classic Trumps are always active).'
+        title: '3. 3-Tier Boardroom & Rules',
+        icon: '👑',
+        body: 'Board seats scale with your Share Pool (<b>2L / 5L / 10L</b>): <b>🎖️ VP</b> halves 1 own card, <b>🏅 Director</b> cancels 1 own card, and <b>👑 Sole Chairman</b> cancels ANY card (ties cause a <b>🏛️ Hung Board</b>!). Pick 1-tap Rule Presets or customize in the <b>⚙️ Rules</b> tab.'
       },
       {
         title: '4. Pick 6 or 8 Indian Stocks',
         icon: '🏢',
-        body: 'Choose from <b>30 Indian stocks</b> or dynamic random presets. Every match auto-assigns <b>8 distinct high-contrast colors</b> so you can read every wedge at a glance!'
+        body: 'Choose from <b>30 Indian stocks</b> or dynamic random presets, plus <b>📈 NIFTY 50</b> and <b>🥇 Gold</b>. Tap any chip on the in-match <b>📡 Floor Intel</b> bar to check live market conditions anytime.'
       }
     ];
     const st = steps[this.setupGuideStep] || steps[0];
@@ -4628,7 +4794,7 @@ const UI = {
 
           <div class="mt-3 pt-3 border-t border-stone-900/15">
             <button onclick="UI.applyBeginnerSetupAndStart()" class="btn-brass w-full py-2.5 rounded-xl font-extrabold text-xs uppercase shadow">
-              🎓 Apply Beginner Setup & Start with Coach →
+              🎓 Apply Beginner Setup &amp; Start with Coach →
             </button>
             <div class="text-[9.5px] text-stone-600 text-center mt-1">6 Classic Stocks · Casual AI (Undo) · Period 1 Floor Coach ON</div>
           </div>
@@ -5169,9 +5335,11 @@ const UI = {
 
     let govTxt = '';
     if (!comp.isGold && !comp.isIndex) {
-      if (newShares >= CHAIRMAN_THRESHOLD) govTxt = '👑 Chair Tier';
-      else if (newShares >= DIRECTOR_THRESHOLD) govTxt = `🏅 Dir (+${formatShares(CHAIRMAN_THRESHOLD - newShares)} 👑)`;
-      else govTxt = `+${formatShares(DIRECTOR_THRESHOLD - newShares)} to 🏅`;
+      const thW = engine.getGovernanceThresholds(comp.id, viewer);
+      if (newShares >= thW.chairman) govTxt = comp.hungBoard ? '🏛️ Chair/Tie' : '👑 Chair Tier';
+      else if (newShares >= thW.director) govTxt = `🏅 Dir (+${formatShares(thW.chairman - newShares)} 👑)`;
+      else if (newShares >= thW.vp) govTxt = `🎖️ VP (+${formatShares(thW.director - newShares)} 🏅)`;
+      else govTxt = `+${formatShares(thW.vp - newShares)} to 🎖️VP`;
     } else {
       govTxt = `Hold ${formatShares(newShares)}`;
     }

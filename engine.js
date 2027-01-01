@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10a PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.10b PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -194,7 +194,7 @@ const MARKET_REGIME_MAP = Object.fromEntries(MARKET_REGIMES.map(r => [r.id, r]))
 
 const BROKER_ARCHETYPES = [
   { id: 'classic',     rank: 1,  icon: '🎩', name: 'Classic',     short: 'Classic',  perk: 'Balanced tabletop rules',                   drawback: 'No trade-offs',          cashMult: 1.0,  chairThresh: 100000, shortMult: 1.0, marginMult: 1.0, handSize: 10 },
-  { id: 'promoter',    rank: 3,  icon: '🏛️', name: 'Promoter',    short: 'Promoter', perk: 'Chairman at 80K shares (instead of 100K)',  drawback: 'Starts with −15% cash',  cashMult: 0.85, chairThresh: 80000,  shortMult: 1.0, marginMult: 1.0, handSize: 10 },
+  { id: 'promoter',    rank: 3,  icon: '🏛️', name: 'Promoter',    short: 'Promoter', perk: '−20% Chairman share threshold (80K/160K/320K)',  drawback: 'Starts with −15% cash',  cashMult: 0.85, chairThresh: 80000,  shortMult: 1.0, marginMult: 1.0, handSize: 10 },
   { id: 'bear_cartel', rank: 6,  icon: '🐻', name: 'Bear Cartel', short: 'Bear',     perk: '+30% Short profit · Free P1 Short card',    drawback: 'Margin credit halved',   cashMult: 1.0,  chairThresh: 100000, shortMult: 1.3, marginMult: 0.5, handSize: 10 },
   { id: 'arbitrageur', rank: 9,  icon: '⚡', name: 'Arbitrageur', short: 'Arb',      perk: '1 Free Card Redraw per period',             drawback: 'Plays with 9-card hand', cashMult: 1.0,  chairThresh: 100000, shortMult: 1.0, marginMult: 1.0, handSize: 9  },
   { id: 'tape_reader', rank: 12, icon: '👁️', name: 'Tape Reader', short: 'Reader',   perk: 'Auto-peeks 1 rival top card each period',   drawback: 'Starts with −10% cash',  cashMult: 0.90, chairThresh: 100000, shortMult: 1.0, marginMult: 1.0, handSize: 10 }
@@ -530,8 +530,14 @@ const SPEED_CONFIG = {
   4:   { label: '⚡',   mult: 0.2 }
 };
 
+const VP_THRESHOLD = 25000;
 const DIRECTOR_THRESHOLD = 50000;
 const CHAIRMAN_THRESHOLD = 100000;
+
+function getVpHalvedDelta(delta) {
+  if (!delta) return 0;
+  return Math.trunc((delta / 2) / 5) * 5;
+}
 const LOT_SIZE = 1000;
 const MARGIN_STEP = 50000;
 const MARGIN_LTV = 0.5;
@@ -976,6 +982,7 @@ class GameEngine {
         suspended: false,
         circuitBreaker: false,
         chairmanIdx: null,
+        hungBoard: false,
         chairmanPowerUsed: false,
         bankruptcyCount: 0,
         bankruptThisRound: false,
@@ -1375,9 +1382,23 @@ class GameEngine {
     return p.cash + this.getPlayerEquity(p) - (p.loan || 0);
   }
 
-  getChairmanThreshold(p) {
-    if (p && p.archetypeId === 'promoter') return 80000;
-    return CHAIRMAN_THRESHOLD;
+  getGovernanceThresholds(companyId, player = null) {
+    const comp = companyId ? this.state?.companies?.[companyId] : null;
+    const fallbackCid = this.state?.activeCompanyIds?.[0];
+    const refComp = (comp && !isSpecialAsset(comp)) ? comp : (fallbackCid ? this.state?.companies?.[fallbackCid] : null);
+    const maxSh = (refComp && refComp.maxShares) ? refComp.maxShares : 200000;
+    const isClassicPool = maxSh <= 200000;
+    const vp = Math.max(LOT_SIZE, Math.round((maxSh * (isClassicPool ? 0.125 : 0.10)) / 5000) * 5000);
+    const director = Math.max(LOT_SIZE, Math.round((maxSh * (isClassicPool ? 0.25 : 0.20)) / 5000) * 5000);
+    const baseChair = Math.max(LOT_SIZE, Math.round((maxSh * (isClassicPool ? 0.50 : 0.40)) / 5000) * 5000);
+    const chairman = (player && player.archetypeId === 'promoter')
+      ? Math.max(director, Math.round((baseChair * 0.8) / LOT_SIZE) * LOT_SIZE)
+      : baseChair;
+    return { vp, director, chairman, baseChair };
+  }
+
+  getChairmanThreshold(p, companyId = null) {
+    return this.getGovernanceThresholds(companyId, p).chairman;
   }
 
   getTradeFee(grossAmount) {
@@ -1426,7 +1447,11 @@ class GameEngine {
     const comp = this.state.companies[companyId];
     if (!comp || isSpecialAsset(comp)) return null;
     if (comp.chairmanIdx === pIdx) return 'chairman';
-    if ((this.state.players[pIdx].positions[companyId]?.shares || 0) >= DIRECTOR_THRESHOLD) return 'director';
+    const pl = this.state.players[pIdx];
+    const sh = pl?.positions?.[companyId]?.shares || 0;
+    const th = this.getGovernanceThresholds(companyId, pl);
+    if (sh >= th.director) return 'director';
+    if (sh >= th.vp) return 'vp';
     return null;
   }
 
@@ -1479,34 +1504,41 @@ class GameEngine {
   updateGovernance(companyId, actorIdx = null) {
     const comp = this.state.companies[companyId];
     if (!comp || isSpecialAsset(comp)) {
-      return { announcement: '', prevChairIdx: null, newChairIdx: null, chairmanChanged: false, seizedFromRival: false };
+      return { announcement: '', prevChairIdx: null, newChairIdx: null, chairmanChanged: false, seizedFromRival: false, hungBoard: false };
     }
     const prevChairIdx = comp.chairmanIdx;
+    const prevHung = !!comp.hungBoard;
     let announcement = '';
 
-    if (comp.chairmanIdx !== null) {
-      const curChair = this.state.players[comp.chairmanIdx];
-      if ((curChair.positions[companyId]?.shares || 0) < this.getChairmanThreshold(curChair)) {
-        comp.chairmanIdx = null;
-      }
-    }
-
     const eligible = this.state.players
-      .filter(p => (p.positions[companyId]?.shares || 0) >= this.getChairmanThreshold(p))
+      .filter(p => (p.positions[companyId]?.shares || 0) >= this.getGovernanceThresholds(companyId, p).chairman)
       .sort((a, b) => b.positions[companyId].shares - a.positions[companyId].shares);
 
-    if (eligible.length > 0) {
+    if (eligible.length >= 2 && eligible[0].positions[companyId].shares === eligible[1].positions[companyId].shares) {
+      // Hung Board: tie at top — Chairman seat goes vacant & tied leaders drop to Board of Directors!
+      comp.chairmanIdx = null;
+      comp.hungBoard = true;
+      if (!prevHung || prevChairIdx !== null) {
+        announcement = '🏛️ Hung Board! (Tied — No Chairman)';
+      }
+    } else if (eligible.length >= 1) {
+      comp.hungBoard = false;
       const top = eligible[0];
-      if (comp.chairmanIdx === null || top.positions[companyId].shares > this.state.players[comp.chairmanIdx].positions[companyId].shares) {
+      if (comp.chairmanIdx !== top.idx) {
         comp.chairmanIdx = top.idx;
         announcement = 'New CHAIRMAN! 👑';
       }
+    } else {
+      comp.hungBoard = false;
+      comp.chairmanIdx = null;
     }
 
     if (!announcement && actorIdx !== null && comp.chairmanIdx !== actorIdx) {
-      if ((this.state.players[actorIdx].positions[companyId]?.shares || 0) >= DIRECTOR_THRESHOLD) {
-        announcement = 'Now Director! 🏅';
-      }
+      const actor = this.state.players[actorIdx];
+      const sh = actor?.positions?.[companyId]?.shares || 0;
+      const th = this.getGovernanceThresholds(companyId, actor);
+      if (sh >= th.director) announcement = 'Now Director! 🏅';
+      else if (sh >= th.vp) announcement = 'Now VP! 🎖️';
     }
 
     const seizedFromRival = comp.chairmanIdx !== null && prevChairIdx !== null && comp.chairmanIdx !== prevChairIdx;
@@ -1519,7 +1551,8 @@ class GameEngine {
       prevChairIdx,
       newChairIdx: comp.chairmanIdx,
       chairmanChanged: comp.chairmanIdx !== prevChairIdx && comp.chairmanIdx !== null,
-      seizedFromRival
+      seizedFromRival,
+      hungBoard: !!comp.hungBoard
     };
   }
 
@@ -1785,7 +1818,9 @@ class GameEngine {
 
         const execPrice = comp.price;
         const pos = p.positions[comp.id];
-        const hadDir = !isSpec && pos.shares >= DIRECTOR_THRESHOLD;
+        const thBuy = !isSpec ? this.getGovernanceThresholds(comp.id, p) : null;
+        const hadDir = !isSpec && pos.shares >= thBuy.director;
+        const hadVp = !isSpec && pos.shares >= thBuy.vp;
         p.cash -= totalCost;
         pos.shares += qty;
         pos.totalCost += totalCost;
@@ -1810,7 +1845,15 @@ class GameEngine {
         if (gov.chairmanChanged) {
           events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
         }
-        const govNote = gov.announcement === 'New CHAIRMAN! 👑' ? ' — New CHAIRMAN! 👑' : (!isSpec && !hadDir && pos.shares >= DIRECTOR_THRESHOLD ? ' — Now Director! 🏅' : '');
+        const govNote = gov.announcement === 'New CHAIRMAN! 👑'
+          ? ' — New CHAIRMAN! 👑'
+          : gov.announcement.includes('Hung Board')
+            ? ' — 🏛️ Hung Board!'
+            : (!isSpec && !hadDir && pos.shares >= thBuy.director)
+              ? ' — Now Director! 🏅'
+              : (!isSpec && !hadVp && pos.shares >= thBuy.vp)
+                ? ' — Now VP! 🎖️'
+                : '';
         const feeTag = fee > 0 ? ` + ${formatINR(fee, true)} STT` : '';
         const label = comp.isGold ? '🥇 Gold' : comp.isIndex ? '📈 NIFTY 50' : comp.name;
         const msg = `${p.icon} ${p.name} BOUGHT ${qty.toLocaleString('en-IN')} ${label} @ ₹${execPrice} (${formatINR(grossCost, true)}${feeTag})${slipNote}${govNote}`;
@@ -2767,6 +2810,7 @@ class GameEngine {
           });
           comp.availableShares = comp.maxShares;
           comp.chairmanIdx = null;
+          comp.hungBoard = false;
           comp.price = 20;
 
           // 🔄 Mid-Game Delisting & Fresh IPO (15–20 rnd or Endless: 2nd bankruptcy delists ticker!)
@@ -2793,6 +2837,7 @@ class GameEngine {
                   suspended: false,
                   circuitBreaker: false,
                   chairmanIdx: null,
+                  hungBoard: false,
                   chairmanPowerUsed: false,
                   bankruptcyCount: 0,
                   bankruptThisRound: false
@@ -2946,7 +2991,7 @@ class GameEngine {
       const t1Spend = t1Buys.reduce((sum, tr) => sum + tr.qty * tr.price, 0);
       lb.t1SpendSum += Math.min(1, t1Spend / Math.max(1, h0.prevNetWorth || hNw));
       lb.t3CashRatioSum += Math.min(1, h0.cash / hNw);
-      if (this.countChairmanSeats(0) > 0 || s.activeCompanyIds.some(cid => (h0.positions[cid]?.shares || 0) >= DIRECTOR_THRESHOLD)) {
+      if (this.countChairmanSeats(0) > 0 || s.activeCompanyIds.some(cid => (h0.positions[cid]?.shares || 0) >= this.getGovernanceThresholds(cid, h0).director)) {
         lb.chairPushCount += 1;
       }
       if ((h0.loan || 0) > 0) lb.marginUseRounds += 1;
@@ -3032,8 +3077,14 @@ class GameEngine {
         if (role && pos.shares > 0) {
           const neg = sig.cards.filter(d => d < 0).sort((a, b) => a - b);
           if (neg.length > 0) {
-            vetoSaved = Math.abs(neg[0]);
-            handNet -= neg[0];
+            if (role === 'vp') {
+              const halved = getVpHalvedDelta(neg[0]);
+              vetoSaved = Math.abs(neg[0] - halved);
+              handNet += (halved - neg[0]);
+            } else {
+              vetoSaved = Math.abs(neg[0]);
+              handNet -= neg[0];
+            }
           }
         }
         const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
@@ -3612,18 +3663,20 @@ const AIController = {
 
       let govBonus = 0;
       const held = ai.positions[cid].shares;
+      const thAi = engine.getGovernanceThresholds(cid, ai);
       const maxAfford = Math.min(comp.availableShares, Math.floor(ai.cash / comp.price / LOT_SIZE) * LOT_SIZE);
       if (!role && negCards.length > 0 && expectedDelta > -5) {
-        if (held + maxAfford >= CHAIRMAN_THRESHOLD) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.45;
-        else if (held + maxAfford >= DIRECTOR_THRESHOLD) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.3;
+        if (held + maxAfford >= thAi.chairman) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.45;
+        else if (held + maxAfford >= thAi.director) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.3;
+        else if (held + maxAfford >= thAi.vp) govBonus = (Math.abs(negCards[0]) / Math.max(comp.price, 10)) * 0.16;
       }
       if (ai.aiStyle === 'boardroom') {
-        if (held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0.01) govBonus += 0.24;
-        else if (held + maxAfford >= DIRECTOR_THRESHOLD && expectedROI > 0.02) govBonus += 0.14;
-      } else if ((ai.aiStyle === 'bigbull' || isApex) && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0.04) {
+        if (held + maxAfford >= thAi.chairman && expectedROI > 0.01) govBonus += 0.24;
+        else if (held + maxAfford >= thAi.director && expectedROI > 0.02) govBonus += 0.14;
+      } else if ((ai.aiStyle === 'bigbull' || isApex) && held + maxAfford >= thAi.chairman && expectedROI > 0.04) {
         govBonus += isApex ? 0.18 : 0.12;
       }
-      if (isApex && comp.chairmanIdx === 0 && held + maxAfford >= CHAIRMAN_THRESHOLD && expectedROI > 0) {
+      if (isApex && comp.chairmanIdx === 0 && held + maxAfford >= thAi.chairman && expectedROI > 0) {
         // Syndicate (moderate) & Dalal God (deep) scale Chairman-contesting to your Boardroom Drive
         govBonus += (0.10 + readChairDrive * 0.22) * adaptWeight;
       }
