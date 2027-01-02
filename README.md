@@ -1,10 +1,9 @@
-# Dalal Street — Tabletop Edition (v5.10b PWA)
+# Dalal Street — Tabletop Edition (v5.11 PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's New in v5.10b (To My Veto + Pool-Scaled 3-Tier Boardroom + VP Half-Shield + Full Rulebook)
-- **`⏩ My Veto` in Showdown (`ui.js`):** Fast-forwards past card-by-card flips and stocks where you hold no veto right (still running AI vetoes & settlements accurately), then pauses right at your next **Chairman, Director, VP, or Proxy** veto prompt—or goes straight to Gazette if none remain.
-- **Pool-Scaled 3-Tier Governance (`engine.js`, `ui.js`):** Thresholds now scale to the Bank Share Pool (`2L`: `25K VP / 50K Dir / 100K Chair`; `5L`: `50K / 100K / 200K`; `10L`: `100K / 200K / 400K`, plus automatic scaling under Ascension A2 Tight Float and Promoter −20% Chair).
-- **Hung Boards (`engine.js`, `ui.js`):** If 2+ players tie at the top Chairman threshold, the Chairman seat stays vacant (`🏛️ Hung Board`), Boardroom Power locks until someone buys `+1K`, and tied leaders drop to Board of Directors vetoes.
-- **VP 50% Half-Shield (`engine.js`, `ui.js`):** Vice Presidents can trim 1 of their own cards in half at Showdown (`−₹20 → −₹10`, `−₹15 → −₹5`, `−₹10 → −₹5`, `−₹5 → ₹0`) with a dedicated amber `🛡️ HALF (VP)` stamp.
-- **Updated 4-Tab Rulebook & Setup Tour (`ui.js`):** Added the **`🔥 Complex`** Rulebook tab documenting Simple vs. Complex Mode, all 4 Volatility Rules, 5 Broker Personas, 6 Secret Mandates, and the A1–A10 Ascension Ladder, and updated Walkthrough, Quick Rules, and the Setup Guided Tour.
+## What's New in v5.11 (High-Stakes Tabletop Expansion — Complex Mode Only)
+- **🔨 Pre-Market Mystery Lot Auctions (`engine.js`, `ui.js`):** Before Period 1 and Period 6, the Bank puts 3 sealed mystery bundles (`Share Block + 1 Hidden Price Card + 1 Mystery Wild`) up for blind sealed-bid auction against AI bots. Overbid and start cash-starved; pass and risk handing a rival an instant VP/Director lead plus secret cards.
+- **🔥 Hot Rumors & Auditor Shocks (`engine.js`, `ui.js`):** 1–2 random stocks per period carry a 50/50 Hot Rumor (`+₹20` Blockbuster Quarter vs. `−₹30` Auditor Resignation / SEBI Probe at Showdown). Surfaced cleanly via the 28px **📡 Floor Intel** chip strip (zero extra Play banners) and verifiable by playing **🕵️ Insider Peek** or using the **👁️ Tape Reader** persona.
+- **🤝 Forced M&A Buyouts (`engine.js`, `ui.js`):** If a Small-Cap drops into distress (`≤₹20`, non-bankrupt) while a same-sector peer (`≥₹120`) or Blue-Chip (`≥₹140`) thrives, a Forced Buyout converts shares at `₹25/sh`, pays **`+₹1.5L` / `+₹75K`** Takeover Bonuses to the top 2 shareholders (min 10K shares), and launches a **Fresh IPO** from the 30-stock bench.
+- **Zero-Clutter Integration:** All 3 toggles live inside **🔥 Volatility & Risk Rules** (`11` switches total, included in the **`🔥 Chaos`** preset, cleanly hidden & excluded in **🎯 Simple Mode**) and are fully documented in the **📖 Rulebook → 🔥 Complex** tab.

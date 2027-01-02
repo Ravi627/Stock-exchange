@@ -1,4 +1,4 @@
-/* Dalal Street v5.10b — Zero-CDN Static Utility CSS (Compiled & Verified) */
+/* Dalal Street v5.11 — Zero-CDN Static Utility CSS (Compiled & Verified) */
 *,::before,::after{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}
 html{line-height:1.5;-webkit-text-size-adjust:100%;tab-size:4}
 body{margin:0;line-height:inherit}
@@ -744,3 +744,19 @@ table{text-indent:0;border-color:inherit;border-collapse:collapse}
 .border-sky-700\/40{border-color:rgb(3 105 161 / 0.4)}
 .text-sky-900{color:#0c4a6e}
 .border-emerald-500\/50{border-color:rgb(16 185 129 / 0.5)}
+.bg-orange-950\/90{background-color:rgb(67 20 7 / 0.9)}
+.border-orange-400\/65{border-color:rgb(251 146 60 / 0.65)}
+.border-orange-400\/60{border-color:rgb(251 146 60 / 0.6)}
+.bg-orange-50\/90{background-color:rgb(255 247 237 / 0.9)}
+.bg-sky-50{background-color:#f0f9ff}
+.bg-sky-50\/90{background-color:rgb(240 249 255 / 0.9)}
+.bg-sky-100{background-color:#e0f2fe}
+.border-sky-400\/60{border-color:rgb(56 189 248 / 0.6)}
+.border-sky-500\/70{border-color:rgb(14 165 233 / 0.7)}
+.bg-emerald-600\/30{background-color:rgb(5 150 105 / 0.3)}
+.border-emerald-300\/60{border-color:rgb(110 231 183 / 0.6)}
+.bg-rose-600\/35{background-color:rgb(225 29 72 / 0.35)}
+.border-rose-300\/60{border-color:rgb(253 164 175 / 0.6)}
+.border-amber-300\/55{border-color:rgb(252 211 77 / 0.55)}
+.max-w-\[445px\]{max-width:445px}
+.opacity-70{opacity:0.7}

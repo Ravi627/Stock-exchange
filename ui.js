@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10b PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.11 PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -44,6 +44,9 @@ const UI = {
     slippageEnabled: false,
     contagionEnabled: false,
     realTaxEnabled: false,
+    auctionsEnabled: false,
+    rumorsEnabled: false,
+    maBuyoutsEnabled: false,
     archetypeId: 'classic',
     ascensionLevel: 0,
     names: ['You', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'],
@@ -137,6 +140,8 @@ const UI = {
   experienceMode: 'complex', // 'simple' | 'complex'
   floorIntelOpen: false,
   personaModalOpen: false,
+  auctionDraftLotId: null,
+  auctionDraftBid: 0,
   rulesModalOpen: false,
   endgameTab: 'scorecard', // 'scorecard' | 'replay' | 'standings'
   chronicleCopyStatus: '',
@@ -227,6 +232,9 @@ const UI = {
       slippageEnabled: isSimple ? false : !!this.setup.slippageEnabled,
       contagionEnabled: isSimple ? false : !!this.setup.contagionEnabled,
       realTaxEnabled: isSimple ? false : !!this.setup.realTaxEnabled,
+      auctionsEnabled: isSimple ? false : !!this.setup.auctionsEnabled,
+      rumorsEnabled: isSimple ? false : !!this.setup.rumorsEnabled,
+      maBuyoutsEnabled: isSimple ? false : !!this.setup.maBuyoutsEnabled,
       archetypeId: isSimple ? 'classic' : (this.setup.archetypeId || 'classic'),
       ascensionLevel: isSimple ? 0 : (Number(this.setup.ascensionLevel) || 0),
       mandatesEnabled: !isSimple,
@@ -299,7 +307,12 @@ const UI = {
     StorageManager.saveActive({ phase: 'trading' });
     SoundFX.playBell();
     Haptics.trade();
-    this.runTurnLoop();
+    if (engine.state.pendingAuction && !engine.state.pendingAuction.resolved) {
+      this._initAuctionDraft();
+      this.render();
+    } else {
+      this.runTurnLoop();
+    }
   },
 
   startDailyMarket() {
@@ -1110,7 +1123,12 @@ const UI = {
       this.callout = { text: res.msg, tone: 'brass' };
       StorageManager.saveActive({ phase: 'trading' });
       SoundFX.playBell();
-      this.runTurnLoop();
+      if (engine.state.pendingAuction && !engine.state.pendingAuction.resolved) {
+        this._initAuctionDraft();
+        this.render();
+      } else {
+        this.runTurnLoop();
+      }
     }
   },
 
@@ -1386,6 +1404,7 @@ const UI = {
     if (this.shareSheetOpen) modals += this.renderShareSheetModal();
     if (this.scratchpadOpen) modals += this.renderScratchpadModal();
     if (this.floorIntelOpen) modals += this.renderFloorIntelModal();
+    if (s.pendingAuction) modals += this.renderAuctionModal();
     if (this.analyticsOpen) modals += this.renderAnalyticsModal();
     if (this.phase === 'showdown' && !this.recapOpen && !this.forfeitStage) modals += this.renderShowdownOverlay();
     if (this.phase === 'gazette' && !this.recapOpen && !this.forfeitStage) modals += this.renderGazetteModal();
@@ -1692,6 +1711,9 @@ const UI = {
       !isSimple && s.slippageEnabled ? '⚖️' : null,
       !isSimple && s.contagionEnabled ? '🦠' : null,
       !isSimple && s.realTaxEnabled ? '🧾' : null,
+      !isSimple && s.auctionsEnabled ? '🔨' : null,
+      !isSimple && s.rumorsEnabled ? '🔥' : null,
+      !isSimple && s.maBuyoutsEnabled ? '🤝' : null,
       !isSimple && (Number(s.ascensionLevel) || 0) > 0 ? `🔥A${s.ascensionLevel}` : null,
       !isSimple && s.endlessMode ? '♾️' : null,
       s.coachEnabled ? '🎓' : null,
@@ -1718,7 +1740,7 @@ const UI = {
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
               <div class="flex items-center gap-1.5 mt-0.5">
-                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.10b · ${s.selectedCompanies.length}-Stock</p>
+                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.11 · ${s.selectedCompanies.length}-Stock</p>
                 <button type="button" onclick="UI.toggleExperienceMode()" class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold border ${this.experienceMode === 'simple' ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200' : 'bg-amber-950/80 border-[#E2C070]/60 text-[#FFE58F]'}" title="Switch between Simple Classic and Complex Pro Mode">${this.experienceMode === 'simple' ? '🎯 Simple' : '🔥 Complex'}</button>
               </div>
             </div>
@@ -1983,10 +2005,10 @@ const UI = {
 
               ${!isSimple ? `
                 ${(() => {
-                  const advCount = [s.marginEnabled, s.flashNewsEnabled, s.blindClosingBell, s.endlessMode, s.regimesEnabled, s.slippageEnabled, s.contagionEnabled, s.realTaxEnabled].filter(Boolean).length;
+                  const advCount = [s.marginEnabled, s.flashNewsEnabled, s.blindClosingBell, s.endlessMode, s.regimesEnabled, s.slippageEnabled, s.contagionEnabled, s.realTaxEnabled, s.auctionsEnabled, s.rumorsEnabled, s.maBuyoutsEnabled].filter(Boolean).length;
                   return `
                     <button type="button" onclick="UI.openRulesModal()" class="w-full py-1.5 px-2.5 rounded-xl bg-amber-950/75 border border-[#E2C070]/65 flex items-center justify-between text-[10px] font-extrabold text-[#FFE58F]">
-                      <span class="truncate">🔥 Advanced &amp; Volatility Rules (${advCount}/8 ON · ${(s.volatilityMult || 1.0)}× Vol)</span>
+                      <span class="truncate">🔥 Advanced &amp; High-Stakes Rules (${advCount}/11 ON · ${(s.volatilityMult || 1.0)}× Vol)</span>
                       <span class="text-[#FFF3CE] shrink-0">Customize ▸</span>
                     </button>
                   `;
@@ -2738,6 +2760,13 @@ const UI = {
               return `<div class="p-3 rounded-xl bg-white border-t-4 text-center shadow" style="border-top-color:${comp.color}"><div class="text-xs font-extrabold">${comp.name}</div><div class="text-lg font-mono-num font-extrabold ${c.delta > 0 ? 'text-emerald-700' : 'text-rose-700'}">${c.delta > 0 ? '+' : ''}₹${c.delta}</div></div>`;
             }).join('')}
           </div>
+          ${im.verifiedRumor ? `
+            <div class="mt-3 p-2.5 rounded-xl ${im.verifiedRumor.isBull ? 'bg-emerald-100 border-emerald-500 text-emerald-950' : 'bg-rose-100 border-rose-500 text-rose-950'} border-2 text-left">
+              <div class="text-[9px] uppercase font-black tracking-wider">🔥 Hot Rumor Verified (Private Intel)</div>
+              <div class="text-xs font-extrabold mt-0.5">${im.verifiedRumor.companyName}: ${im.verifiedRumor.outcomeTitle}</div>
+              <div class="text-[10.5px] font-mono-num font-extrabold mt-0.5">Showdown Shock: ${im.verifiedRumor.delta > 0 ? '+' : ''}₹${im.verifiedRumor.delta}</div>
+            </div>
+          ` : ''}
           <button onclick="UI.closeIntelAndAdvance()" class="btn-brass mt-4 w-full py-2.5 rounded-xl font-extrabold text-xs uppercase">Got It — Continue Turn</button>
         </div>
       </div>
@@ -3141,12 +3170,16 @@ const UI = {
     const flashAdj = (!isGold && s.currentFlashNews && s.currentFlashNews.companyId === cid)
       ? s.currentFlashNews.delta
       : 0;
+    const rumorObj = (!isGold && s.config.rumorsEnabled && s.activeRumors && s.activeRumors[cid]) ? s.activeRumors[cid] : null;
+    const viewerIdx = this.getViewer()?.idx ?? 0;
+    const rumorKnown = !!(rumorObj && (sd.stage === 'settled' || rumorObj.verifiedBy.includes(viewerIdx)));
+    const rumorAdj = rumorKnown ? rumorObj.delta : 0;
     const hv = sd.activeHumanVeto;
     const settledRes = sd.stage === 'settled' ? sd.results.find(r => r.id === cid) : null;
 
     // Live projected settlement price & per-holder P&L impact
     const baseOpen = settledRes ? settledRes.open : comp.openPrice;
-    let totalDisplayNet = runningNet + macroAdj + flashAdj;
+    let totalDisplayNet = runningNet + macroAdj + flashAdj + rumorAdj;
     let effNet = totalDisplayNet;
     let isCapped = false;
     let isBankrupt = false;
@@ -3233,6 +3266,13 @@ const UI = {
             <div class="mt-1 px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-300/45 text-[10px] font-bold text-rose-100 flex items-center justify-between">
               <span class="truncate">📣 ${s.currentFlashNews.title}</span>
               <span class="font-mono-num shrink-0">${flashAdj > 0 ? '+' : ''}₹${flashAdj}</span>
+            </div>
+          ` : ''}
+
+          ${rumorObj && !comp.suspended ? `
+            <div class="mt-1 px-2.5 py-1 rounded-lg ${rumorKnown ? (rumorObj.isBull ? 'bg-emerald-600/30 border-emerald-300/60 text-emerald-100' : 'bg-rose-600/35 border-rose-300/60 text-rose-100') : 'bg-amber-600/25 border-amber-300/55 text-amber-100'} border text-[10px] font-bold flex items-center justify-between gap-2">
+              <span class="truncate">${rumorKnown ? `${rumorObj.isBull ? '🚀' : '🚨'} RUMOR: ${rumorObj.outcomeTitle}` : `🔥 HOT RUMOR: Unverified (+₹20 / −₹30)`}</span>
+              <span class="font-mono-num shrink-0 font-extrabold">${rumorKnown ? `${rumorObj.delta > 0 ? '+' : ''}₹${rumorObj.delta}` : '???'}</span>
             </div>
           ` : ''}
 
@@ -3377,6 +3417,22 @@ const UI = {
               ${s.lastSectorBonuses.map(b => `<div class="text-[10px] font-semibold text-emerald-950">${b.icon} <b>${b.playerName}</b> · ${b.sectorIcon} ${b.sector} (${b.stocks.join(' + ')}) → <b>+${formatINR(b.amount, true)}</b></div>`).join('')}
             </div>
           ` : ''}
+          ${s.lastMaBuyouts && s.lastMaBuyouts.length > 0 ? `
+            <div class="mt-2 p-2 rounded-xl bg-sky-50 border border-sky-500/70 space-y-0.5">
+              <div class="text-[9px] uppercase font-extrabold text-sky-900">🤝 Forced M&amp;A Buyout &amp; Takeover Bonus</div>
+              ${s.lastMaBuyouts.map(ma => `<div class="text-[10px] font-semibold text-sky-950"><b>${ma.acquirerName}</b> acquired distressed <b>${ma.targetName}</b> @ ₹${ma.buyoutPrice}/sh${ma.bonusWinners.length > 0 ? ` · Bonus: ${ma.bonusWinners.join(', ')}` : ''}${ma.freshIpoName ? ` → Fresh IPO: <b>${ma.freshIpoName}</b> @ ₹${ma.freshIpoPrice}` : ''}</div>`).join('')}
+            </div>
+          ` : ''}
+          ${(() => {
+            const rumHits = results.filter(r => r && r.rumorNote);
+            if (rumHits.length === 0) return '';
+            return `
+              <div class="mt-2 p-2 rounded-xl bg-amber-50 border border-amber-500/70 space-y-0.5">
+                <div class="text-[9px] uppercase font-extrabold text-amber-950">🔥 Hot Rumors &amp; Auditor Verdicts</div>
+                ${rumHits.map(r => `<div class="text-[10px] font-semibold text-amber-950"><b>${r.name}:</b> ${r.rumorNote}</div>`).join('')}
+              </div>
+            `;
+          })()}
           ${s.lastContagionEvents && s.lastContagionEvents.length > 0 ? `
             <div class="mt-2 p-2 rounded-xl bg-amber-50 border border-amber-500/70 space-y-0.5">
               <div class="text-[9px] uppercase font-extrabold text-amber-950">🦠 Sector Contagion & Halo</div>
@@ -4671,6 +4727,9 @@ const UI = {
                   <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>⚖️ Intraday Slippage:</b> Every 50K net shares bought bumps price +₹5 intraday; every 50K dumped drops −₹5 (capped ±₹15).</div>
                   <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>🦠 Sector Contagion:</b> A ≥₹25 crash or bust hits same-sector peers −₹10; a ₹200+ mega-rally lifts peers +₹5.</div>
                   <div class="p-2 rounded-xl bg-white/90 border border-stone-900/12"><b>🧾 2% STT &amp; Escalating Debt:</b> 2% brokerage/STT on trades + consecutive Margin rounds escalate 10% → 15% → 25%.</div>
+                  <div class="p-2 rounded-xl bg-amber-50/90 border border-[#C59B43]/55"><b>🔨 Pre-Market Mystery Auctions:</b> Before Period 1 &amp; Period 6, bid secretly on 3 bundles (Share Block + 1 Hidden Price Card + 1 Mystery Wild). Highest bidder wins!</div>
+                  <div class="p-2 rounded-xl bg-orange-50/90 border border-orange-400/60"><b>🔥 Hot Rumors &amp; Auditor Shocks:</b> 1–2 stocks carry a 50/50 rumor (+₹20 Blockbuster vs. −₹30 SEBI/Auditor Shock). Play <b>🕵️ Insider Peek</b> (or Tape Reader) to verify the truth!</div>
+                  <div class="p-2 rounded-xl bg-sky-50/90 border border-sky-400/60"><b>🤝 Forced M&amp;A Buyouts:</b> If a Small-Cap drops ≤₹20 while a same-sector peer (≥₹120) or Blue-Chip (≥₹140) thrives, a forced buyout pays ₹25/sh + <b>+₹1.5L / +₹75K</b> Takeover Bonuses to the top 2 holders and launches a Fresh IPO!</div>
                 </div>
               </div>
 
@@ -4988,6 +5047,12 @@ const UI = {
       const d = s.currentFlashNews.delta;
       chips.push({ cls: 'bg-rose-950/95 border-rose-400/70 text-rose-100', label: `📣 ${s.currentFlashNews.companyId} ${d > 0 ? '+' : ''}₹${d}` });
     }
+    const activeRums = Object.values(s.activeRumors || {});
+    if (activeRums.length > 0) {
+      const vIdx = viewer?.idx ?? 0;
+      const rumLbl = activeRums.map(r => r.verifiedBy.includes(vIdx) ? `🔥${r.companyId} ${r.delta > 0 ? '+20' : '-30'}` : `🔥${r.companyId}?`).join(' · ');
+      chips.push({ cls: 'bg-orange-950/90 border-orange-400/65 text-orange-100', label: rumLbl });
+    }
     if (s.currentRegime) {
       chips.push({ cls: 'bg-slate-900/90 border-sky-400/50 text-sky-100', label: `${s.currentRegime.icon} ${s.currentRegime.title}` });
     }
@@ -5033,6 +5098,20 @@ const UI = {
             </div>
             <button onclick="UI.closeFloorIntel()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
           </div>
+
+          ${Object.keys(s.activeRumors || {}).length > 0 ? `
+            <div class="p-2.5 rounded-xl bg-orange-50 border border-orange-400 space-y-1">
+              <div class="text-[9px] uppercase font-extrabold text-orange-900">🔥 Active Hot Rumors (50/50: +₹20 vs. −₹30)</div>
+              ${Object.values(s.activeRumors).map(r => {
+                const isVer = viewer && r.verifiedBy.includes(viewer.idx);
+                return `
+                  <div class="text-[10.5px] text-orange-950">
+                    <b>${r.companyName}:</b> ${isVer ? `<span class="font-extrabold ${r.isBull ? 'text-emerald-800' : 'text-rose-800'}">VERIFIED → ${r.outcomeTitle} (${r.delta > 0 ? '+' : ''}₹${r.delta})</span>` : `${r.whisper} <span class="text-stone-600">(Play 🕵️ Insider Peek to verify)</span>`}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
 
           ${s.currentRegime ? `
             <div class="p-2.5 rounded-xl bg-slate-900 text-sky-100 border border-sky-400/50 space-y-0.5">
@@ -5085,6 +5164,9 @@ const UI = {
             ${s.config.slippageEnabled ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950">⚖️ Slippage ±₹5</span>` : ''}
             ${s.config.contagionEnabled ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-950">🦠 Sector Contagion</span>` : ''}
             ${s.config.realTaxEnabled ? `<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-950">🧾 2% STT &amp; Escalating Debt</span>` : ''}
+            ${s.config.auctionsEnabled ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950">🔨 Mystery Auctions (P1/P6)</span>` : ''}
+            ${s.config.rumorsEnabled ? `<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-950">🔥 Hot Rumors</span>` : ''}
+            ${s.config.maBuyoutsEnabled ? `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-950">🤝 Forced M&amp;A Buyouts</span>` : ''}
             ${s.config.marginEnabled ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-950">🏦 Bank Margin</span>` : ''}
             ${engine.isBlindBellActive() ? `<span class="px-2 py-0.5 rounded bg-stone-900 text-amber-200">🔕 Blind Closing Bell</span>` : ''}
           </div>
@@ -5163,7 +5245,10 @@ const UI = {
       { k: 'regimesEnabled',   icon: '🌊', title: 'Market Cycles', sub: 'Bull/Sell-Off/Squeeze',on: s.regimesEnabled },
       { k: 'slippageEnabled',  icon: '⚖️', title: 'Slippage ±₹5',  sub: '50K flow moves price', on: s.slippageEnabled },
       { k: 'contagionEnabled', icon: '🦠', title: 'Contagion',     sub: 'Sector domino crashes',on: s.contagionEnabled },
-      { k: 'realTaxEnabled',   icon: '🧾', title: '2% STT & Debt', sub: '2% fee · 10→25% int',  on: s.realTaxEnabled }
+      { k: 'realTaxEnabled',   icon: '🧾', title: '2% STT & Debt', sub: '2% fee · 10→25% int',  on: s.realTaxEnabled },
+      { k: 'auctionsEnabled',  icon: '🔨', title: 'Mystery Lots',  sub: 'P1 & P6 sealed bids',  on: s.auctionsEnabled },
+      { k: 'rumorsEnabled',    icon: '🔥', title: 'Hot Rumors',    sub: '50/50 +₹20 or −₹30',   on: s.rumorsEnabled },
+      { k: 'maBuyoutsEnabled', icon: '🤝', title: 'Forced M&A',    sub: '≤₹20 buyout + bonus',  on: s.maBuyoutsEnabled }
     ];
     return `
       <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeRulesModal()">
@@ -5203,6 +5288,102 @@ const UI = {
           </div>
 
           <button type="button" onclick="UI.closeRulesModal()" class="btn-brass w-full py-2 rounded-xl font-extrabold text-xs uppercase">Apply Rules ✓</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderAuctionModal() {
+    const s = engine.state;
+    const auc = s?.pendingAuction;
+    if (!auc) return '';
+    const viewer = s.players[0]; // Human host / Player 1
+    const selLot = auc.lots.find(l => l.id === this.auctionDraftLotId) || auc.lots[0];
+    const bidAmt = Math.min(viewer.cash, Math.max(selLot ? selLot.reserve : 0, Number(this.auctionDraftBid) || (selLot ? selLot.reserve : 0)));
+    const canAffordSel = selLot && viewer.cash >= selLot.reserve;
+
+    return `
+      <div class="fixed inset-0 z-[65] bg-black/82 flex items-end sm:items-center justify-center p-3">
+        <div class="modal-settings ledger-paper w-full max-w-[445px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-[#C59B43] shadow-2xl animate-pop-in space-y-2.5">
+          <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
+            <div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-[#9A6E1C]">Pre-Market Sealed Bid · Period ${auc.period}</div>
+              <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">🔨 Mystery Lot Auction</h3>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg bg-[#194737] text-[#FFE58F] font-mono-num text-[10px] font-extrabold">💵 ${formatINR(viewer.cash, true)}</span>
+          </div>
+
+          ${!auc.resolved ? `
+            <div class="text-[10.5px] text-stone-700 leading-snug">
+              Pick <b>1 Mystery Lot</b> to submit a blind bid against rivals (or Skip to keep cash). Each lot includes shares + <b>1 Hidden Price Card</b> + <b>1 Mystery Wild</b>!
+            </div>
+
+            <div class="space-y-1.5">
+              ${auc.lots.map(lot => {
+                const isSel = selLot && selLot.id === lot.id;
+                const afford = viewer.cash >= lot.reserve;
+                return `
+                  <button type="button" onclick="UI.selectAuctionLot('${lot.id}')" class="w-full p-2.5 rounded-xl border-2 text-left transition-all ${isSel ? 'bg-[#194737] text-white border-[#C59B43] shadow-md' : afford ? 'bg-white/90 text-[#1C1917] border-stone-900/15' : 'bg-stone-200/70 text-stone-500 border-stone-900/10 opacity-70'}">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${lot.color}"></span>
+                        <span class="text-xs font-extrabold truncate">${lot.label}: ${formatShares(lot.qty)} ${lot.companyName}</span>
+                      </div>
+                      <span class="font-mono-num text-[10px] font-extrabold shrink-0 ${isSel ? 'text-[#FFE58F]' : 'text-[#194737]'}">Min ${formatINR(lot.reserve, true)}</span>
+                    </div>
+                    <div class="flex items-center justify-between text-[9.5px] mt-1 ${isSel ? 'text-emerald-100/90' : 'text-stone-600'}">
+                      <span>Mkt Value ${formatINR(lot.mktVal, true)} (@ ₹${lot.price})</span>
+                      <span class="font-bold">🃏 +1 Price · ⚡ +1 Wild</span>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            ${selLot && canAffordSel ? `
+              <div class="p-2.5 rounded-xl bg-stone-900/8 border border-stone-900/15 space-y-2">
+                <div class="flex items-center justify-between text-xs font-mono-num">
+                  <span class="font-extrabold text-[#1C1917]">Your Sealed Bid (${selLot.label}):</span>
+                  <span class="text-base font-extrabold text-[#194737]">${formatINR(bidAmt)}</span>
+                </div>
+                <div class="grid grid-cols-4 gap-1">
+                  <button type="button" onclick="UI.nudgeAuctionBid(-25000)" class="py-1.5 rounded-lg bg-rose-700/12 border border-rose-800/25 text-rose-950 font-mono-num text-[10px] font-extrabold">−25K</button>
+                  <button type="button" onclick="UI.nudgeAuctionBid(-10000)" class="py-1.5 rounded-lg bg-rose-700/12 border border-rose-800/25 text-rose-950 font-mono-num text-[10px] font-extrabold">−10K</button>
+                  <button type="button" onclick="UI.nudgeAuctionBid(10000)" class="py-1.5 rounded-lg bg-emerald-700/12 border border-emerald-800/25 text-emerald-950 font-mono-num text-[10px] font-extrabold">+10K</button>
+                  <button type="button" onclick="UI.nudgeAuctionBid(25000)" class="py-1.5 rounded-lg bg-emerald-700/12 border border-emerald-800/25 text-emerald-950 font-mono-num text-[10px] font-extrabold">+25K</button>
+                </div>
+              </div>
+            ` : `<div class="p-2 rounded-lg bg-amber-100 text-[10px] font-bold text-amber-950">Not enough liquid cash for this lot’s reserve bid — tap Skip Auction below.</div>`}
+
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <button type="button" onclick="UI.submitAuctionBid(true)" class="py-2.5 rounded-xl bg-stone-900/12 text-stone-800 font-extrabold text-xs">Skip Auction</button>
+              <button type="button" onclick="UI.submitAuctionBid(false)" ${!canAffordSel ? 'disabled' : ''} class="btn-brass py-2.5 rounded-xl font-extrabold text-xs uppercase disabled:opacity-40">🔨 Lock Bid</button>
+            </div>
+          ` : `
+            <div class="space-y-1.5">
+              ${(auc.results || []).map(r => {
+                const youWon = r.winnerIdx === 0;
+                const wDef = r.hiddenWildCard ? TRUMP_DEFS[r.hiddenWildCard.trumpId] : null;
+                return `
+                  <div class="p-2.5 rounded-xl border ${youWon ? 'bg-emerald-50 border-emerald-500' : 'bg-white/90 border-stone-900/15'} space-y-1">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-extrabold text-[#1C1917]">${r.label}: ${formatShares(r.qty)} ${r.companyName}</span>
+                      <span class="font-mono-num font-extrabold ${r.winnerIdx !== null ? 'text-[#194737]' : 'text-stone-400'}">${r.winnerIdx !== null ? formatINR(r.amount, true) : 'Unsold'}</span>
+                    </div>
+                    <div class="text-[10.5px] font-bold ${youWon ? 'text-emerald-900' : 'text-stone-600'}">
+                      ${r.winnerIdx !== null ? `Winner: ${r.winnerIcon} ${r.winnerName}${youWon ? ' (YOU!)' : ''}` : 'No qualifying bids — returned to Bank.'}
+                    </div>
+                    ${youWon && r.hiddenPriceCard ? `
+                      <div class="text-[10px] font-mono-num font-extrabold text-[#9A6E1C] bg-amber-100/80 px-2 py-1 rounded-lg">
+                        🎁 Unlocked: ${r.companyName} ${r.hiddenPriceCard.delta > 0 ? '+' : ''}₹${r.hiddenPriceCard.delta} + ${wDef ? `${wDef.icon} ${wDef.title}` : 'Wild Card'}
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <button type="button" onclick="UI.closeAuctionAndStartFloor()" class="btn-brass w-full py-2.5 rounded-xl font-extrabold text-xs uppercase shadow-lg">▶ Open Trading Floor →</button>
+          `}
         </div>
       </div>
     `;
@@ -6444,14 +6625,14 @@ const UI = {
         goldEnabled: false, niftyEnabled: false, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
         macroEnabled: false, marginEnabled: false, flashNewsEnabled: false, blindClosingBell: false,
         endlessMode: false, wildPackEnabled: false, regimesEnabled: false, slippageEnabled: false,
-        contagionEnabled: false, realTaxEnabled: false, volatilityMult: 1.0
+        contagionEnabled: false, realTaxEnabled: false, auctionsEnabled: false, rumorsEnabled: false, maBuyoutsEnabled: false, volatilityMult: 1.0
       });
     } else if (presetId === 'pro') {
       Object.assign(s, {
         goldEnabled: true, niftyEnabled: true, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
         macroEnabled: true, marginEnabled: true, flashNewsEnabled: false, blindClosingBell: false,
         endlessMode: false, wildPackEnabled: true, regimesEnabled: false, slippageEnabled: false,
-        contagionEnabled: false, realTaxEnabled: false
+        contagionEnabled: false, realTaxEnabled: false, auctionsEnabled: false, rumorsEnabled: false, maBuyoutsEnabled: false
       });
     } else if (presetId === 'wild') {
       Object.assign(s, {
@@ -6463,7 +6644,7 @@ const UI = {
         goldEnabled: true, niftyEnabled: true, sectorSynergyEnabled: true, chairmanPowerEnabled: true,
         macroEnabled: true, marginEnabled: true, flashNewsEnabled: true, blindClosingBell: true,
         endlessMode: false, wildPackEnabled: true, regimesEnabled: true, slippageEnabled: true,
-        contagionEnabled: true, realTaxEnabled: true
+        contagionEnabled: true, realTaxEnabled: true, auctionsEnabled: true, rumorsEnabled: true, maBuyoutsEnabled: true
       });
     }
     StorageManager.saveSetupPrefs(s);
@@ -6482,6 +6663,53 @@ const UI = {
   closePersonaModal() { this.personaModalOpen = false; this.rankLockNotice = ''; this.render(); },
   openRulesModal() { this.rulesModalOpen = true; this.rankLockNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeRulesModal() { this.rulesModalOpen = false; this.rankLockNotice = ''; this.render(); },
+  _initAuctionDraft() {
+    const auc = engine.state?.pendingAuction;
+    if (!auc || !Array.isArray(auc.lots) || auc.lots.length === 0) return;
+    const first = auc.lots[0];
+    this.auctionDraftLotId = first.id;
+    this.auctionDraftBid = first.reserve;
+  },
+  selectAuctionLot(lotId) {
+    const auc = engine.state?.pendingAuction;
+    const lot = auc?.lots?.find(l => l.id === lotId);
+    if (!lot) return;
+    this.auctionDraftLotId = lot.id;
+    this.auctionDraftBid = lot.reserve;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  nudgeAuctionBid(delta) {
+    const auc = engine.state?.pendingAuction;
+    const lot = auc?.lots?.find(l => l.id === this.auctionDraftLotId) || auc?.lots?.[0];
+    const viewer = engine.state?.players?.[0];
+    if (!lot || !viewer) return;
+    const next = Math.min(Math.floor(viewer.cash / 5000) * 5000, Math.max(lot.reserve, (Number(this.auctionDraftBid) || lot.reserve) + delta));
+    this.auctionDraftBid = next;
+    SoundFX.playCardFlick(); Haptics.tap();
+    this.render();
+  },
+  submitAuctionBid(skip = false) {
+    const auc = engine.state?.pendingAuction;
+    if (!auc || auc.resolved) return;
+    const humanBids = {};
+    if (!skip && this.auctionDraftLotId) {
+      humanBids[0] = { lotId: this.auctionDraftLotId, amount: Number(this.auctionDraftBid) || 0 };
+    }
+    const res = engine.dispatch({ type: 'RESOLVE_AUCTION', humanBids });
+    if (res && res.ok) {
+      if (res.events) this.handleDispatchEvents(res.events);
+      SoundFX.playGavel(); Haptics.chairman();
+      StorageManager.saveActive({ phase: 'trading' });
+    }
+    this.render();
+  },
+  closeAuctionAndStartFloor() {
+    if (engine.state) engine.state.pendingAuction = null;
+    StorageManager.saveActive({ phase: 'trading' });
+    SoundFX.playBell(); Haptics.tap();
+    this.runTurnLoop();
+  },
   openWildDeckModal() { this.wildDeckModalOpen = true; this.wildLimitNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
   closeWildDeckModal() { this.wildDeckModalOpen = false; this.render(); },
   openHousePresetsModal() { this.housePresetsModalOpen = true; this.presetNotice = ''; SoundFX.playCardFlick(); Haptics.tap(); this.render(); },
@@ -7776,6 +8004,7 @@ const UI = {
     SoundFX.playBell(); Haptics.trade();
     if (targetPhase === 'showdown') this.startShowdown();
     else if (targetPhase === 'gazette' && this.gazette) { this.phase = 'gazette'; this.render(); }
+    else if (engine.state?.pendingAuction && !engine.state.pendingAuction.resolved) { this._initAuctionDraft(); this.render(); }
     else this.runTurnLoop();
   },
   returnToLobbyFromRecap() { Playback.cancelAll(); this.recapOpen = false; this.screen = 'setup'; SoundFX.playCardFlick(); this.render(); },

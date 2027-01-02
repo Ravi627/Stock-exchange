@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.10b PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.11 PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -266,6 +266,14 @@ function getMacroNiftyPct(macro) {
   if (macro.target === 'gold_only') return -5;
   return 0;
 }
+
+const RUMOR_TEMPLATES = [
+  { bullTitle: 'Blockbuster Q4 Earnings Leak',   bearTitle: 'Auditor Resignation & SEBI Probe' },
+  { bullTitle: 'Mega Export Order Confirmed',    bearTitle: 'Promoter Pledge Margin Default' },
+  { bullTitle: 'Global Sovereign Fund Buy-In',   bearTitle: 'GST Raid & Revenue Restatement' },
+  { bullTitle: 'Breakthrough Patent Approval',   bearTitle: 'Regulatory Ban & Whistleblower' }
+];
+
 
 
 const SCENARIO_PRESETS = {
@@ -940,6 +948,9 @@ class GameEngine {
       slippageEnabled = false,
       contagionEnabled = false,
       realTaxEnabled = false,
+      auctionsEnabled = false,
+      rumorsEnabled = false,
+      maBuyoutsEnabled = false,
       archetypeId = 'classic',
       ascensionLevel = 0,
       mandatesEnabled = true,
@@ -1143,6 +1154,9 @@ class GameEngine {
         slippageEnabled: effSlippage,
         contagionEnabled: effContagion,
         realTaxEnabled: effRealTax,
+        auctionsEnabled: !!auctionsEnabled,
+        rumorsEnabled: !!rumorsEnabled,
+        maBuyoutsEnabled: !!maBuyoutsEnabled,
         archetypeId: BROKER_ARCHETYPE_MAP[archetypeId] ? archetypeId : 'classic',
         ascensionLevel: ascLvl,
         mandatesEnabled: !!mandatesEnabled,
@@ -1178,6 +1192,10 @@ class GameEngine {
       lastContagionEvents: [],
       lastCapitalCalls: [],
       lastWealthTaxNotes: [],
+      lastMaBuyouts: [],
+      activeRumors: {},
+      pendingAuction: null,
+      lastAuctionSummary: null,
       actionLog: [],
       companies,
       players,
@@ -1713,6 +1731,9 @@ class GameEngine {
         s.lastContagionEvents = [];
         s.lastCapitalCalls = [];
         s.lastWealthTaxNotes = [];
+        s.lastMaBuyouts = [];
+        s.activeRumors = {};
+        s.pendingAuction = null;
         s.currentFlashNews = null;
         s.periodFlow = {};
         s.periodNetFlow = {};
@@ -1777,6 +1798,26 @@ class GameEngine {
         });
         s.spareDeck = deck.slice(0, 12);
 
+        // v5.11 Hot Rumors & Auditor Shocks (1 on 6-stock, 2 on 8-stock; 50/50 +₹20 vs -₹30)
+        if (s.config.rumorsEnabled) {
+          const rumorCount = s.activeCompanyIds.length >= 8 ? 2 : 1;
+          const shuffledCids = seededShuffle([...s.activeCompanyIds], () => this.nextRandom());
+          shuffledCids.slice(0, rumorCount).forEach((cid, rIdx) => {
+            const tmpl = RUMOR_TEMPLATES[(periodNum + rIdx + Math.floor(this.nextRandom() * RUMOR_TEMPLATES.length)) % RUMOR_TEMPLATES.length];
+            const isBull = this.nextRandom() >= 0.5;
+            s.activeRumors[cid] = {
+              companyId: cid,
+              companyName: s.companies[cid].name,
+              isBull,
+              delta: isBull ? 20 : -30,
+              outcomeTitle: isBull ? tmpl.bullTitle : tmpl.bearTitle,
+              whisper: `${tmpl.bullTitle} vs. ${tmpl.bearTitle}`,
+              verifiedBy: []
+            };
+          });
+        }
+
+        // Tape Reader archetype: auto-peek 1 rival card + auto-verify 1 Hot Rumor!
         s.players.forEach(p => {
           if (p.archetypeId === 'tape_reader') {
             const rivals = s.players.filter(r => r.idx !== p.idx);
@@ -1787,8 +1828,50 @@ class GameEngine {
                 p.vault.intel.push({ targetName: rv.name, targetIcon: rv.icon, cards: [bestC] });
               }
             }
+            const rumIds = Object.keys(s.activeRumors || {});
+            if (rumIds.length > 0) {
+              const rPick = s.activeRumors[rumIds[0]];
+              if (rPick && !rPick.verifiedBy.includes(p.idx)) rPick.verifiedBy.push(p.idx);
+            }
           }
         });
+
+        // v5.11 Pre-Market Mystery Lot Auction before Period 1 and Period 6
+        if (s.config.auctionsEnabled && (periodNum === 1 || periodNum === 6)) {
+          const lotCids = seededShuffle([...s.activeCompanyIds], () => this.nextRandom()).slice(0, 3);
+          const baseLotQty = s.config.poolMode === 'mega' ? 60000 : s.config.poolMode === 'deep' ? 40000 : 25000;
+          const wildPool = (s.config.wildPackEnabled && Array.isArray(s.config.enabledWilds) && s.config.enabledWilds.length > 0)
+            ? s.config.enabledWilds
+            : CLASSIC_IDS;
+          const lots = lotCids.map((cid, idx) => {
+            const comp = s.companies[cid];
+            const maxAffordableByCash = Math.max(10000, Math.floor((s.config.startingCash * 0.45) / Math.max(10, comp.price) / 5000) * 5000);
+            const qty = Math.min(baseLotQty, comp.availableShares, maxAffordableByCash);
+            const mktVal = qty * comp.price;
+            const reserve = Math.max(25000, Math.round((mktVal * 0.65) / 5000) * 5000);
+            const pSign = this.nextRandom() >= 0.45 ? 1 : -1;
+            const pMag = this.nextRandom() >= 0.5 ? 20 : 15;
+            const hiddenPriceCard = { uid: `auc_p_${periodNum}_${idx}`, type: 'price', companyId: cid, delta: pSign * pMag };
+            const wId = wildPool[Math.floor(this.nextRandom() * wildPool.length)] || 'LOAN_MATURED';
+            const hiddenWildCard = { uid: `auc_w_${periodNum}_${idx}`, type: 'trump', trumpId: wId };
+            return {
+              id: `LOT_${idx + 1}`,
+              label: `Lot ${String.fromCharCode(65 + idx)}`,
+              companyId: cid,
+              companyName: comp.name,
+              color: comp.color,
+              price: comp.price,
+              qty,
+              mktVal,
+              reserve,
+              hiddenPriceCard,
+              hiddenWildCard
+            };
+          }).filter(l => l.qty >= 10000);
+          if (lots.length > 0) {
+            s.pendingAuction = { period: periodNum, resolved: false, lots, results: [] };
+          }
+        }
 
         // Draw public Macro Market Headline if toggle is ON
         if (s.config.macroEnabled) {
@@ -2205,9 +2288,17 @@ class GameEngine {
           const shuffled = seededShuffle(target.hand, () => this.nextRandom());
           const revealed = shuffled.slice(0, Math.min(2, shuffled.length));
           p.vault.intel.push({ targetName: target.name, targetIcon: target.icon, cards: revealed });
-          intelReveal = { targetName: target.name, targetIcon: target.icon, cards: revealed };
-          msg = `${p.icon} ${p.name} used INSIDER PEEK on ${target.icon} ${target.name} — secretly inspected ${revealed.length} cards!`;
-          fx = { type: 'windfall', companyId: null, color: '#9333EA', badge: `👁️ PEEK`, fly: `👁️ INTEL` };
+          // v5.11: Insider Peek also verifies 1 unverified Hot Rumor!
+          let verifiedRumor = null;
+          const unverified = Object.values(s.activeRumors || {}).find(r => r && !r.verifiedBy.includes(p.idx));
+          if (unverified) {
+            unverified.verifiedBy.push(p.idx);
+            verifiedRumor = { companyId: unverified.companyId, companyName: unverified.companyName, delta: unverified.delta, outcomeTitle: unverified.outcomeTitle, isBull: unverified.isBull };
+          }
+          intelReveal = { targetName: target.name, targetIcon: target.icon, cards: revealed, verifiedRumor };
+          const rumTag = verifiedRumor ? ` + verified 🔥 ${verifiedRumor.companyName} rumor!` : '';
+          msg = `${p.icon} ${p.name} used INSIDER PEEK on ${target.icon} ${target.name} — secretly inspected ${revealed.length} cards${rumTag}`;
+          fx = { type: 'windfall', companyId: null, color: '#9333EA', badge: verifiedRumor ? `👁️ PEEK+RUMOR` : `👁️ PEEK`, fly: `👁️ INTEL` };
         }
         else if (tid === 'SHORT_SELL') {
           const comp = s.companies[action.companyId];
@@ -2568,6 +2659,83 @@ class GameEngine {
         return { ok: true, msg, tone: 'brass', fx, events };
       }
 
+      case 'RESOLVE_AUCTION': {
+        const auc = s.pendingAuction;
+        if (!auc || auc.resolved) return { ok: false };
+        const humanBids = action.humanBids || {}; // { [playerIdx]: { lotId, amount } }
+        const allBidsByLot = {};
+        auc.lots.forEach(l => { allBidsByLot[l.id] = []; });
+
+        // Register human bids
+        Object.entries(humanBids).forEach(([pIdxStr, bid]) => {
+          const pIdx = Number(pIdxStr);
+          const pl = s.players[pIdx];
+          if (!pl || !bid || !bid.lotId) return;
+          const lot = auc.lots.find(l => l.id === bid.lotId);
+          const amt = Math.floor((Number(bid.amount) || 0) / 5000) * 5000;
+          if (lot && amt >= lot.reserve && amt <= pl.cash) {
+            allBidsByLot[lot.id].push({ playerIdx: pIdx, amount: amt });
+          }
+        });
+
+        // Generate smart AI sealed bids (each AI bids on at most 1 lot)
+        s.players.forEach(ai => {
+          if (!ai.isAI) return;
+          const affordableLots = auc.lots.filter(l => ai.cash >= l.reserve + 25000);
+          if (affordableLots.length === 0) return;
+          if (this.nextRandom() < 0.22) return; // Some bots pass to stay liquid
+          const pick = affordableLots[Math.floor(this.nextRandom() * affordableLots.length)];
+          const agg = (ai.aiDifficulty === 'dalalgod' || ai.aiDifficulty === 'syndicate') ? 1.15 : ai.aiDifficulty === 'casual' ? 0.90 : 1.02;
+          const targetVal = pick.mktVal * (0.78 + this.nextRandom() * 0.34) * agg;
+          const maxCap = Math.floor((ai.cash * 0.55) / 5000) * 5000;
+          const bidAmt = Math.min(maxCap, Math.max(pick.reserve, Math.round(targetVal / 5000) * 5000));
+          if (bidAmt >= pick.reserve && bidAmt <= ai.cash) {
+            allBidsByLot[pick.id].push({ playerIdx: ai.idx, amount: bidAmt });
+          }
+        });
+
+        const results = [];
+        auc.lots.forEach(lot => {
+          const bids = (allBidsByLot[lot.id] || []).sort((a, b) => (b.amount - a.amount) || (a.playerIdx - b.playerIdx));
+          const winBid = bids.find(b => s.players[b.playerIdx].cash >= b.amount) || null;
+          if (!winBid) {
+            results.push({ lotId: lot.id, label: lot.label, companyName: lot.companyName, qty: lot.qty, winnerIdx: null, winnerName: 'Unsold', winnerIcon: '🏛️', amount: 0 });
+            return;
+          }
+          const winner = s.players[winBid.playerIdx];
+          const comp = s.companies[lot.companyId];
+          const qty = Math.min(lot.qty, comp.availableShares);
+          winner.cash -= winBid.amount;
+          winner.positions[comp.id].shares += qty;
+          winner.positions[comp.id].totalCost += winBid.amount;
+          comp.availableShares -= qty;
+          winner.hand.push(lot.hiddenPriceCard, lot.hiddenWildCard);
+          const gov = this.updateGovernance(comp.id, winner.idx);
+          if (gov.chairmanChanged) {
+            events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
+          }
+          this.logTape(winner, `Won ${lot.label}: ${formatShares(qty)} ${comp.id} + 2 Mystery Cards (${formatINR(winBid.amount, true)})`, 'brass');
+          results.push({
+            lotId: lot.id,
+            label: lot.label,
+            companyId: comp.id,
+            companyName: comp.name,
+            qty,
+            winnerIdx: winner.idx,
+            winnerName: winner.name,
+            winnerIcon: winner.icon,
+            amount: winBid.amount,
+            hiddenPriceCard: lot.hiddenPriceCard,
+            hiddenWildCard: lot.hiddenWildCard
+          });
+        });
+
+        auc.resolved = true;
+        auc.results = results;
+        s.lastAuctionSummary = { period: auc.period, results };
+        return { ok: true, results, events };
+      }
+
       case 'SETTLE_POST_ROUND': {
         const stockResults = Array.isArray(action.stockResults) ? action.stockResults : [];
         const contagionEvents = [];
@@ -2647,10 +2815,104 @@ class GameEngine {
           });
         }
 
+        // 4. v5.11 Forced M&A Buyouts (Distressed Small-Cap <= ₹20 acquired by thriving >= ₹120 peer -> ₹25/sh + Top-2 Takeover Bonus + Fresh IPO!)
+        const maBuyouts = [];
+        if (s.config.maBuyoutsEnabled) {
+          const distressed = s.activeCompanyIds.filter(cid => {
+            const c = s.companies[cid];
+            return c && c.tier === 'small' && !c.bankruptThisRound && !c.suspended && c.price > 0 && c.price <= 20;
+          });
+          distressed.forEach(cid => {
+            const target = s.companies[cid];
+            if (!target) return;
+            const acquirerId = s.activeCompanyIds.find(aid => {
+              const a = s.companies[aid];
+              return aid !== cid && a && !a.bankruptThisRound && a.sector === target.sector && a.price >= 120;
+            }) || s.activeCompanyIds.find(aid => {
+              const a = s.companies[aid];
+              return aid !== cid && a && !a.bankruptThisRound && a.tier === 'blue' && a.price >= 140;
+            });
+            if (!acquirerId) return;
+            const acquirer = s.companies[acquirerId];
+            const buyoutPrice = 25;
+
+            // Rank top shareholders before payout for Takeover Bonus (+₹1.5L for #1, +₹75K for #2, min 10K shares)
+            const holders = s.players
+              .map(pl => ({ pl, shares: pl.positions[cid]?.shares || 0 }))
+              .filter(h => h.shares > 0)
+              .sort((a, b) => b.shares - a.shares);
+
+            const bonusWinners = [];
+            holders.forEach((h, rankIdx) => {
+              const pos = h.pl.positions[cid];
+              const payout = h.shares * buyoutPrice;
+              const bonus = (rankIdx === 0 && h.shares >= 10000) ? 150000 : (rankIdx === 1 && h.shares >= 10000) ? 75000 : 0;
+              h.pl.cash += payout + bonus;
+              pos.realizedPnL += (payout + bonus) - pos.totalCost;
+              pos.shares = 0;
+              pos.totalCost = 0;
+              if (bonus > 0) bonusWinners.push(`${h.pl.icon} ${h.pl.name} (+${formatINR(bonus, true)})`);
+            });
+
+            // Replace acquired ticker with a Fresh IPO from the 30-stock bench
+            const usedSet = new Set([...s.activeCompanyIds, ...(s.delistedIds || [])]);
+            const bench = COMPANY_ROSTER.filter(c => !usedSet.has(c.id));
+            let freshIpoName = null;
+            let freshIpoPrice = 30;
+            if (bench.length > 0) {
+              const pick = bench[Math.floor(this.nextRandom() * bench.length)];
+              freshIpoPrice = Math.max(25, Math.min(40, Math.round(pick.startPrice / 5) * 5));
+              const slotIdx = s.activeCompanyIds.indexOf(cid);
+              if (slotIdx >= 0) {
+                if (!Array.isArray(s.delistedIds)) s.delistedIds = [];
+                s.delistedIds.push(cid);
+                s.activeCompanyIds[slotIdx] = pick.id;
+                s.companies[pick.id] = {
+                  ...pick,
+                  color: target.color,
+                  glyph: target.glyph,
+                  maxShares: target.maxShares,
+                  price: freshIpoPrice,
+                  openPrice: freshIpoPrice,
+                  availableShares: target.maxShares,
+                  suspended: false,
+                  circuitBreaker: false,
+                  chairmanIdx: null,
+                  hungBoard: false,
+                  chairmanPowerUsed: false,
+                  bankruptcyCount: 0,
+                  bankruptThisRound: false,
+                  debtFloor: 0
+                };
+                s.players.forEach(pl => {
+                  if (!pl.positions[pick.id]) pl.positions[pick.id] = { shares: 0, totalCost: 0, realizedPnL: 0 };
+                });
+                if (!s.priceHistory[0]) s.priceHistory[0] = {};
+                s.priceHistory[0][pick.id] = freshIpoPrice;
+                freshIpoName = pick.name;
+              }
+            } else {
+              target.availableShares = target.maxShares;
+              target.chairmanIdx = null;
+              target.hungBoard = false;
+              target.price = 25;
+            }
+            maBuyouts.push({
+              targetName: target.name,
+              acquirerName: acquirer.name,
+              buyoutPrice,
+              bonusWinners,
+              freshIpoName,
+              freshIpoPrice
+            });
+          });
+        }
+
         s.lastContagionEvents = contagionEvents;
         s.lastCapitalCalls = capitalCalls;
         s.lastWealthTaxNotes = wealthTaxNotes;
-        return { ok: true, contagionEvents, capitalCalls, wealthTaxNotes, events };
+        s.lastMaBuyouts = maBuyouts;
+        return { ok: true, contagionEvents, capitalCalls, wealthTaxNotes, maBuyouts, events };
       }
 
       case 'SETTLE_NIFTY': {
@@ -2743,7 +3005,9 @@ class GameEngine {
 
         const macroDelta = s.config.macroEnabled ? getMacroDeltaForStock(s.currentMacro, comp) : 0;
         const flashDelta = (s.currentFlashNews && s.currentFlashNews.companyId === comp.id) ? s.currentFlashNews.delta : 0;
-        let netDelta = action.netDelta + macroDelta + flashDelta;
+        const rumorObj = (s.config.rumorsEnabled && s.activeRumors && s.activeRumors[comp.id]) ? s.activeRumors[comp.id] : null;
+        const rumorDelta = rumorObj ? rumorObj.delta : 0;
+        let netDelta = action.netDelta + macroDelta + flashDelta + rumorDelta;
         let capped = false;
         if (comp.circuitBreaker && Math.abs(netDelta) > 15) {
           netDelta = Math.max(-15, Math.min(15, netDelta));
@@ -2886,7 +3150,9 @@ class GameEngine {
           debentureClaimsCreated,
           result: {
             id: comp.id, name: comp.name, open: comp.openPrice, close: comp.price,
-            delta: netDelta, macroDelta, suspended: false, capped, insolvent, shortNotes, delistedIpo
+            delta: netDelta, macroDelta, rumorDelta,
+            rumorNote: rumorObj ? `${rumorObj.isBull ? '🚀' : '🚨'} ${rumorObj.outcomeTitle} (${rumorDelta > 0 ? '+' : ''}₹${rumorDelta})` : '',
+            suspended: false, capped, insolvent, shortNotes, delistedIpo
           }
         };
       }
@@ -3235,6 +3501,10 @@ class GameEngine {
     const bullets = [];
     if (hero && hero.delta > 0) bullets.push(`🏆 Top Mover: ${hero.p.icon} ${hero.p.name} surged +${formatINR(hero.delta, true)}`);
     if (victim && victim.delta < 0 && victim.p.idx !== hero?.p.idx) bullets.push(`📉 Hardest Hit: ${victim.p.icon} ${victim.p.name} bled ${formatINR(victim.delta, true)}`);
+    if (s.lastMaBuyouts && s.lastMaBuyouts.length > 0) {
+      const ma0 = s.lastMaBuyouts[0];
+      bullets.push(`🤝 Forced M&A: ${ma0.acquirerName} bought ${ma0.targetName} @ ₹${ma0.buyoutPrice}${ma0.freshIpoName ? ` → IPO: ${ma0.freshIpoName}` : ''}`);
+    }
     if (s.lastContagionEvents && s.lastContagionEvents.length > 0) {
       const c0 = s.lastContagionEvents[0];
       bullets.push(`🦠 Sector Contagion: ${c0.sourceName} triggered ${c0.delta > 0 ? '+' : ''}₹${c0.delta} across ${c0.sector}`);
