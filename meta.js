@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.11 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.11a PWA)
  * meta.js — Themes, StorageManager (Auto-Save, Hall of Fame, Records,
  *           Profile, Daily Market), Achievements, AI Quips,
  *           ShareCardBuilder & PWAManager
@@ -212,31 +212,49 @@ const ThemeManager = {
 };
 
 const CARD_RULEBOOK_META = {
-  RIGHTS_ISSUE:      { timing: 'Any Turn',      tip: 'Check Rival Holdings first — only pop when you own the biggest stack!' },
-  SHARE_SUSPENDED:   { timing: 'Turn 2–3',      tip: 'Freeze a stock when your hand holds heavy Bear cards on your biggest holding.' },
-  LOAN_MATURED:      { timing: 'Turn 1',        tip: 'Play on Turn 1 so you can deploy the extra ₹1L immediately into a surging stock.' },
-  CURRENCY_PLUS:     { timing: 'Cash-Heavy',    tip: 'Play BEFORE buying shares — it pays +10% of your current liquid cash pile.' },
-  CURRENCY_MINUS:    { timing: 'Turn 3',        tip: 'Target whoever is hoarding cash for a late-turn Chairman snipe.' },
-  DEBENTURE:         { timing: 'Vault (Any)',   tip: 'Vault early when playing risky ₹20–₹30 Small-Caps to insure against ₹0 bankruptcy.' },
-  OPTION_CONTRACT:   { timing: 'Vault (3 Rnd)', tip: 'Lock a cheap stock today to buy 25K later, OR lock a peak price to sell ALL if it crashes.' },
-  CIRCUIT_BREAKER:   { timing: 'Turn 2–3',      tip: 'Use defensively to survive a −₹40 crash, or offensively to cap a rival’s +₹45 rally.' },
-  STOCK_SPLIT:       { timing: 'Any Turn',      tip: 'Doubles everyone’s shares — instant shortcut to jump from 50K Director to 100K Chairman!' },
-  DIVIDEND_PAYOUT:   { timing: 'After Buying',  tip: 'Buy up shares first, then trigger Dividend when you out-own rivals on that ticker.' },
-  HOSTILE_BLOCK:     { timing: 'Turn 2–3',      tip: 'Steals up to 20K directly from the Chairman even if the Bank share pool is completely empty.' },
-  INSIDER_PEEK:      { timing: 'Turn 1–2',      tip: 'Peek the leader’s hand early so you can trade ahead of their hidden Bull or Bear bombs.' },
-  SHORT_SELL:        { timing: 'Turn 2–3',      tip: 'Best paired with Bear cards in your hand — auto-settles at Showdown for huge cash swings.' },
-  DOUBLE_ACTION:     { timing: 'Any Turn',      tip: 'Sell a dying stock and immediately buy a surging stock in one turn before rivals react.' },
-  PROXY_VOTE:        { timing: 'Turn 1–3',      tip: 'Cheap way to cancel a −₹25 card at Showdown without spending lakhs to buy 50K shares.' },
-  IPO_ALLOTMENT:     { timing: 'Late Game',     tip: 'Huge value when a ₹25 Small-Cap has rallied to ₹110 — grab 20K shares back at ₹25!' },
-  DARK_POOL:         { timing: 'Turn 1–2',      tip: 'Hide a massive 25K buy or dump from the Floor Tape so AI bots and rivals can’t copy you.' },
-  TENDER_BUYBACK:    { timing: 'Turn 2–3',      tip: 'Exit up to 20K shares at +25% premium right before a Bear Showdown wipes out the stock.' },
-  RUMOR_MILL:        { timing: 'Turn 1–2',      tip: 'Play when your hand is full of Bear cards to swap them directly onto the Net Worth leader.' },
-  STOP_LOSS:         { timing: 'Vault (3 Rnd)', tip: 'Put on your biggest volatile stock — if it drops ₹15+, you auto-exit at Opening Price!' },
-  PROMOTER_FREEZE:   { timing: 'Turn 2',        tip: 'Freeze a cash-rich rival right before Turn 3 so they can’t spend their stack or dump losers.' },
-  QIP_ANCHOR:        { timing: 'After Buying',  tip: 'Buy first, then pop QIP to instantly raise the stock +₹10 and starve rivals of Bank shares.' },
-  MERGER_SWAP:       { timing: 'Turn 1–2',      tip: 'Zero-cash rotation: leap straight out of a Bear stock into a Bull stock in a single move.' },
-  IT_RAID:           { timing: 'Mid–Late Game', tip: 'Save for later rounds when #1 has a huge Net Worth — 5% tax hits hardest near the finish.' },
-  DELISTING_SQUEEZE: { timing: 'Chairman Only', tip: 'Drain 10K shares from every rival right before a huge Bull Showdown to lock in a blowout.' }
+  // 7 Classic Base Trumps
+  RIGHTS_ISSUE:       { timing: 'Any Turn',      tip: 'Check Rival Holdings first — only pop when you own the biggest stack!' },
+  SHARE_SUSPENDED:    { timing: 'Turn 2–3',      tip: 'Freeze a stock when your hand holds heavy Bear cards on your biggest holding.' },
+  LOAN_MATURED:       { timing: 'Turn 1',        tip: 'Play on Turn 1 so you can deploy the extra ₹1L immediately into a surging stock.' },
+  CURRENCY_PLUS:      { timing: 'Cash-Heavy',    tip: 'Play BEFORE buying shares — it pays +10% of your current liquid cash pile.' },
+  CURRENCY_MINUS:     { timing: 'Turn 3',        tip: 'Target whoever is hoarding cash for a late-turn Chairman snipe (watch for Poison Pill!).' },
+  DEBENTURE:          { timing: 'Vault (Any)',   tip: 'Vault early when playing risky ₹20–₹30 Small-Caps to insure against ₹0 bankruptcy.' },
+  OPTION_CONTRACT:    { timing: 'Vault (3 Rnd)', tip: 'Lock a cheap stock today to buy 25K later, OR lock a peak price to sell ALL if it crashes.' },
+
+  // ⚔️ Sabotage & Raids (5)
+  HOSTILE_BLOCK:      { timing: 'Turn 2–3',      tip: 'Steals up to 20K directly from the Chairman even if the Bank share pool is empty.' },
+  IT_RAID:            { timing: 'Mid–Late Game', tip: 'Save for later rounds when #1 has a huge Net Worth — 5% tax hits hardest near the finish.' },
+  PROMOTER_FREEZE:    { timing: 'Turn 2',        tip: 'Freeze a cash-rich rival right before Turn 3 so they can’t spend their stack or dump losers.' },
+  SEBI_ASM_LOCK:      { timing: 'Turn 1–2',      tip: 'Lock a hot stock right after you buy in — blocks rivals from buying VP/Director/Chairman seats!' },
+  PLEDGE_INVOCATION:  { timing: 'Any Turn',      tip: 'Crush leveraged rivals by forcing ₹1L instant Margin debt repayment (or ₹40K collateral penalty).' },
+
+  // 🛡️ Defense & Veto (5)
+  CIRCUIT_BREAKER:    { timing: 'Turn 2–3',      tip: 'Use defensively to survive a −₹40 crash, or offensively to cap a rival’s +₹45 rally.' },
+  STOP_LOSS:          { timing: 'Vault (3 Rnd)', tip: 'Put on your biggest volatile stock — if it drops ₹15+, you auto-exit at Opening Price!' },
+  PROXY_VOTE:         { timing: 'Turn 1–3',      tip: 'Cheap way to cancel a −₹25 card at Showdown without spending lakhs on a boardroom seat.' },
+  POISON_PILL:        { timing: 'Vault (2 Rnd)', tip: 'Vault when leading #1 — bounces the next Freeze, Hostile Block, Pledge, or −10% back onto them!' },
+  GOLDEN_SHARE:       { timing: 'Turn 2–3',      tip: 'Turn a Director seat into full Chairman veto power for 1 period while blocking hostile share steals.' },
+
+  // ⚡ Execution & Tempo (5)
+  DOUBLE_ACTION:      { timing: 'Any Turn',      tip: 'Sell a dying stock and immediately buy a surging stock in one turn before rivals react.' },
+  DARK_POOL:          { timing: 'Turn 1–2',      tip: 'Hide a massive 25K buy or dump from the Floor Tape so AI bots and rivals can’t copy you.' },
+  TENDER_BUYBACK:     { timing: 'Turn 2–3',      tip: 'Exit up to 20K shares at +25% premium right before a Bear Showdown wipes out the stock.' },
+  COPYCAT_ORDER:      { timing: 'After Rival',   tip: 'Shadow a big rival buy at their exact execution price — skips any Intraday Slippage that followed!' },
+  OFS_DISCOUNT:       { timing: 'Early–Mid',     tip: 'Target high-price stocks with ≥40% Bank float left to grab 25K shares at a flat −15% discount.' },
+
+  // 📊 Corporate & Market (5)
+  STOCK_SPLIT:        { timing: 'Any Turn',      tip: 'Doubles everyone’s shares — instant shortcut to jump from Director to Chairman!' },
+  QIP_ANCHOR:         { timing: 'After Buying',  tip: 'Buy first, then pop QIP to instantly raise the stock +₹10 and starve rivals of Bank shares.' },
+  SHORT_SELL:         { timing: 'Turn 2–3',      tip: 'Best paired with Bear cards in your hand — auto-settles at Showdown for huge cash swings.' },
+  REVERSE_SPLIT:      { timing: 'Turn 2–3',      tip: 'Halves everyone’s share counts & doubles price — instantly strips rivals of VP/Dir/Chair seats!' },
+  SECTOR_ROTATION:    { timing: 'Any Turn',      tip: 'Own the cheap stock in a 2-stock sector? Pop Rotation to pull ₹10 from the rival leader onto yours!' },
+
+  // 🕵️ Intel & Mind Games (5)
+  INSIDER_PEEK:       { timing: 'Turn 1–2',      tip: 'Peek the leader’s hand early (and verify a Hot Rumor!) so you can trade ahead of their bombs.' },
+  RUMOR_MILL:         { timing: 'Turn 1–2',      tip: 'Play when your hand is full of Bear cards to swap them directly onto the Net Worth leader.' },
+  WHISTLEBLOWER_LEAK: { timing: 'Turn 1–2',      tip: 'Expose the #1 rival’s biggest secret card to the entire Floor Tape so everyone trades against them.' },
+  FAKE_ORDER_BLUFF:   { timing: 'Turn 1–2',      tip: 'Print a ghost 30K BUY on a stock you hold Bear cards for — bait bots into buying into your crash!' },
+  GREY_MARKET_SNIPE:  { timing: 'Turn 1',        tip: 'Dump a useless Bear card and snipe a hidden Bull or Trump card straight from the spare deck.' }
 };
 
 // ========================================================================
@@ -481,7 +499,7 @@ const StorageManager = {
     try {
       const safePhase = meta.phase || (UI.phase === 'showdown' ? 'showdown' : UI.phase === 'gazette' ? 'gazette' : 'trading');
       const envelope = {
-        version: '5.11',
+        version: '5.11a',
         savedAt: Date.now(),
         screen: 'play',
         phase: safePhase,
@@ -1316,7 +1334,7 @@ const StorageManager = {
     try {
       const payload = {
         type: 'SE_FULL_PROFILE_BACKUP',
-        version: '5.11',
+        version: '5.11a',
         exportedAt: Date.now(),
         data: {
           settings: this.loadSettings(),
@@ -1868,7 +1886,7 @@ const ShareCardBuilder = {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(247,242,231,0.75)';
     ctx.font = '700 22px "JetBrains Mono", monospace';
-    ctx.fillText(`${hostLabel}  ·  v5.11`, W / 2, H - 62);
+    ctx.fillText(`${hostLabel}  ·  v5.11a`, W / 2, H - 62);
 
     return canvas;
   },
@@ -1954,7 +1972,7 @@ const ShareCardBuilder = {
 // 7. PWAManager — SEAMLESS AUTO-UPDATE, INSTALL PROMPT & iOS GUIDE
 // ========================================================================
 const PWAManager = {
-  APP_VERSION: '5.11.0',
+  APP_VERSION: '5.11.1',
   deferredPrompt: null,
   isInstalled: false,
   isIOS: false,
@@ -2050,7 +2068,7 @@ const PWAManager = {
           await this.swReg.update().catch(() => {});
         }
       } else {
-        if (!silent) this.updateStatus = `✓ Up to date (v5.11)`;
+        if (!silent) this.updateStatus = `✓ Up to date (v5.11a)`;
       }
     } catch (e) {
       if (!silent) this.updateStatus = 'Offline — running from local cache.';

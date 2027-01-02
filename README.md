@@ -1,9 +1,13 @@
-# Dalal Street — Tabletop Edition (v5.11 PWA)
+# Dalal Street — Tabletop Edition (v5.11a PWA)
 
 Offline-ready, installable Progressive Web App inspired by the classic Indian Dalal Street stock market board game.
 
-## What's New in v5.11 (High-Stakes Tabletop Expansion — Complex Mode Only)
-- **🔨 Pre-Market Mystery Lot Auctions (`engine.js`, `ui.js`):** Before Period 1 and Period 6, the Bank puts 3 sealed mystery bundles (`Share Block + 1 Hidden Price Card + 1 Mystery Wild`) up for blind sealed-bid auction against AI bots. Overbid and start cash-starved; pass and risk handing a rival an instant VP/Director lead plus secret cards.
-- **🔥 Hot Rumors & Auditor Shocks (`engine.js`, `ui.js`):** 1–2 random stocks per period carry a 50/50 Hot Rumor (`+₹20` Blockbuster Quarter vs. `−₹30` Auditor Resignation / SEBI Probe at Showdown). Surfaced cleanly via the 28px **📡 Floor Intel** chip strip (zero extra Play banners) and verifiable by playing **🕵️ Insider Peek** or using the **👁️ Tape Reader** persona.
-- **🤝 Forced M&A Buyouts (`engine.js`, `ui.js`):** If a Small-Cap drops into distress (`≤₹20`, non-bankrupt) while a same-sector peer (`≥₹120`) or Blue-Chip (`≥₹140`) thrives, a Forced Buyout converts shares at `₹25/sh`, pays **`+₹1.5L` / `+₹75K`** Takeover Bonuses to the top 2 shareholders (min 10K shares), and launches a **Fresh IPO** from the 30-stock bench.
-- **Zero-Clutter Integration:** All 3 toggles live inside **🔥 Volatility & Risk Rules** (`11` switches total, included in the **`🔥 Chaos`** preset, cleanly hidden & excluded in **🎯 Simple Mode**) and are fully documented in the **📖 Rulebook → 🔥 Complex** tab.
+## What's New in v5.11a (5×5 Zero-Overlap Wild Card Overhaul — 25 Wilds + 7 Classics = 32 Cards)
+- **Retired 4 Redundant Wild Cards (Auto-Migrated):** Removed `Delisting Squeeze`, `Dividend Payout`, `IPO Allotment`, and `Merger Swap` (auto-migrating any saved preferences via `sanitizeWildIds()`).
+- **Added 11 Unique New Wild Cards Across 5 Clean Categories (5 Cards per Category):**
+  - **⚔️ Sabotage & Raids (5):** `Hostile Block Deal`, `IT / ED Raid`, `Promoter Freeze`, **`🚨 SEBI ASM Lock`** (blocks buys on 1 stock), **`🧲 Pledge Invocation`** (forces ₹1L debt call or ₹40K penalty).
+  - **🛡️ Defense & Veto (5):** `SEBI Circuit Breaker`, `Stop-Loss Order`, `Proxy Vote`, **`🧪 Poison Pill`** (2-rnd counter-trap that reflects hostile cards), **`🏛️ Golden Share`** (+1 Showdown veto tier & hostile block immunity).
+  - **⚡ Execution & Tempo (5):** `Double Action`, `Dark Pool Trade`, `Tender Buyback`, **`🪞 Copycat Order`** (mirrors last tape trade at original price, bypassing Slippage), **`🏷️ OFS Floor Discount`** (buy 25K @ −15% when Bank holds ≥40% float).
+  - **📊 Corporate & Market (5):** `Stock Split (2:1)`, `QIP / Anchor Buy`, `Short Sell Ticket`, **`📐 Reverse Split (1:2)`** (halves shares & doubles price, stripping rivals of boardroom seats), **`🔄 Sector Rotation`** (−₹10 top stock → +₹10 lowest peer in same sector).
+  - **🕵️ Intel & Mind Games (5):** `Insider Peek`, `Rumor Mill`, **`📢 Whistleblower Leak`** (exposes rival's biggest card + rumor to the Floor Tape), **`🎭 Fake Order Bluff`** (ghost 30K tape order), **`🔁 Grey Market Snipe`** (peek 3 spare-deck cards & swap 1).
+- **Categorized Wild Deck Picker & 32-Card Rulebook (`ui.js`, `meta.js`):** Grouped both the **⚡ Edit Wild Deck** modal and **📖 Rulebook → 🃏 32 Cards** tab into 5 color-coded categories, added **⚖️ Balanced** & **🕵️ Mind Games** presets, and upgraded **🎲 Random** to draft 1 card per category first.

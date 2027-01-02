@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.11 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.11a PWA)
  * ui.js — Complete Tabletop UI Controller (M1 + M2 + M3 + M4)
  **************************************************************************/
 
@@ -586,24 +586,35 @@ const UI = {
     const comp = s.companies[cid];
     const queue = [];
     const added = new Set();
+    const goldenHolders = new Set((s.goldenShares && s.goldenShares[cid]) ? s.goldenShares[cid] : []);
+    const effRoleOf = (pIdx) => {
+      const base = engine.getPlayerRole(pIdx, cid);
+      if (!goldenHolders.has(pIdx)) return base;
+      if (base === 'chairman' || base === 'director') return 'chairman';
+      if (base === 'vp') return 'director';
+      return 'vp';
+    };
     if (comp.chairmanIdx !== null) {
       queue.push({ playerIdx: comp.chairmanIdx, role: 'chairman' });
       added.add(comp.chairmanIdx);
     }
-    // Board of Directors (includes tied Hung Board leaders!)
     s.players.forEach(p => {
       if (added.has(p.idx)) return;
-      const role = engine.getPlayerRole(p.idx, cid);
-      if (role === 'director' && cards.some(card => card.playerIdx === p.idx)) {
+      if (effRoleOf(p.idx) === 'chairman') {
+        queue.push({ playerIdx: p.idx, role: 'chairman' });
+        added.add(p.idx);
+      }
+    });
+    s.players.forEach(p => {
+      if (added.has(p.idx)) return;
+      if (effRoleOf(p.idx) === 'director' && cards.some(card => card.playerIdx === p.idx)) {
         queue.push({ playerIdx: p.idx, role: 'director' });
         added.add(p.idx);
       }
     });
-    // Vice Presidents (Option B: 50% Half-Shield on 1 own card)
     s.players.forEach(p => {
       if (added.has(p.idx)) return;
-      const role = engine.getPlayerRole(p.idx, cid);
-      if (role === 'vp' && cards.some(card => card.playerIdx === p.idx)) {
+      if (effRoleOf(p.idx) === 'vp' && cards.some(card => card.playerIdx === p.idx)) {
         queue.push({ playerIdx: p.idx, role: 'vp' });
         added.add(p.idx);
       }
@@ -1497,7 +1508,8 @@ const UI = {
     const tradeIds = engine.getTradeableIds();
     const cols = tradeIds.length === 10 ? 'grid-cols-10' : tradeIds.length === 9 ? 'grid-cols-9' : tradeIds.length === 8 ? 'grid-cols-8' : tradeIds.length === 7 ? 'grid-cols-7' : 'grid-cols-6';
     const v = viewer.vault;
-    const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || (v.stopLosses && v.stopLosses.length > 0) || v.pendingClaims.length > 0 || v.intel.length > 0;
+    const hasGolden = Object.values(s.goldenShares || {}).some(arr => Array.isArray(arr) && arr.includes(viewer.idx));
+    const hasVault = v.debentures > 0 || v.options.length > 0 || v.shorts.length > 0 || (v.stopLosses && v.stopLosses.length > 0) || (v.poisonPills && v.poisonPills.length > 0) || hasGolden || v.pendingClaims.length > 0 || v.intel.length > 0;
 
     return `
       ${hasVault ? `
@@ -1521,6 +1533,16 @@ const UI = {
           ${(v.stopLosses || []).map(sl => `
             <span class="px-2 py-0.5 rounded-full bg-cyan-800/85 border border-cyan-300/50 text-cyan-100 text-[9px] font-bold">
               🛡️ Stop-Loss ${sl.companyId} (P${sl.expiresRound})
+            </span>
+          `).join('')}
+          ${(v.poisonPills || []).map(pp => `
+            <span class="px-2 py-0.5 rounded-full bg-sky-800/90 border border-sky-300/60 text-sky-100 text-[9px] font-bold">
+              🧪 Poison Pill (P${pp.expiresRound})
+            </span>
+          `).join('')}
+          ${Object.entries(s.goldenShares || {}).filter(([, arr]) => Array.isArray(arr) && arr.includes(viewer.idx)).map(([cid]) => `
+            <span class="px-2 py-0.5 rounded-full bg-amber-700/90 border border-[#FFE58F]/70 text-[#FFF3CE] text-[9px] font-bold">
+              🏛️ Golden ${cid} (+1 Tier)
             </span>
           `).join('')}
           ${v.intel.map(it => `
@@ -1740,7 +1762,7 @@ const UI = {
             <div>
               <h1 class="font-serif-heritage text-[24px] font-extrabold text-[#F7F2E7] leading-none">Dalal <span class="text-[#E2C070]">Street</span></h1>
               <div class="flex items-center gap-1.5 mt-0.5">
-                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.11 · ${s.selectedCompanies.length}-Stock</p>
+                <p class="text-[9.5px] text-[#F7F2E7]/65">v5.11a · ${s.selectedCompanies.length}-Stock</p>
                 <button type="button" onclick="UI.toggleExperienceMode()" class="px-1.5 py-0.2 rounded text-[8.5px] font-extrabold border ${this.experienceMode === 'simple' ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200' : 'bg-amber-950/80 border-[#E2C070]/60 text-[#FFE58F]'}" title="Switch between Simple Classic and Complex Pro Mode">${this.experienceMode === 'simple' ? '🎯 Simple' : '🔥 Complex'}</button>
               </div>
             </div>
@@ -2196,7 +2218,7 @@ const UI = {
     const tm = this.tradeModal;
     const comp = engine.state.companies[tm.companyId];
     const viewer = this.getViewer();
-    let maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    let maxBuy = (!isSpecialAsset(comp) && comp.asmLocked) ? 0 : Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
     while (maxBuy > 0 && (maxBuy * comp.price + engine.getTradeFee(maxBuy * comp.price)) > viewer.cash) maxBuy -= LOT_SIZE;
     const maxSell = viewer.positions[comp.id].shares;
     const maxQty = tm.mode === 'buy' ? maxBuy : maxSell;
@@ -2245,6 +2267,12 @@ const UI = {
             </div>
             <button onclick="UI.closeTradeModal()" class="w-7 h-7 rounded-full bg-stone-800/10 text-stone-800 font-bold shrink-0">✕</button>
           </div>
+
+          ${(!isSpecialAsset(comp) && comp.asmLocked) ? `
+            <div class="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-100 border border-rose-500/70 text-[10px] font-extrabold text-rose-950">
+              🚨 SEBI ASM LOCK — Further BUY orders suspended this period (Sells still allowed).
+            </div>
+          ` : ''}
 
           ${(!isSpecialAsset(comp) && comp.hungBoard) ? `
             <div class="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-100 border border-amber-500/70 text-[10px] font-extrabold text-amber-950">
@@ -2544,22 +2572,34 @@ const UI = {
     const card = viewer.hand.find(c => c.uid === this.trumpModal.cardUid);
     if (!card) return '';
     const t = TRUMP_DEFS[card.trumpId];
+    if (!t) return '';
     const isWild = t.category === 'wild';
+    const catMeta = isWild ? WILD_CATEGORY_MAP[t.group] : null;
+    const lastPub = s.lastPublicTrade;
+    const copyDisabled = t.id === 'COPYCAT_ORDER' && (!lastPub || !s.companies[lastPub.companyId] || (lastPub.type === 'BUY' && (s.companies[lastPub.companyId].asmLocked || viewer.cash < lastPub.price * LOT_SIZE)) || (lastPub.type === 'SELL' && (viewer.positions[lastPub.companyId]?.shares || 0) < LOT_SIZE));
 
     return `
       <div class="fixed inset-0 z-40 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) UI.closeTrumpModal()">
-        <div class="ledger-paper w-full max-w-[440px] rounded-t-3xl sm:rounded-2xl p-5 pl-8 border-t-4 ${isWild ? 'border-purple-600' : 'border-[#C59B43]'} animate-slide-up">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-extrabold uppercase tracking-widest ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${isWild ? '⚡ Dalal Street Wild Card' : '★ Classic Trump Card'}</span>
+        <div class="ledger-paper w-full max-w-[440px] max-h-[86dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-5 pl-8 border-t-4 ${isWild ? 'border-purple-600' : 'border-[#C59B43]'} animate-slide-up">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-extrabold uppercase tracking-widest ${isWild ? 'text-purple-800' : 'text-[#9A6E1C]'}">${catMeta ? `${catMeta.icon} ${catMeta.title}` : '★ Classic Trump Card'}</span>
             <button onclick="UI.closeTrumpModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold text-stone-800">✕</button>
           </div>
-          <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] mt-1">${t.title}</h3>
+          <h3 class="font-serif-heritage text-xl font-extrabold text-[#1C1917] mt-1">${t.icon} ${t.title}</h3>
           <p class="text-xs text-stone-700 mt-1 leading-relaxed">${t.desc}</p>
 
+          ${t.id === 'COPYCAT_ORDER' ? `
+            <div class="mt-2.5 p-2 rounded-xl bg-white/85 border border-stone-900/15 text-[10.5px] font-mono-num">
+              ${lastPub && s.companies[lastPub.companyId]
+                ? `Last Tape Trade: <b>${lastPub.type} ${formatShares(Math.min(25000, lastPub.qty))} ${s.companies[lastPub.companyId].name} @ ₹${lastPub.price}</b>`
+                : 'No public BUY/SELL on the Floor Tape yet this period.'}
+            </div>
+          ` : ''}
+
           ${t.targetType === 'none' ? `
-            <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}'})" ${!isMyTurn ? 'disabled' : ''}
+            <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}'})" ${(!isMyTurn || copyDisabled) ? 'disabled' : ''}
               class="btn-brass mt-4 w-full py-3 rounded-xl font-extrabold text-xs uppercase disabled:opacity-40">
-              ${isMyTurn ? `Play ${t.title}` : 'Wait for Your Turn'}
+              ${!isMyTurn ? 'Wait for Your Turn' : copyDisabled ? 'No Eligible Trade to Mirror' : `Play ${t.title}`}
             </button>
           ` : t.targetType === 'rival' ? `
             <div class="mt-3 space-y-1.5">
@@ -2569,9 +2609,85 @@ const UI = {
                   <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', targetPlayerIdx:${p.idx}})" ${!isMyTurn ? 'disabled' : ''}
                     class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-40">
                     <div class="text-xs font-extrabold">${p.icon} ${p.name}</div>
-                    <div class="text-[10px] font-mono-num text-stone-600">Cash: ${formatINR(p.cash, true)}</div>
+                    <div class="text-[10px] font-mono-num text-stone-600">${t.id === 'PLEDGE_INVOCATION' ? (p.loan > 0 ? `Debt: ${formatINR(p.loan, true)}` : `Cash: ${formatINR(p.cash, true)} (₹40K fine)`) : `Cash: ${formatINR(p.cash, true)}`}</div>
                   </button>
                 `).join('')}
+              </div>
+            </div>
+          ` : t.targetType === 'sector' ? `
+            <div class="mt-3 space-y-1.5">
+              <div class="text-[10px] uppercase font-bold text-stone-500">Select Active Sector (2+ Stocks)</div>
+              <div class="space-y-1.5">
+                ${(() => {
+                  const bySec = {};
+                  s.activeCompanyIds.forEach(cid => {
+                    const c = s.companies[cid];
+                    if (c && !c.suspended) {
+                      if (!bySec[c.sector]) bySec[c.sector] = [];
+                      bySec[c.sector].push(c);
+                    }
+                  });
+                  const valid = Object.entries(bySec).filter(([, arr]) => arr.length >= 2);
+                  if (valid.length === 0) return `<div class="text-xs text-stone-500 py-2">No active sector has 2+ stocks on this board.</div>`;
+                  return valid.map(([sec, arr]) => {
+                    const sorted = [...arr].sort((a, b) => b.price - a.price);
+                    const hi = sorted[0], lo = sorted[sorted.length - 1];
+                    return `
+                      <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', sector:'${sec}'})" ${!isMyTurn ? 'disabled' : ''}
+                        class="w-full p-2 rounded-xl border border-stone-900/20 bg-white/85 text-left disabled:opacity-40">
+                        <div class="text-xs font-extrabold text-[#1C1917]">${SECTOR_ICONS[sec] || '🏭'} ${sec}</div>
+                        <div class="text-[10px] font-mono-num text-stone-700 mt-0.5"><span class="text-rose-700">${hi.name} −₹10</span> → <span class="text-emerald-700">${lo.name} +₹10</span></div>
+                      </button>
+                    `;
+                  }).join('');
+                })()}
+              </div>
+            </div>
+          ` : t.targetType === 'fake_order' ? `
+            <div class="mt-3 space-y-2">
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="UI.setTrumpField('mode','buy')" class="py-1.5 rounded-lg text-xs font-extrabold ${(this.trumpModal.mode || 'buy') === 'buy' ? 'bg-[#194737] text-white' : 'bg-stone-900/10 text-stone-700'}">🎭 Fake 30K BUY</button>
+                <button onclick="UI.setTrumpField('mode','sell')" class="py-1.5 rounded-lg text-xs font-extrabold ${this.trumpModal.mode === 'sell' ? 'bg-[#B83A3A] text-white' : 'bg-stone-900/10 text-stone-700'}">🎭 Fake 30K SELL</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${s.activeCompanyIds.map(cid => {
+                  const comp = s.companies[cid];
+                  const mode = this.trumpModal.mode || 'buy';
+                  return `
+                    <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}', mode:'${mode}'})" ${!isMyTurn ? 'disabled' : ''}
+                      class="p-2 rounded-lg border border-stone-900/20 bg-white/85 text-left disabled:opacity-35">
+                      <div class="text-xs font-extrabold" style="color:${comp.color}">${comp.name}</div>
+                      <div class="text-[10px] font-mono-num text-stone-600">Broadcast 30K ${mode.toUpperCase()}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : t.targetType === 'grey_market' ? `
+            <div class="mt-3 space-y-2">
+              <div class="text-[10px] uppercase font-bold text-stone-500">1. Pick 1 Spare-Deck Card to Snipe:</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                ${(s.spareDeck || []).slice(0, 3).map((sc, sIdx) => {
+                  const picked = (this.trumpModal.takeIdx ?? 0) === sIdx;
+                  const lbl = sc.type === 'trump' ? (TRUMP_DEFS[sc.trumpId]?.title || 'Trump') : sc.type === 'gold' ? `🥇 ${sc.pct > 0 ? '+' : ''}${sc.pct}%` : `${s.companies[sc.companyId]?.id || sc.companyId} ${sc.delta > 0 ? '+' : ''}₹${sc.delta}`;
+                  return `
+                    <button onclick="UI.setTrumpField('takeIdx', ${sIdx})" class="p-2 rounded-xl border text-center text-[10px] font-extrabold ${picked ? 'bg-purple-100 border-purple-700 text-purple-950 ring-1 ring-purple-700' : 'bg-white/90 border-stone-900/15 text-stone-800'}">
+                      ${lbl}
+                    </button>
+                  `;
+                }).join('') || `<div class="col-span-3 text-xs text-stone-500">Spare deck is empty this period.</div>`}
+              </div>
+              <div class="text-[10px] uppercase font-bold text-stone-500">2. Tap 1 Card in Your Hand to Discard:</div>
+              <div class="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto">
+                ${viewer.hand.filter(hc => hc.uid !== card.uid).map(hc => {
+                  const hLbl = hc.type === 'trump' ? `${TRUMP_DEFS[hc.trumpId]?.icon || '⚡'} ${TRUMP_DEFS[hc.trumpId]?.title || 'Trump'}` : hc.type === 'gold' ? `🥇 Gold ${hc.pct > 0 ? '+' : ''}${hc.pct}%` : `${s.companies[hc.companyId]?.name || hc.companyId} ${hc.delta > 0 ? '+' : ''}₹${hc.delta}`;
+                  return `
+                    <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', takeIdx:${this.trumpModal.takeIdx ?? 0}, dropUid:'${hc.uid}'})" ${(!isMyTurn || !(s.spareDeck && s.spareDeck.length)) ? 'disabled' : ''}
+                      class="p-1.5 rounded-lg border border-stone-900/20 bg-white/85 text-left text-[10px] font-bold truncate disabled:opacity-35">
+                      ${hLbl}
+                    </button>
+                  `;
+                }).join('')}
               </div>
             </div>
           ` : t.targetType === 'company_qty' ? `
@@ -2613,7 +2729,7 @@ const UI = {
                 ${s.activeCompanyIds.map(cid => {
                   const comp = s.companies[cid];
                   const mode = this.trumpModal.mode || 'buy';
-                  const dis = mode === 'sell' ? viewer.positions[cid].shares < LOT_SIZE : (comp.availableShares < LOT_SIZE || viewer.cash < comp.price * LOT_SIZE);
+                  const dis = mode === 'sell' ? viewer.positions[cid].shares < LOT_SIZE : (comp.asmLocked || comp.availableShares < LOT_SIZE || viewer.cash < comp.price * LOT_SIZE);
                   return `
                     <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${cid}', mode:'${mode}', qty:${this.trumpModal.qty || 10000}})" ${(!isMyTurn || dis) ? 'disabled' : ''}
                       class="p-2 rounded-lg border border-stone-900/20 bg-white/80 text-left disabled:opacity-35">
@@ -2624,61 +2740,28 @@ const UI = {
                 }).join('')}
               </div>
             </div>
-          ` : t.targetType === 'merger_swap' ? `
-            <div class="mt-3 space-y-2">
-              <div class="text-[10px] uppercase font-bold text-stone-500">1. Sell up to 20K shares from:</div>
-              <div class="grid grid-cols-2 gap-1">
-                ${s.activeCompanyIds.map(cid => {
-                  const comp = s.companies[cid];
-                  const owned = viewer.positions[cid].shares;
-                  const picked = this.trumpModal.sourceId === cid;
-                  return `
-                    <button onclick="UI.setTrumpField('sourceId','${cid}')" ${owned <= 0 ? 'disabled' : ''}
-                      class="p-1.5 rounded-lg border text-left disabled:opacity-30 ${picked ? 'bg-purple-100 border-purple-700 ring-1 ring-purple-700' : 'bg-white/80 border-stone-900/20'}">
-                      <div class="text-[11px] font-extrabold" style="color:${comp.color}">${comp.name}</div>
-                      <div class="text-[9.5px] font-mono-num text-stone-600">Own ${formatShares(owned)} @ ₹${comp.price}</div>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-              ${this.trumpModal.sourceId ? `
-                <div class="text-[10px] uppercase font-bold text-stone-500">2. Swap into equal-value shares of:</div>
-                <div class="grid grid-cols-2 gap-1">
-                  ${s.activeCompanyIds.filter(cid => cid !== this.trumpModal.sourceId).map(cid => {
-                    const comp = s.companies[cid];
-                    const dis = comp.availableShares < LOT_SIZE;
-                    return `
-                      <button onclick="UI.dispatchHumanAction({type:'PLAY_TRUMP', playerIdx:${viewer.idx}, cardUid:'${card.uid}', companyId:'${this.trumpModal.sourceId}', targetCompanyId:'${cid}'})" ${(!isMyTurn || dis) ? 'disabled' : ''}
-                        class="p-1.5 rounded-lg border border-stone-900/20 bg-white/85 text-left disabled:opacity-30">
-                        <div class="text-[11px] font-extrabold" style="color:${comp.color}">${comp.name}</div>
-                        <div class="text-[9.5px] font-mono-num text-stone-600">₹${comp.price} · Bank ${formatShares(comp.availableShares)}</div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              ` : ''}
-            </div>
           ` : `
             <div class="mt-3 grid grid-cols-2 gap-1.5">
               ${s.activeCompanyIds.map(cid => {
                 const comp = s.companies[cid];
                 let dis = false;
                 if (t.id === 'SHARE_SUSPENDED' && comp.suspended) dis = true;
+                if (t.id === 'SEBI_ASM_LOCK' && comp.asmLocked) dis = true;
                 if (t.id === 'STOCK_SPLIT' && comp.price < 10) dis = true;
                 if (t.id === 'HOSTILE_BLOCK' && !s.players.some(pl => pl.idx !== viewer.idx && pl.positions[cid].shares >= LOT_SIZE)) dis = true;
                 if (t.targetType === 'company_owned' && viewer.positions[cid].shares <= 0) dis = true;
-                if (t.targetType === 'company_chairman' && (comp.chairmanIdx !== viewer.idx || !s.players.some(pl => pl.idx !== viewer.idx && pl.positions[cid].shares >= LOT_SIZE))) dis = true;
-                if (t.id === 'IPO_ALLOTMENT' && (comp.availableShares < LOT_SIZE || viewer.cash < comp.startPrice * LOT_SIZE)) dis = true;
+                const ofsPx = Math.max(5, Math.min(comp.price - 5, Math.round((comp.price * 0.85) / 5) * 5));
+                if (t.id === 'OFS_DISCOUNT' && (comp.asmLocked || comp.availableShares < Math.round(comp.maxShares * 0.4) || viewer.cash < ofsPx * LOT_SIZE)) dis = true;
                 const myShares = viewer.positions[cid].shares;
                 const rivals = s.players.filter(pl => pl.idx !== viewer.idx && (pl.positions[cid]?.shares || 0) > 0)
                   .sort((a, b) => (b.positions[cid].shares) - (a.positions[cid].shares));
                 const rivalTotal = rivals.reduce((sum, pl) => sum + pl.positions[cid].shares, 0);
                 const topRival = rivals[0] || null;
-                const isSharedBuff = ['RIGHTS_ISSUE', 'DIVIDEND_PAYOUT', 'STOCK_SPLIT', 'QIP_ANCHOR'].includes(t.id);
+                const isSharedBuff = ['RIGHTS_ISSUE', 'STOCK_SPLIT', 'QIP_ANCHOR'].includes(t.id);
                 const rivalEdge = isSharedBuff && rivalTotal > myShares;
                 const myEdge = isSharedBuff && myShares > 0 && myShares >= rivalTotal;
-                const sub = t.id === 'IPO_ALLOTMENT'
-                  ? `IPO ₹${comp.startPrice} (Mkt ₹${comp.price})`
+                const sub = t.id === 'OFS_DISCOUNT'
+                  ? `OFS ₹${ofsPx} (Mkt ₹${comp.price})`
                   : t.id === 'TENDER_BUYBACK'
                     ? `Exit ₹${Math.max(comp.price + 5, Math.round((comp.price * 1.25) / 5) * 5)} · You ${formatShares(myShares)}`
                     : `₹${comp.price} · You: ${formatShares(myShares)}`;
@@ -4666,7 +4749,7 @@ const UI = {
             <button onclick="UI.setRulesTab('walkthrough')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'walkthrough' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🎓 Tour</button>
             <button onclick="UI.setRulesTab('rules')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'rules' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">📖 Rules</button>
             <button onclick="UI.setRulesTab('complex')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'complex' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🔥 Complex</button>
-            <button onclick="UI.setRulesTab('glossary')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'glossary' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 25 Cards</button>
+            <button onclick="UI.setRulesTab('glossary')" class="py-1.5 rounded-lg text-[9.5px] font-extrabold ${this.rulesTab === 'glossary' ? 'bg-[#194737] text-white shadow' : 'text-stone-700'}">🃏 32 Cards</button>
           </div>
 
           ${this.rulesTab === 'walkthrough' ? `
@@ -4776,24 +4859,29 @@ const UI = {
                 </div>
               </div>
 
-              <div>
-                <div class="text-[10px] uppercase font-extrabold text-purple-800 mb-1">⚡ Dalal Street Wild Pool (18 · Pick up to 7 at R4)</div>
-                <div class="space-y-1.5">
-                  ${WILD_IDS.map(id => {
-                    const t = TRUMP_DEFS[id];
-                    const m = CARD_RULEBOOK_META[id] || {};
-                    return `
-                      <div class="p-2 rounded-xl bg-white/90 border border-purple-700/25">
-                        <div class="flex items-center justify-between gap-1">
-                          <span class="font-extrabold text-[#1C1917]">${t.icon} ${t.title}</span>
-                          <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[8.5px] font-extrabold shrink-0">${m.timing || t.short}</span>
-                        </div>
-                        <div class="text-[10.5px] text-stone-700 mt-0.5 leading-snug">${t.desc}</div>
-                        ${m.tip ? `<div class="text-[9.5px] text-purple-900 font-semibold mt-1">💡 ${m.tip}</div>` : ''}
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
+              <div class="space-y-2.5">
+                <div class="text-[10px] uppercase font-extrabold text-purple-800">⚡ Dalal Street Wild Pool (25 Cards · 5 Categories × 5)</div>
+                ${WILD_CATEGORIES.map(cat => {
+                  const catCards = WILD_IDS.map(id => TRUMP_DEFS[id]).filter(t => t && t.group === cat.id);
+                  return `
+                    <div class="space-y-1">
+                      <div class="text-[9.5px] uppercase tracking-wider font-black ${cat.hdrCls}">${cat.icon} ${cat.title} (${catCards.length})</div>
+                      ${catCards.map(t => {
+                        const m = CARD_RULEBOOK_META[t.id] || {};
+                        return `
+                          <div class="p-2 rounded-xl bg-white/90 border border-stone-900/15">
+                            <div class="flex items-center justify-between gap-1">
+                              <span class="font-extrabold text-[#1C1917]">${t.icon} ${t.title}</span>
+                              <span class="px-1.5 py-0.5 rounded border text-[8.5px] font-extrabold shrink-0 ${cat.badgeCls}">${m.timing || t.short}</span>
+                            </div>
+                            <div class="text-[10.5px] text-stone-700 mt-0.5 leading-snug">${t.desc}</div>
+                            ${m.tip ? `<div class="text-[9.5px] text-stone-800 font-semibold mt-1">💡 ${m.tip}</div>` : ''}
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `;
+                }).join('')}
               </div>
             </div>
           `}
@@ -5538,12 +5626,13 @@ const UI = {
   renderWildDeckModal() {
     const s = this.setup;
     const maxSlots = StorageManager.getMaxWildSlots();
+    s.enabledWilds = sanitizeWildIds(s.enabledWilds, maxSlots);
     return `
       <div class="fixed inset-0 z-[60] bg-black/82 flex items-end sm:items-center justify-center p-3" onclick="if(event.target===this) UI.closeWildDeckModal()">
-        <div class="ledger-paper w-full max-w-[424px] max-h-[86dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-purple-600 shadow-2xl animate-pop-in space-y-2.5">
+        <div class="modal-settings ledger-paper w-full max-w-[445px] max-h-[88dvh] overflow-y-auto rounded-2xl p-4 pl-7 border-2 border-purple-600 shadow-2xl animate-pop-in space-y-2.5">
           <div class="flex items-center justify-between border-b border-stone-900/15 pb-2">
             <div>
-              <div class="text-[9px] uppercase tracking-widest font-extrabold text-purple-800">18-Card Pool · ${Math.min(s.enabledWilds.length, maxSlots)}/${maxSlots} Active</div>
+              <div class="text-[9px] uppercase tracking-widest font-extrabold text-purple-800">25-Card Pool (5×5) · ${s.enabledWilds.length}/${maxSlots} Active</div>
               <h3 class="font-serif-heritage text-lg font-extrabold text-[#1C1917]">⚡ Edit Wild Card Deck</h3>
             </div>
             <button onclick="UI.closeWildDeckModal()" class="w-7 h-7 rounded-full bg-stone-900/10 font-bold">✕</button>
@@ -5558,16 +5647,29 @@ const UI = {
 
           ${this.wildLimitNotice ? `<div class="text-[10px] font-bold text-rose-700">${this.wildLimitNotice}</div>` : ''}
 
-          <div class="grid grid-cols-2 gap-1.5">
-            ${WILD_IDS.map(wid => {
-              const t = TRUMP_DEFS[wid];
-              const on = s.enabledWilds.includes(wid);
-              const locked = !on && s.enabledWilds.length >= maxSlots;
+          <div class="space-y-2.5">
+            ${WILD_CATEGORIES.map(cat => {
+              const catCards = WILD_IDS.map(id => TRUMP_DEFS[id]).filter(t => t && t.group === cat.id);
+              const activeInCat = catCards.filter(t => s.enabledWilds.includes(t.id)).length;
               return `
-                <button onclick="UI.toggleWild('${wid}')" class="p-2 rounded-xl text-left border ${on ? 'bg-purple-100 border-purple-700 text-purple-950' : locked ? 'bg-stone-200/50 border-stone-900/10 text-stone-400' : 'bg-white/90 border-stone-900/15 text-stone-800'}">
-                  <div class="text-[10.5px] font-extrabold truncate">${on ? '☑' : '☐'} ${t.icon} ${t.title}</div>
-                  <div class="text-[8.5px] opacity-80 truncate mt-0.5">${t.short}</div>
-                </button>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[9.5px] uppercase tracking-wider font-black ${cat.hdrCls}">
+                    <span>${cat.icon} ${cat.title}</span>
+                    <span class="font-mono-num text-[9px] opacity-80">${activeInCat}/5</span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-1">
+                    ${catCards.map(t => {
+                      const on = s.enabledWilds.includes(t.id);
+                      const locked = !on && s.enabledWilds.length >= maxSlots;
+                      return `
+                        <button onclick="UI.toggleWild('${t.id}')" class="p-2 rounded-xl text-left border ${on ? 'bg-purple-100 border-purple-700 text-purple-950 shadow-sm' : locked ? 'bg-stone-200/50 border-stone-900/10 text-stone-400' : 'bg-white/90 border-stone-900/15 text-stone-800'}">
+                          <div class="text-[10px] font-extrabold truncate">${on ? '☑' : '☐'} ${t.icon} ${t.title}</div>
+                          <div class="text-[8.5px] opacity-80 truncate mt-0.5">${t.short}</div>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
               `;
             }).join('')}
           </div>
@@ -6344,14 +6446,22 @@ const UI = {
     this.render();
   },
   randomizeWilds() {
-    const pool = [...WILD_IDS];
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
     const maxSlots = StorageManager.getMaxWildSlots();
-    this.setup.enabledWilds = pool.slice(0, maxSlots);
-    this.wildLimitNotice = `🎲 Picked ${maxSlots} random Wild Cards!`;
+    const picked = [];
+    WILD_CATEGORIES.forEach(cat => {
+      const group = WILD_IDS.filter(id => TRUMP_DEFS[id]?.group === cat.id);
+      if (group.length > 0 && picked.length < maxSlots) {
+        picked.push(group[Math.floor(Math.random() * group.length)]);
+      }
+    });
+    const rest = WILD_IDS.filter(id => !picked.includes(id));
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    while (picked.length < maxSlots && rest.length > 0) picked.push(rest.shift());
+    this.setup.enabledWilds = picked;
+    this.wildLimitNotice = `🎲 Picked ${maxSlots} balanced random Wild Cards (1 from each category)!`;
     StorageManager.saveSetupPrefs(this.setup);
     SoundFX.playChipClack(); Haptics.tap();
     this.render();
@@ -7857,7 +7967,7 @@ const UI = {
   openTradeModal(companyId) {
     const comp = engine.state.companies[companyId];
     const viewer = this.getViewer();
-    let maxBuy = Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
+    let maxBuy = (!isSpecialAsset(comp) && comp.asmLocked) ? 0 : Math.min(comp.availableShares, Math.floor(viewer.cash / comp.price / LOT_SIZE) * LOT_SIZE);
     while (maxBuy > 0 && (maxBuy * comp.price + engine.getTradeFee(maxBuy * comp.price)) > viewer.cash) maxBuy -= LOT_SIZE;
     this.tradeModal = { companyId, mode: 'buy', qty: Math.min(10000, maxBuy), stepDir: 1 };
     SoundFX.playCardFlick(); Haptics.tap();
@@ -8263,9 +8373,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!Array.isArray(UI.setup.selectedCompanies) || (UI.setup.selectedCompanies.length !== 6 && UI.setup.selectedCompanies.length !== 8)) {
       UI.setup.selectedCompanies = [...COMPANY_PRESETS.balanced8];
     }
-    if (!Array.isArray(UI.setup.enabledWilds)) {
-      UI.setup.enabledWilds = [...DEFAULT_WILD_IDS];
-    }
+    UI.setup.enabledWilds = sanitizeWildIds(UI.setup.enabledWilds, StorageManager.getMaxWildSlots());
   }
   if (Array.isArray(settings.playerNames) && settings.playerNames.length >= 8) {
     UI.setup.names = [...settings.playerNames];

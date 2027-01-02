@@ -1,5 +1,5 @@
 /**************************************************************************
- * DALAL STREET — TABLETOP EDITION (v5.11 PWA)
+ * DALAL STREET — TABLETOP EDITION (v5.11a PWA)
  * engine.js — Core Rules, Gold Bullion (±15–25%), Macro Market Events,
  *             Margin Loans, Hybrid Seats, Mixed AI, Challenge Scenarios,
  *             Seeded PRNG, SoundFX, Haptics, GameEngine & Playback
@@ -355,6 +355,22 @@ const SCENARIO_PRESETS = {
   }
 };
 
+const WILD_CATEGORIES = [
+  { id: 'sabotage',  icon: '⚔️', title: 'Sabotage & Raids',    badgeCls: 'bg-rose-100 text-rose-900 border-rose-400/60',          hdrCls: 'text-rose-800' },
+  { id: 'defense',   icon: '🛡️', title: 'Defense & Veto',      badgeCls: 'bg-sky-100 text-sky-900 border-sky-400/60',             hdrCls: 'text-sky-800' },
+  { id: 'execution', icon: '⚡', title: 'Execution & Tempo',   badgeCls: 'bg-emerald-100 text-emerald-900 border-emerald-400/60', hdrCls: 'text-emerald-800' },
+  { id: 'corporate', icon: '📊', title: 'Corporate & Market',  badgeCls: 'bg-amber-100 text-amber-950 border-amber-500/60',       hdrCls: 'text-amber-900' },
+  { id: 'intel',     icon: '🕵️', title: 'Intel & Mind Games',  badgeCls: 'bg-purple-100 text-purple-900 border-purple-400/60',    hdrCls: 'text-purple-800' }
+];
+const WILD_CATEGORY_MAP = Object.fromEntries(WILD_CATEGORIES.map(c => [c.id, c]));
+
+const RETIRED_WILD_MIGRATION = {
+  DELISTING_SQUEEZE: 'SEBI_ASM_LOCK',
+  DIVIDEND_PAYOUT:   'REVERSE_SPLIT',
+  IPO_ALLOTMENT:     'OFS_DISCOUNT',
+  MERGER_SWAP:       'COPYCAT_ORDER'
+};
+
 const TRUMP_DEFS = {
   // --- 7 CLASSIC BASE TRUMPS (Always On) ---
   RIGHTS_ISSUE: {
@@ -393,108 +409,167 @@ const TRUMP_DEFS = {
     desc: 'Retainable Lock! Pick 1 company and lock its current ₹ price for 3 rounds in your Vault. Exercise anytime on your turn to Buy up to 25K or Sell ALL your shares at the locked price!'
   },
 
-  // --- 18 OPTIONAL DALAL STREET WILD CARDS (Pick up to 6 Active) ---
-  CIRCUIT_BREAKER: {
-    id: 'CIRCUIT_BREAKER', category: 'wild', group: 'classic', icon: '⚡', title: 'SEBI Circuit Breaker', short: 'Cap ±₹15', count: 1,
-    targetType: 'company',
-    desc: 'Pick 1 company → caps its net price movement this round to ±₹15 max (⚡ ±15 CAP). Protects against crashes or spoils a rival moonshot.'
-  },
-  STOCK_SPLIT: {
-    id: 'STOCK_SPLIT', category: 'wild', group: 'classic', icon: '✂️', title: 'Stock Split (2:1)', short: '2× Shares, ½ ₹', count: 1,
-    targetType: 'company',
-    desc: 'Pick 1 company (price ≥ ₹10) → doubles every shareholder’s shares & halves its price (nearest ₹5, min ₹5), instantly updating Director & Chairman seats!'
-  },
-  DIVIDEND_PAYOUT: {
-    id: 'DIVIDEND_PAYOUT', category: 'wild', group: 'classic', icon: '💰', title: 'Dividend Payout', short: '₹10/sh Cash', count: 1,
-    targetType: 'company',
-    desc: 'Pick 1 company → Bank immediately pays ₹10 per share in cash to all current shareholders of that company.'
-  },
+  // --- 25 ZERO-OVERLAP WILD CARDS (5 Categories × 5 Cards Each) ---
+  // 1. ⚔️ SABOTAGE & RAIDS (5)
   HOSTILE_BLOCK: {
-    id: 'HOSTILE_BLOCK', category: 'wild', group: 'classic', icon: '🦈', title: 'Hostile Block Deal', short: 'Force-Buy 20K', count: 1,
+    id: 'HOSTILE_BLOCK', category: 'wild', group: 'sabotage', icon: '🦈', title: 'Hostile Block Deal', short: 'Force-Buy 20K', count: 1,
     targetType: 'company_rival_held',
     desc: 'Pick 1 company held by a rival → force-buy up to 20,000 shares directly from its Chairman/largest rival holder at market price (even if Bank pool is empty!).'
   },
-  INSIDER_PEEK: {
-    id: 'INSIDER_PEEK', category: 'wild', group: 'classic', icon: '🕵️', title: 'Insider Peek', short: 'See 2 Rival Cards', count: 1,
+  IT_RAID: {
+    id: 'IT_RAID', category: 'wild', group: 'sabotage', icon: '💸', title: 'IT / ED Raid', short: '5% Leader Tax', count: 1,
+    targetType: 'none',
+    desc: 'Targets the #1 Net Worth rival leader → levies an immediate 5% Net Worth tax (paid from cash, or auto-liquidates shares if short).'
+  },
+  PROMOTER_FREEZE: {
+    id: 'PROMOTER_FREEZE', category: 'wild', group: 'sabotage', icon: '🔒', title: 'Promoter Freeze', short: 'Skip Rival Turn', count: 1,
     targetType: 'rival',
-    desc: 'Pick 1 rival → secretly reveal 2 random cards from their current hand and log them privately in your Hand Intel tray for this round.'
+    desc: 'SEBI Account Freeze! Pick 1 rival → their trading account is frozen on their very next turn (forced Pass).'
   },
-  SHORT_SELL: {
-    id: 'SHORT_SELL', category: 'wild', group: 'classic', icon: '📉', title: 'Short Sell Ticket', short: 'Short up to 20K', count: 1,
-    targetType: 'company_qty',
-    desc: 'Pick 1 company & quantity (up to 20K) → short at current market price (📉 SHORT). Auto-covers at settlement: profit if price drops, pay if it rallies!'
+  SEBI_ASM_LOCK: {
+    id: 'SEBI_ASM_LOCK', category: 'wild', group: 'sabotage', icon: '🚨', title: 'SEBI ASM Lock', short: 'Block All Buys', count: 1,
+    targetType: 'company',
+    desc: 'Places 1 stock under SEBI Additional Surveillance Measure for this period — blocks ALL further BUY orders on it (sells still allowed), freezing boardroom chases!'
   },
+  PLEDGE_INVOCATION: {
+    id: 'PLEDGE_INVOCATION', category: 'wild', group: 'sabotage', icon: '🧲', title: 'Pledge Invocation', short: 'Force ₹1L Debt', count: 1,
+    targetType: 'rival',
+    desc: 'Target a rival → if carrying Margin Debt, forces an immediate ₹1L loan repayment (cash or forced share sale); if debt-free, levies a ₹40K SEBI collateral penalty!'
+  },
+
+  // 2. 🛡️ DEFENSE & VETO (5)
+  CIRCUIT_BREAKER: {
+    id: 'CIRCUIT_BREAKER', category: 'wild', group: 'defense', icon: '⚡', title: 'SEBI Circuit Breaker', short: 'Cap ±₹15', count: 1,
+    targetType: 'company',
+    desc: 'Pick 1 company → caps its net price movement this round to ±₹15 max (⚡ ±15 CAP). Protects against crashes or spoils a rival moonshot.'
+  },
+  STOP_LOSS: {
+    id: 'STOP_LOSS', category: 'wild', group: 'defense', icon: '🛡️', title: 'Stop-Loss Order', short: '3-Rnd Crash Exit', count: 1,
+    targetType: 'company',
+    desc: 'Vaultable Shield (3 rounds)! If the chosen stock drops ₹15 or more at Showdown, your shares auto-sell at Opening Price before the crash hits!'
+  },
+  PROXY_VOTE: {
+    id: 'PROXY_VOTE', category: 'wild', group: 'defense', icon: '⚖️', title: 'Proxy Vote', short: 'Free Veto Seat', count: 1,
+    targetType: 'company',
+    desc: 'Pick 1 company → grants you 1 full Showdown Veto on that company this round, even if you hold zero shares!'
+  },
+  POISON_PILL: {
+    id: 'POISON_PILL', category: 'wild', group: 'defense', icon: '🧪', title: 'Poison Pill', short: '2-Rnd Reflect Trap', count: 1,
+    targetType: 'none',
+    desc: 'Vaultable Counter-Trap (2 rounds)! Automatically blocks and REFLECTS the next Hostile Block, Promoter Freeze, Currency −10%, Pledge Invocation, or Rumor Mill aimed at you!'
+  },
+  GOLDEN_SHARE: {
+    id: 'GOLDEN_SHARE', category: 'wild', group: 'defense', icon: '🏛️', title: 'Golden Share', short: '+1 Veto Tier & Lock', count: 1,
+    targetType: 'company_owned',
+    desc: 'Pick 1 company you hold → upgrades your Showdown veto by +1 tier this period (None→VP, VP→Director, Director→Chairman) and blocks Hostile Block steals on it!'
+  },
+
+  // 3. ⚡ EXECUTION & TEMPO (5)
   DOUBLE_ACTION: {
-    id: 'DOUBLE_ACTION', category: 'wild', group: 'tactical', icon: '⚡', title: 'Double Action', short: '2 Moves Now', count: 1,
+    id: 'DOUBLE_ACTION', category: 'wild', group: 'execution', icon: '⚡', title: 'Double Action', short: '2 Moves Now', count: 1,
     targetType: 'none',
     desc: 'Flash Order! Immediately take 2 consecutive moves on this turn (e.g., dump a crashing stock and buy into a surging one before rivals react).'
   },
-  PROXY_VOTE: {
-    id: 'PROXY_VOTE', category: 'wild', group: 'tactical', icon: '⚖️', title: 'Proxy Vote', short: 'Free Veto Seat', count: 1,
-    targetType: 'company',
-    desc: 'Pick 1 company → grants you 1 Director-level Showdown Veto on that company this round, even if you hold fewer than 50K shares!'
-  },
-  IPO_ALLOTMENT: {
-    id: 'IPO_ALLOTMENT', category: 'wild', group: 'tactical', icon: '🏷️', title: 'IPO Allotment', short: 'Buy 20K @ IPO', count: 1,
-    targetType: 'company',
-    desc: 'Pick 1 company → buy up to 20,000 shares directly from the Bank at its original IPO starting price instead of current market price!'
-  },
   DARK_POOL: {
-    id: 'DARK_POOL', category: 'wild', group: 'tactical', icon: '🕵️', title: 'Dark Pool Trade', short: 'Stealth 25K', count: 1,
+    id: 'DARK_POOL', category: 'wild', group: 'execution', icon: '🕵️', title: 'Dark Pool Trade', short: 'Stealth 25K', count: 1,
     targetType: 'dark_pool',
     desc: 'Buy or sell up to 25,000 shares completely OFF the Floor Tape — rivals and AI bots cannot see your move or read your signal!'
   },
   TENDER_BUYBACK: {
-    id: 'TENDER_BUYBACK', category: 'wild', group: 'market', icon: '💰', title: 'Tender Buyback', short: 'Sell 20K @ +25%', count: 1,
+    id: 'TENDER_BUYBACK', category: 'wild', group: 'execution', icon: '💰', title: 'Tender Buyback', short: 'Sell 20K @ +25%', count: 1,
     targetType: 'company_owned',
     desc: 'Pick 1 company you own → sell up to 20,000 shares back to the company at +25% above current market price (instant SEBI premium exit!).'
   },
-  RUMOR_MILL: {
-    id: 'RUMOR_MILL', category: 'wild', group: 'market', icon: '🔀', title: 'Rumor Mill', short: 'Swap 2 Cards', count: 1,
-    targetType: 'rival',
-    desc: 'Pick 1 rival → randomly swap up to 2 price cards between your hand and theirs. Dump Bear cards or fish for Bull cards!'
+  COPYCAT_ORDER: {
+    id: 'COPYCAT_ORDER', category: 'wild', group: 'execution', icon: '🪞', title: 'Copycat Order', short: 'Mirror Last Trade', count: 1,
+    targetType: 'none',
+    desc: 'Mirrors the last public BUY or SELL on the Floor Tape (up to 25K shares) at its original execution price — bypassing any Intraday Slippage that moved the price afterward!'
   },
-  STOP_LOSS: {
-    id: 'STOP_LOSS', category: 'wild', group: 'market', icon: '🛡️', title: 'Stop-Loss Order', short: '3-Rnd Crash Exit', count: 1,
+  OFS_DISCOUNT: {
+    id: 'OFS_DISCOUNT', category: 'wild', group: 'execution', icon: '🏷️', title: 'OFS Floor Discount', short: 'Buy 25K @ −15%', count: 1,
     targetType: 'company',
-    desc: 'Vaultable Shield (3 rounds)! If the chosen stock drops ₹15 or more at Showdown, your shares auto-sell at Opening Price before the crash hits!'
+    desc: 'Offer for Sale! Pick any stock where the Bank holds ≥40% of its pool → buy up to 25,000 shares at a −15% discount (min −₹5/sh off market price)!'
   },
-  PROMOTER_FREEZE: {
-    id: 'PROMOTER_FREEZE', category: 'wild', group: 'market', icon: '🔒', title: 'Promoter Freeze', short: 'Skip Rival Turn', count: 1,
-    targetType: 'rival',
-    desc: 'SEBI Account Freeze! Pick 1 rival → their trading account is frozen on their very next turn (forced Pass).'
+
+  // 4. 📊 CORPORATE & MARKET (5)
+  STOCK_SPLIT: {
+    id: 'STOCK_SPLIT', category: 'wild', group: 'corporate', icon: '✂️', title: 'Stock Split (2:1)', short: '2× Shares, ½ ₹', count: 1,
+    targetType: 'company',
+    desc: 'Pick 1 company (price ≥ ₹10) → doubles every shareholder’s shares & halves its price (nearest ₹5, min ₹5), instantly updating VP, Director & Chairman seats!'
   },
   QIP_ANCHOR: {
-    id: 'QIP_ANCHOR', category: 'wild', group: 'market', icon: '🏦', title: 'QIP / Anchor Buy', short: '−50% Pool & +₹10', count: 1,
+    id: 'QIP_ANCHOR', category: 'wild', group: 'corporate', icon: '🏦', title: 'QIP / Anchor Buy', short: '−50% Pool & +₹10', count: 1,
     targetType: 'company',
     desc: 'Pick 1 company → institutional buyers absorb 50% of remaining Bank shares and immediately boost its live price by +₹10!'
   },
-  MERGER_SWAP: {
-    id: 'MERGER_SWAP', category: 'wild', group: 'power', icon: '🔄', title: 'Merger Swap', short: 'Swap 20K Stock', count: 1,
-    targetType: 'merger_swap',
-    desc: 'Rotate up to 20,000 shares you own in 1 company directly into equal rupee-value shares of another company from the Bank in 1 zero-cash move!'
+  SHORT_SELL: {
+    id: 'SHORT_SELL', category: 'wild', group: 'corporate', icon: '📉', title: 'Short Sell Ticket', short: 'Short up to 20K', count: 1,
+    targetType: 'company_qty',
+    desc: 'Pick 1 company & quantity (up to 20K) → short at current market price (📉 SHORT). Auto-covers at settlement: profit if price drops, pay if it rallies!'
   },
-  IT_RAID: {
-    id: 'IT_RAID', category: 'wild', group: 'power', icon: '💸', title: 'IT / ED Raid', short: '5% Leader Tax', count: 1,
-    targetType: 'none',
-    desc: 'Targets the #1 Net Worth rival leader → levies an immediate 5% Net Worth tax (paid from cash, or auto-liquidates shares if short).'
+  REVERSE_SPLIT: {
+    id: 'REVERSE_SPLIT', category: 'wild', group: 'corporate', icon: '📐', title: 'Reverse Split (1:2)', short: '½ Shares, 2× ₹', count: 1,
+    targetType: 'company',
+    desc: 'Pick 1 company → halves every shareholder’s share count and doubles its live price (max ₹400), instantly kicking rivals below VP / Director / Chairman thresholds!'
   },
-  DELISTING_SQUEEZE: {
-    id: 'DELISTING_SQUEEZE', category: 'wild', group: 'power', icon: '🏛️', title: 'Delisting Squeeze', short: 'Chair Take 10K', count: 1,
-    targetType: 'company_chairman',
-    desc: 'Chairman Only! Pick a company where you are Chairman → force every rival holding it to sell up to 10,000 shares to you at current market price.'
+  SECTOR_ROTATION: {
+    id: 'SECTOR_ROTATION', category: 'wild', group: 'corporate', icon: '🔄', title: 'Sector Rotation', short: '−₹10 Top / +₹10 Low', count: 1,
+    targetType: 'sector',
+    desc: 'Pick 1 sector with 2+ stocks on the board → shifts −₹10 off the highest-priced stock in that sector and adds +₹10 to the lowest-priced peer!'
+  },
+
+  // 5. 🕵️ INTEL & MIND GAMES (5)
+  INSIDER_PEEK: {
+    id: 'INSIDER_PEEK', category: 'wild', group: 'intel', icon: '🕵️', title: 'Insider Peek', short: 'See 2 Rival Cards', count: 1,
+    targetType: 'rival',
+    desc: 'Pick 1 rival → secretly reveal 2 random cards from their current hand (plus verify 1 Hot Rumor if active) and log them in your private Intel tray.'
+  },
+  RUMOR_MILL: {
+    id: 'RUMOR_MILL', category: 'wild', group: 'intel', icon: '🔀', title: 'Rumor Mill', short: 'Swap 2 Cards', count: 1,
+    targetType: 'rival',
+    desc: 'Pick 1 rival → randomly swap up to 2 price cards between your hand and theirs. Dump Bear cards or fish for Bull cards!'
+  },
+  WHISTLEBLOWER_LEAK: {
+    id: 'WHISTLEBLOWER_LEAK', category: 'wild', group: 'intel', icon: '📢', title: 'Whistleblower Leak', short: 'Expose Top Card', count: 1,
+    targetType: 'rival',
+    desc: 'Pick 1 rival → publicly exposes their single largest price card on the Floor Tape for the entire table (and exposes any Hot Rumor they verified)!'
+  },
+  FAKE_ORDER_BLUFF: {
+    id: 'FAKE_ORDER_BLUFF', category: 'wild', group: 'intel', icon: '🎭', title: 'Fake Order Bluff', short: 'Ghost 30K Tape', count: 1,
+    targetType: 'fake_order',
+    desc: 'Prints a fake 30K BUY or SELL on the Floor Tape for ₹0 cost — tricking adaptive AI bots (Syndicate / Dalal God) and rivals into piling into your trap stock!'
+  },
+  GREY_MARKET_SNIPE: {
+    id: 'GREY_MARKET_SNIPE', category: 'wild', group: 'intel', icon: '🔁', title: 'Grey Market Snipe', short: 'Swap From Deck', count: 1,
+    targetType: 'grey_market',
+    desc: 'Peek the top 3 spare-deck cards for this period, pick 1 to swap into your hand, and discard 1 unwanted card from your hand!'
   }
 };
 
 const CLASSIC_IDS = Object.values(TRUMP_DEFS).filter(t => t.category === 'classic').map(t => t.id);
 const WILD_IDS = Object.values(TRUMP_DEFS).filter(t => t.category === 'wild').map(t => t.id);
 const WILD_MAX_SLOTS = 6;
-const DEFAULT_WILD_IDS = ['CIRCUIT_BREAKER', 'STOCK_SPLIT', 'DIVIDEND_PAYOUT', 'HOSTILE_BLOCK', 'INSIDER_PEEK', 'SHORT_SELL'];
+const DEFAULT_WILD_IDS = ['CIRCUIT_BREAKER', 'STOCK_SPLIT', 'HOSTILE_BLOCK', 'INSIDER_PEEK', 'SHORT_SELL', 'DOUBLE_ACTION'];
+
+function sanitizeWildIds(ids, maxSlots = 7) {
+  if (!Array.isArray(ids)) return [...DEFAULT_WILD_IDS];
+  const out = [];
+  ids.forEach(raw => {
+    const mapped = TRUMP_DEFS[raw] && TRUMP_DEFS[raw].category === 'wild'
+      ? raw
+      : (RETIRED_WILD_MIGRATION[raw] || null);
+    if (mapped && TRUMP_DEFS[mapped] && !out.includes(mapped)) out.push(mapped);
+  });
+  return out.length > 0 ? out.slice(0, maxSlots) : [...DEFAULT_WILD_IDS].slice(0, maxSlots);
+}
+
 const WILD_DECK_PRESETS = {
-  classic6:   { label: 'Classic 6',   ids: ['CIRCUIT_BREAKER', 'STOCK_SPLIT', 'DIVIDEND_PAYOUT', 'HOSTILE_BLOCK', 'INSIDER_PEEK', 'SHORT_SELL'] },
-  chaos6:     { label: 'Chaos 6',     ids: ['DOUBLE_ACTION', 'RUMOR_MILL', 'PROMOTER_FREEZE', 'IT_RAID', 'SHORT_SELL', 'HOSTILE_BLOCK'] },
-  boardroom6: { label: 'Boardroom 6', ids: ['PROXY_VOTE', 'DELISTING_SQUEEZE', 'HOSTILE_BLOCK', 'QIP_ANCHOR', 'MERGER_SWAP', 'TENDER_BUYBACK'] },
-  tactical6:  { label: 'Tactical 6',  ids: ['DOUBLE_ACTION', 'IPO_ALLOTMENT', 'DARK_POOL', 'STOP_LOSS', 'TENDER_BUYBACK', 'PROXY_VOTE'] }
+  balanced6:  { label: '⚖️ Balanced',   ids: ['HOSTILE_BLOCK', 'POISON_PILL', 'DOUBLE_ACTION', 'REVERSE_SPLIT', 'INSIDER_PEEK', 'STOP_LOSS'] },
+  classic6:   { label: '🎩 Classic 6',  ids: ['CIRCUIT_BREAKER', 'STOCK_SPLIT', 'HOSTILE_BLOCK', 'INSIDER_PEEK', 'SHORT_SELL', 'DOUBLE_ACTION'] },
+  chaos6:     { label: '🔥 Chaos 6',    ids: ['SEBI_ASM_LOCK', 'PLEDGE_INVOCATION', 'RUMOR_MILL', 'PROMOTER_FREEZE', 'IT_RAID', 'REVERSE_SPLIT'] },
+  boardroom6: { label: '👑 Boardroom',  ids: ['GOLDEN_SHARE', 'PROXY_VOTE', 'HOSTILE_BLOCK', 'SEBI_ASM_LOCK', 'REVERSE_SPLIT', 'QIP_ANCHOR'] },
+  tactical6:  { label: '⚡ Tactical',   ids: ['DOUBLE_ACTION', 'OFS_DISCOUNT', 'COPYCAT_ORDER', 'DARK_POOL', 'TENDER_BUYBACK', 'STOP_LOSS'] },
+  mindgames6: { label: '🕵️ Mind Games', ids: ['WHISTLEBLOWER_LEAK', 'FAKE_ORDER_BLUFF', 'GREY_MARKET_SNIPE', 'INSIDER_PEEK', 'RUMOR_MILL', 'POISON_PILL'] }
 };
 
 const BANKNOTES = [
@@ -991,6 +1066,7 @@ class GameEngine {
         openPrice: def.startPrice,
         availableShares: maxShares,
         suspended: false,
+        asmLocked: false,
         circuitBreaker: false,
         chairmanIdx: null,
         hungBoard: false,
@@ -1010,6 +1086,7 @@ class GameEngine {
         openPrice: GOLD_DEF.startPrice,
         availableShares: 999999999,
         suspended: false,
+        asmLocked: false,
         circuitBreaker: false,
         chairmanIdx: null,
         bankruptThisRound: false
@@ -1025,6 +1102,7 @@ class GameEngine {
         openPrice: NIFTY_DEF.startPrice,
         availableShares: 999999999,
         suspended: false,
+        asmLocked: false,
         circuitBreaker: false,
         chairmanIdx: null,
         bankruptThisRound: false
@@ -1101,6 +1179,7 @@ class GameEngine {
           options: [],
           shorts: [],
           stopLosses: [],
+          poisonPills: [],
           pendingClaims: [],
           intel: []
         },
@@ -1139,7 +1218,7 @@ class GameEngine {
         poolMode,
         activeCompanyIds: [...activeCompanyIds],
         wildPackEnabled,
-        enabledWilds: [...enabledWilds].slice(0, Math.max(6, Number(maxWildSlots) || 6)),
+        enabledWilds: sanitizeWildIds(enabledWilds, Math.max(6, Number(maxWildSlots) || 6)),
         maxWildSlots: Math.max(6, Number(maxWildSlots) || 6),
         goldEnabled: !!goldEnabled,
         niftyEnabled: !!niftyEnabled,
@@ -1224,6 +1303,8 @@ class GameEngine {
       },
       periodFlow: {},
       proxyVotes: {},
+      goldenShares: {},
+      lastPublicTrade: null,
       priceHistory,
       ledgerHistory: [],
       floorTape: [],
@@ -1417,6 +1498,12 @@ class GameEngine {
 
   getChairmanThreshold(p, companyId = null) {
     return this.getGovernanceThresholds(companyId, p).chairman;
+  }
+
+  _consumePoisonPill(targetPlayer) {
+    if (!targetPlayer || !targetPlayer.vault || !Array.isArray(targetPlayer.vault.poisonPills) || targetPlayer.vault.poisonPills.length === 0) return false;
+    targetPlayer.vault.poisonPills.shift();
+    return true;
   }
 
   getTradeFee(grossAmount) {
@@ -1738,12 +1825,15 @@ class GameEngine {
         s.periodFlow = {};
         s.periodNetFlow = {};
         s.proxyVotes = {};
+        s.goldenShares = {};
+        s.lastPublicTrade = null;
         this.getTradeableIds().forEach(cid => {
           s.periodFlow[cid] = [];
           s.periodNetFlow[cid] = 0;
           s.proxyVotes[cid] = [];
           const c = s.companies[cid];
           c.suspended = false;
+          c.asmLocked = false;
           c.circuitBreaker = false;
           c.chairmanPowerUsed = false;
           c.bankruptThisRound = false;
@@ -1794,6 +1884,7 @@ class GameEngine {
           p.frozenTurns = 0;
           p.vault.options = p.vault.options.filter(o => o.expiresRound >= periodNum);
           p.vault.stopLosses = (p.vault.stopLosses || []).filter(sl => sl.expiresRound >= periodNum);
+          p.vault.poisonPills = (p.vault.poisonPills || []).filter(pp => pp.expiresRound >= periodNum);
           p.vault.pendingClaims = p.vault.pendingClaims.filter(cl => cl.expiresRound >= periodNum);
         });
         s.spareDeck = deck.slice(0, 12);
@@ -1897,6 +1988,7 @@ class GameEngine {
         const fee = this.getTradeFee(grossCost);
         const totalCost = grossCost + fee;
         const isSpec = isSpecialAsset(comp);
+        if (!isSpec && comp.asmLocked) return { ok: false };
         if ((!isSpec && qty > comp.availableShares) || totalCost > p.cash) return { ok: false };
 
         const execPrice = comp.price;
@@ -1940,6 +2032,7 @@ class GameEngine {
         const feeTag = fee > 0 ? ` + ${formatINR(fee, true)} STT` : '';
         const label = comp.isGold ? '🥇 Gold' : comp.isIndex ? '📈 NIFTY 50' : comp.name;
         const msg = `${p.icon} ${p.name} BOUGHT ${qty.toLocaleString('en-IN')} ${label} @ ₹${execPrice} (${formatINR(grossCost, true)}${feeTag})${slipNote}${govNote}`;
+        if (!isSpec) s.lastPublicTrade = { type: 'BUY', companyId: comp.id, qty, price: execPrice, playerIdx: p.idx };
         this.logTape(p, `Bought ${formatShares(qty)} ${comp.id} @ ₹${execPrice}${slipNote}${govNote}`, 'buy');
         return { ok: true, msg, tone: 'buy', events, fx: { type: 'buy', companyId: isSpec ? null : comp.id, color: comp.color, badge: `+${formatShares(qty)} ${comp.isGold ? 'GOLD' : comp.isIndex ? 'NIFTY' : 'BUY'}`, fly: `${comp.isGold ? '🥇' : comp.isIndex ? '📈' : '📜'} +${formatShares(qty)} ${comp.id}` } };
       }
@@ -1993,6 +2086,7 @@ class GameEngine {
         const pnlTag = pnl >= 0 ? `+${formatINR(pnl, true)}` : formatINR(pnl, true);
         const label = comp.isGold ? '🥇 Gold' : comp.isIndex ? '📈 NIFTY 50' : comp.name;
         const msg = `${p.icon} ${p.name} SOLD ${qty.toLocaleString('en-IN')} ${label} @ ₹${execPrice} (${pnlTag} P&L)${slipNote}`;
+        if (!isSpec) s.lastPublicTrade = { type: 'SELL', companyId: comp.id, qty, price: execPrice, playerIdx: p.idx };
         this.logTape(p, `Sold ${formatShares(qty)} ${comp.id} @ ₹${execPrice}${slipNote}`, 'sell');
         return { ok: true, msg, tone: 'sell', events, fx: { type: 'sell', companyId: isSpec ? null : comp.id, color: '#1E776B', badge: `-${formatShares(qty)} SELL`, fly: `💵 +${formatINR(proceeds, true)}` } };
       }
@@ -2176,16 +2270,20 @@ class GameEngine {
           fx = { type: 'sell', companyId: null, color: '#B58932', badge: `+10% CASH`, fly: `💵 +${formatINR(bonus, true)}` };
         }
         else if (tid === 'CURRENCY_MINUS') {
-          const target = s.players[action.targetPlayerIdx];
+          let target = s.players[action.targetPlayerIdx];
           if (!target || target.idx === p.idx) return { ok: false };
+          const reflected = this._consumePoisonPill(target);
+          if (reflected) target = p;
           const loss = Math.round((target.cash * 0.1) / 1000) * 1000;
           target.cash = Math.max(0, target.cash - loss);
-          if (p.idx === 0 && s.matchMetrics) {
+          if (!reflected && p.idx === 0 && s.matchMetrics) {
             s.matchMetrics.currencyMinusDrained = (s.matchMetrics.currencyMinusDrained || 0) + loss;
           }
           events.push({ type: 'CURRENCY_MINUS_HIT', actorIdx: p.idx, targetIdx: target.idx, loss });
-          msg = `${p.icon} ${p.name} hit ${target.icon} ${target.name} with CURRENCY -10% — forfeited ${formatINR(loss)}!`;
-          fx = { type: 'sell', companyId: null, color: '#B83A3A', badge: `-10% RIVAL`, fly: `💸 -${formatINR(loss, true)}` };
+          msg = reflected
+            ? `🧪 POISON PILL REFLECTED! ${p.icon} ${p.name}’s Currency −10% bounced back — lost ${formatINR(loss)}!`
+            : `${p.icon} ${p.name} hit ${target.icon} ${target.name} with CURRENCY -10% — forfeited ${formatINR(loss)}!`;
+          fx = { type: 'sell', companyId: null, color: reflected ? '#0284C7' : '#B83A3A', badge: reflected ? `🧪 REFLECTED` : `-10% RIVAL`, fly: `💸 -${formatINR(loss, true)}` };
         }
         else if (tid === 'DEBENTURE') {
           p.vault.debentures += 1;
@@ -2229,21 +2327,6 @@ class GameEngine {
           msg = `${p.icon} ${p.name} triggered 2:1 STOCK SPLIT on ${comp.name} — Shares 2×, Price now ₹${newPrice}!`;
           fx = { type: 'buy', companyId: comp.id, color: '#9333EA', badge: `2:1 SPLIT`, fly: `✨ ${comp.id} 2:1` };
         }
-        else if (tid === 'DIVIDEND_PAYOUT') {
-          const comp = s.companies[action.companyId];
-          if (!comp || isSpecialAsset(comp)) return { ok: false };
-          let totalDiv = 0;
-          s.players.forEach(pl => {
-            const sh = pl.positions[comp.id].shares;
-            if (sh > 0) {
-              const payout = sh * 10;
-              pl.cash += payout;
-              totalDiv += payout;
-            }
-          });
-          msg = `${p.icon} ${p.name} declared ₹10/sh DIVIDEND on ${comp.name} (${formatINR(totalDiv, true)} paid to holders)!`;
-          fx = { type: 'sell', companyId: comp.id, color: '#15803D', badge: `💰 DIV ₹10`, fly: `💰 +DIV ${comp.id}` };
-        }
         else if (tid === 'HOSTILE_BLOCK') {
           const comp = s.companies[action.companyId];
           if (!comp || isSpecialAsset(comp)) return { ok: false };
@@ -2256,6 +2339,17 @@ class GameEngine {
             victim = rivals[0] || null;
           }
           if (!victim) return { ok: false };
+          const goldenLock = s.goldenShares && s.goldenShares[comp.id] && s.goldenShares[comp.id].includes(victim.idx);
+          if (goldenLock) {
+            msg = `🏛️ GOLDEN SHARE BLOCKED ${p.icon} ${p.name}’s Hostile Block Deal on ${comp.name}!`;
+            fx = { type: 'windfall', companyId: comp.id, color: '#0284C7', badge: `🏛️ BLOCKED`, fly: `🏛️ GOLDEN SHIELD` };
+          } else if (this._consumePoisonPill(victim)) {
+            const pen = Math.min(p.cash, 50000);
+            p.cash -= pen;
+            victim.cash += pen;
+            msg = `🧪 POISON PILL TRIGGERED! ${victim.icon} ${victim.name} blocked ${p.icon} ${p.name}’s Hostile Block & collected ${formatINR(pen, true)} breakup fee!`;
+            fx = { type: 'windfall', companyId: comp.id, color: '#0284C7', badge: `🧪 POISON PILL`, fly: `🧪 BLOCKED!` };
+          } else {
           const maxAfford = Math.floor(p.cash / comp.price / LOT_SIZE) * LOT_SIZE;
           const qty = Math.min(20000, victim.positions[comp.id].shares, maxAfford);
           if (qty <= 0) return { ok: false };
@@ -2281,6 +2375,7 @@ class GameEngine {
 
           msg = `${p.icon} ${p.name} executed HOSTILE BLOCK DEAL on ${comp.name} — seized ${formatShares(qty)} shares from ${victim.name}!`;
           fx = { type: 'buy', companyId: comp.id, color: '#9333EA', badge: `⚔️ BLOCK ${formatShares(qty)}`, fly: `⚔️ ${formatShares(qty)} ${comp.id}` };
+          }
         }
         else if (tid === 'INSIDER_PEEK') {
           const target = s.players[action.targetPlayerIdx];
@@ -2328,27 +2423,6 @@ class GameEngine {
           if (!s.proxyVotes[comp.id].includes(p.idx)) s.proxyVotes[comp.id].push(p.idx);
           msg = `${p.icon} ${p.name} played ⚖️ PROXY VOTE on ${comp.name} — gained a Showdown Veto seat!`;
           fx = { type: 'windfall', companyId: comp.id, color: '#7C3AED', badge: `⚖️ PROXY`, fly: `⚖️ VETO ${comp.id}` };
-        }
-        else if (tid === 'IPO_ALLOTMENT') {
-          const comp = s.companies[action.companyId];
-          if (!comp || isSpecialAsset(comp)) return { ok: false };
-          const ipoPrice = comp.startPrice;
-          const maxAfford = Math.floor(p.cash / ipoPrice / LOT_SIZE) * LOT_SIZE;
-          const qty = Math.min(20000, comp.availableShares, maxAfford);
-          if (qty <= 0) return { ok: false };
-          const cost = qty * ipoPrice;
-          p.cash -= cost;
-          p.positions[comp.id].shares += qty;
-          p.positions[comp.id].totalCost += cost;
-          comp.availableShares -= qty;
-          p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty, price: ipoPrice });
-          s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: qty, turn: s.turn });
-          const gov = this.updateGovernance(comp.id, p.idx);
-          if (gov.chairmanChanged) {
-            events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
-          }
-          msg = `${p.icon} ${p.name} used 🏷️ IPO ALLOTMENT — bought ${formatShares(qty)} ${comp.name} @ IPO ₹${ipoPrice}!`;
-          fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `🏷️ IPO ₹${ipoPrice}`, fly: `🏷️ +${formatShares(qty)} ${comp.id}` };
         }
         else if (tid === 'DARK_POOL') {
           const comp = s.companies[action.companyId];
@@ -2410,6 +2484,10 @@ class GameEngine {
         else if (tid === 'RUMOR_MILL') {
           const target = s.players[action.targetPlayerIdx];
           if (!target || target.idx === p.idx) return { ok: false };
+          if (this._consumePoisonPill(target)) {
+            msg = `🧪 POISON PILL BLOCKED! ${target.icon} ${target.name} deflected ${p.icon} ${p.name}’s Rumor Mill swap!`;
+            fx = { type: 'windfall', companyId: null, color: '#0284C7', badge: `🧪 BLOCKED`, fly: `🧪 SHIELD` };
+          } else {
           const myPriceIdxs = p.hand.map((c, i) => (c.type === 'price' ? i : -1)).filter(i => i >= 0);
           const theirPriceIdxs = target.hand.map((c, i) => (c.type === 'price' ? i : -1)).filter(i => i >= 0);
           const swapCount = Math.min(2, myPriceIdxs.length, theirPriceIdxs.length);
@@ -2423,6 +2501,7 @@ class GameEngine {
           }
           msg = `${p.icon} ${p.name} stirred the 🔀 RUMOR MILL — swapped ${swapCount} price card${swapCount > 1 ? 's' : ''} with ${target.icon} ${target.name}!`;
           fx = { type: 'windfall', companyId: null, color: '#7C3AED', badge: `🔀 SWAP ×${swapCount}`, fly: `🔀 RUMOR MILL` };
+          }
         }
         else if (tid === 'STOP_LOSS') {
           const comp = s.companies[action.companyId];
@@ -2437,11 +2516,15 @@ class GameEngine {
           fx = { type: 'windfall', companyId: comp.id, color: '#0891B2', badge: `🛡️ STOP-LOSS`, fly: `🛡️ ${comp.id}` };
         }
         else if (tid === 'PROMOTER_FREEZE') {
-          const target = s.players[action.targetPlayerIdx];
+          let target = s.players[action.targetPlayerIdx];
           if (!target || target.idx === p.idx) return { ok: false };
+          const reflected = this._consumePoisonPill(target);
+          if (reflected) target = p;
           target.frozenTurns = (target.frozenTurns || 0) + 1;
-          msg = `${p.icon} ${p.name} slapped 🔒 PROMOTER FREEZE on ${target.icon} ${target.name} — next turn blocked!`;
-          fx = { type: 'sell', companyId: null, color: '#DC2626', badge: `🔒 FROZEN`, fly: `🔒 ${target.name}` };
+          msg = reflected
+            ? `🧪 POISON PILL REFLECTED! ${p.icon} ${p.name}’s Promoter Freeze bounced back — own next turn blocked!`
+            : `${p.icon} ${p.name} slapped 🔒 PROMOTER FREEZE on ${target.icon} ${target.name} — next turn blocked!`;
+          fx = { type: 'sell', companyId: null, color: reflected ? '#0284C7' : '#DC2626', badge: reflected ? `🧪 REFLECTED` : `🔒 FROZEN`, fly: `🔒 ${target.name}` };
         }
         else if (tid === 'QIP_ANCHOR') {
           const comp = s.companies[action.companyId];
@@ -2451,40 +2534,6 @@ class GameEngine {
           comp.price += 10;
           msg = `${p.icon} ${p.name} triggered 🏦 QIP ANCHOR BUY on ${comp.name} — ${formatShares(absorbed)} shares absorbed & price boosted +₹10 to ₹${comp.price}!`;
           fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `🏦 QIP +₹10`, fly: `🏦 ${comp.id} +₹10` };
-        }
-        else if (tid === 'MERGER_SWAP') {
-          const src = s.companies[action.companyId];
-          const tgt = s.companies[action.targetCompanyId];
-          if (!src || !tgt || isSpecialAsset(src) || isSpecialAsset(tgt) || src.id === tgt.id) return { ok: false };
-          const srcPos = p.positions[src.id];
-          const sellQty = Math.min(20000, srcPos.shares);
-          if (sellQty <= 0) return { ok: false };
-          const proceeds = sellQty * src.price;
-          const buyQty = Math.min(tgt.availableShares, Math.floor((proceeds / tgt.price) / LOT_SIZE) * LOT_SIZE);
-          if (buyQty <= 0) return { ok: false };
-          const avg = srcPos.shares > 0 ? srcPos.totalCost / srcPos.shares : 0;
-          srcPos.shares -= sellQty;
-          srcPos.totalCost = srcPos.shares === 0 ? 0 : Math.max(0, srcPos.totalCost - avg * sellQty);
-          srcPos.realizedPnL += (src.price - avg) * sellQty;
-          src.availableShares += sellQty;
-          this.updateGovernance(src.id, p.idx);
-
-          const buyCost = buyQty * tgt.price;
-          const leftover = proceeds - buyCost;
-          p.cash += leftover;
-          p.positions[tgt.id].shares += buyQty;
-          p.positions[tgt.id].totalCost += buyCost;
-          tgt.availableShares -= buyQty;
-          p.trades.push({ round: s.period, turn: s.turn, companyId: src.id, type: 'SELL', qty: sellQty, price: src.price });
-          p.trades.push({ round: s.period, turn: s.turn, companyId: tgt.id, type: 'BUY', qty: buyQty, price: tgt.price });
-          s.periodFlow[src.id].push({ playerIdx: p.idx, deltaShares: -sellQty, turn: s.turn });
-          s.periodFlow[tgt.id].push({ playerIdx: p.idx, deltaShares: buyQty, turn: s.turn });
-          const gov = this.updateGovernance(tgt.id, p.idx);
-          if (gov.chairmanChanged) {
-            events.push({ type: 'CHAIRMAN_CHANGE', companyId: tgt.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
-          }
-          msg = `${p.icon} ${p.name} executed 🔄 MERGER SWAP: ${formatShares(sellQty)} ${src.name} → ${formatShares(buyQty)} ${tgt.name}!`;
-          fx = { type: 'buy', companyId: tgt.id, color: tgt.color, badge: `🔄 SWAP`, fly: `🔄 ${src.id}→${tgt.id}` };
         }
         else if (tid === 'IT_RAID') {
           const rivals = s.players.filter(pl => pl.idx !== p.idx).sort((a, b) => this.getPlayerNetWorth(b) - this.getPlayerNetWorth(a));
@@ -2522,35 +2571,208 @@ class GameEngine {
           msg = `${p.icon} ${p.name} triggered 💸 IT / ED RAID on leader ${target.icon} ${target.name} — taxed ${formatINR(paid, true)} (5% Net Worth)!`;
           fx = { type: 'sell', companyId: null, color: '#DC2626', badge: `💸 RAID −${formatINR(paid, true)}`, fly: `💸 IT RAID` };
         }
-        else if (tid === 'DELISTING_SQUEEZE') {
+        else if (tid === 'SEBI_ASM_LOCK') {
           const comp = s.companies[action.companyId];
-          if (!comp || isSpecialAsset(comp) || comp.chairmanIdx !== p.idx) return { ok: false };
-          let totalSeized = 0;
-          s.players.forEach(rival => {
-            if (rival.idx === p.idx) return;
-            const rPos = rival.positions[comp.id];
-            if (!rPos || rPos.shares <= 0) return;
-            const maxAfford = Math.floor(p.cash / comp.price / LOT_SIZE) * LOT_SIZE;
-            const qty = Math.min(10000, rPos.shares, maxAfford);
-            if (qty <= 0) return;
-            const cost = qty * comp.price;
-            const rAvg = rPos.shares > 0 ? rPos.totalCost / rPos.shares : 0;
-            rPos.shares -= qty;
-            rPos.totalCost = rPos.shares === 0 ? 0 : Math.max(0, rPos.totalCost - rAvg * qty);
-            rPos.realizedPnL += (comp.price - rAvg) * qty;
-            rival.cash += cost;
-
+          if (!comp || isSpecialAsset(comp) || comp.asmLocked) return { ok: false };
+          comp.asmLocked = true;
+          msg = `🚨 ${p.icon} ${p.name} placed ${comp.name} under SEBI ASM LOCK — all further BUYs blocked this period!`;
+          fx = { type: 'sell', companyId: comp.id, color: '#DC2626', badge: `🚨 ASM LOCK`, fly: `🚨 ${comp.id} LOCKED` };
+        }
+        else if (tid === 'PLEDGE_INVOCATION') {
+          let target = s.players[action.targetPlayerIdx];
+          if (!target || target.idx === p.idx) return { ok: false };
+          const reflected = this._consumePoisonPill(target);
+          if (reflected) target = p;
+          if ((target.loan || 0) > 0) {
+            const callAmt = Math.min(target.loan, 100000);
+            let paid = Math.min(target.cash, callAmt);
+            target.cash -= paid;
+            target.loan -= paid;
+            let rem = callAmt - paid;
+            if (rem > 0) {
+              const heldIds = this.getTradeableIds().filter(cid => target.positions[cid].shares > 0).sort((a, b) => s.companies[b].price - s.companies[a].price);
+              for (const cid of heldIds) {
+                if (rem <= 0) break;
+                const comp = s.companies[cid];
+                const pos = target.positions[cid];
+                const qty = Math.min(pos.shares, Math.max(LOT_SIZE, Math.ceil((rem / Math.max(1, comp.price)) / LOT_SIZE) * LOT_SIZE));
+                const avg = pos.shares > 0 ? pos.totalCost / pos.shares : 0;
+                const proceeds = qty * comp.price;
+                pos.shares -= qty;
+                pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
+                pos.realizedPnL += (comp.price - avg) * qty;
+                if (!isSpecialAsset(comp)) comp.availableShares += qty;
+                this.updateGovernance(cid);
+                const applied = Math.min(rem, proceeds);
+                target.loan = Math.max(0, target.loan - applied);
+                target.cash += (proceeds - applied);
+                paid += applied;
+                rem -= applied;
+              }
+            }
+            msg = reflected
+              ? `🧪 POISON PILL REFLECTED! ${p.icon} ${p.name}’s Pledge Invocation forced ${formatINR(paid, true)} of their own debt repayment!`
+              : `🧲 ${p.icon} ${p.name} triggered PLEDGE INVOCATION on ${target.icon} ${target.name} — forced ${formatINR(paid, true)} margin repayment!`;
+          } else {
+            const fine = Math.min(target.cash, 40000);
+            target.cash -= fine;
+            msg = reflected
+              ? `🧪 POISON PILL REFLECTED! ${p.icon} ${p.name} paid ${formatINR(fine, true)} SEBI collateral penalty!`
+              : `🧲 ${p.icon} ${p.name} hit ${target.icon} ${target.name} with PLEDGE INVOCATION — ₹${(fine / 1000).toFixed(0)}K collateral penalty!`;
+          }
+          fx = { type: 'sell', companyId: null, color: reflected ? '#0284C7' : '#DC2626', badge: reflected ? `🧪 REFLECTED` : `🧲 PLEDGE CALL`, fly: `🧲 PLEDGE` };
+        }
+        else if (tid === 'POISON_PILL') {
+          if (!Array.isArray(p.vault.poisonPills)) p.vault.poisonPills = [];
+          p.vault.poisonPills.push({ id: `pp_${s.period}_${s.turn}_${p.idx}`, expiresRound: s.period + 1 });
+          msg = `🧪 ${p.icon} ${p.name} vaulted a POISON PILL — next hostile attack reflects back (thru P${s.period + 1})!`;
+          fx = { type: 'windfall', companyId: null, color: '#0284C7', badge: `🧪 POISON PILL`, fly: `🧪 SHIELDED` };
+        }
+        else if (tid === 'GOLDEN_SHARE') {
+          const comp = s.companies[action.companyId];
+          if (!comp || isSpecialAsset(comp) || (p.positions[comp.id]?.shares || 0) <= 0) return { ok: false };
+          if (!s.goldenShares) s.goldenShares = {};
+          if (!s.goldenShares[comp.id]) s.goldenShares[comp.id] = [];
+          if (!s.goldenShares[comp.id].includes(p.idx)) s.goldenShares[comp.id].push(p.idx);
+          msg = `🏛️ ${p.icon} ${p.name} played GOLDEN SHARE on ${comp.name} — +1 Showdown Veto tier & Hostile Block shield!`;
+          fx = { type: 'windfall', companyId: comp.id, color: '#0284C7', badge: `🏛️ GOLDEN`, fly: `🏛️ ${comp.id} +1 TIER` };
+        }
+        else if (tid === 'COPYCAT_ORDER') {
+          const last = s.lastPublicTrade;
+          if (!last || !s.companies[last.companyId]) return { ok: false };
+          const comp = s.companies[last.companyId];
+          const execPx = last.price;
+          const pos = p.positions[comp.id];
+          if (last.type === 'BUY') {
+            if (comp.asmLocked) return { ok: false };
+            const maxAfford = Math.floor(p.cash / execPx / LOT_SIZE) * LOT_SIZE;
+            const qty = Math.min(25000, last.qty, comp.availableShares, maxAfford);
+            if (qty <= 0) return { ok: false };
+            const cost = qty * execPx;
             p.cash -= cost;
-            p.positions[comp.id].shares += qty;
-            p.positions[comp.id].totalCost += cost;
-            totalSeized += qty;
+            pos.shares += qty;
+            pos.totalCost += cost;
+            comp.availableShares -= qty;
+            p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty, price: execPx });
+            s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: qty, turn: s.turn });
+            const gov = this.updateGovernance(comp.id, p.idx);
+            if (gov.chairmanChanged) events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
+            msg = `🪞 ${p.icon} ${p.name} used COPYCAT ORDER — mirrored BUY ${formatShares(qty)} ${comp.name} @ ₹${execPx}!`;
+            fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `🪞 COPY +${formatShares(qty)}`, fly: `🪞 ${comp.id} @ ₹${execPx}` };
+          } else {
+            const qty = Math.min(25000, last.qty, pos.shares);
+            if (qty <= 0) return { ok: false };
+            const avg = pos.shares > 0 ? pos.totalCost / pos.shares : 0;
+            const proceeds = qty * execPx;
+            p.cash += proceeds;
+            pos.shares -= qty;
+            pos.totalCost = pos.shares === 0 ? 0 : Math.max(0, pos.totalCost - avg * qty);
+            pos.realizedPnL += (execPx - avg) * qty;
+            comp.availableShares += qty;
+            p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'SELL', qty, price: execPx });
+            s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: -qty, turn: s.turn });
+            this.updateGovernance(comp.id, p.idx);
+            msg = `🪞 ${p.icon} ${p.name} used COPYCAT ORDER — mirrored SELL ${formatShares(qty)} ${comp.name} @ ₹${execPx}!`;
+            fx = { type: 'sell', companyId: comp.id, color: '#059669', badge: `🪞 COPY −${formatShares(qty)}`, fly: `🪞 +${formatINR(proceeds, true)}` };
+          }
+        }
+        else if (tid === 'OFS_DISCOUNT') {
+          const comp = s.companies[action.companyId];
+          if (!comp || isSpecialAsset(comp) || comp.asmLocked) return { ok: false };
+          if (comp.availableShares < Math.round(comp.maxShares * 0.4)) return { ok: false };
+          const ofsPrice = Math.max(5, Math.min(comp.price - 5, Math.round((comp.price * 0.85) / 5) * 5));
+          const maxAfford = Math.floor(p.cash / ofsPrice / LOT_SIZE) * LOT_SIZE;
+          const qty = Math.min(25000, comp.availableShares, maxAfford);
+          if (qty <= 0) return { ok: false };
+          const cost = qty * ofsPrice;
+          p.cash -= cost;
+          p.positions[comp.id].shares += qty;
+          p.positions[comp.id].totalCost += cost;
+          comp.availableShares -= qty;
+          p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty, price: ofsPrice });
+          s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: qty, turn: s.turn });
+          const gov = this.updateGovernance(comp.id, p.idx);
+          if (gov.chairmanChanged) events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
+          msg = `🏷️ ${p.icon} ${p.name} grabbed OFS FLOOR DISCOUNT — bought ${formatShares(qty)} ${comp.name} @ ₹${ofsPrice} (−15%)!`;
+          fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `🏷️ OFS ₹${ofsPrice}`, fly: `🏷️ +${formatShares(qty)} ${comp.id}` };
+        }
+        else if (tid === 'REVERSE_SPLIT') {
+          const comp = s.companies[action.companyId];
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
+          const newPrice = Math.min(400, comp.price * 2);
+          comp.price = newPrice;
+          comp.openPrice = Math.min(400, comp.openPrice * 2);
+          let totalReturned = 0;
+          s.players.forEach(pl => {
+            const pos = pl.positions[comp.id];
+            if (pos.shares > 0) {
+              const keep = Math.max(LOT_SIZE, Math.floor((pos.shares / 2) / LOT_SIZE) * LOT_SIZE);
+              totalReturned += (pos.shares - keep);
+              pos.shares = keep;
+            }
           });
-          if (totalSeized <= 0) return { ok: false };
-          p.trades.push({ round: s.period, turn: s.turn, companyId: comp.id, type: 'BUY', qty: totalSeized, price: comp.price });
-          s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: totalSeized, turn: s.turn });
-          this.updateGovernance(comp.id, p.idx);
-          msg = `${p.icon} ${p.name} executed 🏛️ DELISTING SQUEEZE on ${comp.name} — forced rivals to sell ${formatShares(totalSeized)} shares @ ₹${comp.price}!`;
-          fx = { type: 'buy', companyId: comp.id, color: comp.color, badge: `🏛️ SQUEEZE ${formatShares(totalSeized)}`, fly: `🏛️ +${formatShares(totalSeized)} ${comp.id}` };
+          comp.availableShares = Math.min(comp.maxShares, comp.availableShares + totalReturned);
+          const gov = this.updateGovernance(comp.id, p.idx);
+          if (gov.chairmanChanged) events.push({ type: 'CHAIRMAN_CHANGE', companyId: comp.id, newChairIdx: gov.newChairIdx, prevChairIdx: gov.prevChairIdx, seizedFromRival: gov.seizedFromRival });
+          msg = `📐 ${p.icon} ${p.name} triggered 1:2 REVERSE SPLIT on ${comp.name} — Shares ½, Price now ₹${newPrice}!`;
+          fx = { type: 'sell', companyId: comp.id, color: '#D97706', badge: `📐 1:2 SPLIT`, fly: `📐 ${comp.id} ₹${newPrice}` };
+        }
+        else if (tid === 'SECTOR_ROTATION') {
+          const sec = action.sector;
+          const peers = s.activeCompanyIds.map(id => s.companies[id]).filter(c => c && c.sector === sec && !c.suspended);
+          if (peers.length < 2) return { ok: false };
+          peers.sort((a, b) => b.price - a.price);
+          const highC = peers[0];
+          const lowC = peers[peers.length - 1];
+          highC.price = Math.max(10, highC.price - 10);
+          lowC.price += 10;
+          msg = `🔄 ${p.icon} ${p.name} triggered SECTOR ROTATION (${sec}): ${highC.name} −₹10 (₹${highC.price}) → ${lowC.name} +₹10 (₹${lowC.price})!`;
+          fx = { type: 'windfall', companyId: lowC.id, color: lowC.color, badge: `🔄 ROTATION`, fly: `🔄 ${sec}` };
+        }
+        else if (tid === 'WHISTLEBLOWER_LEAK') {
+          const target = s.players[action.targetPlayerIdx];
+          if (!target || target.idx === p.idx) return { ok: false };
+          const pCards = target.hand.filter(c => c.type === 'price').sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+          const topCard = pCards[0] || null;
+          if (!topCard) return { ok: false };
+          const tComp = s.companies[topCard.companyId];
+          let rumLeak = '';
+          const tRum = Object.values(s.activeRumors || {}).find(r => r && r.verifiedBy.includes(target.idx));
+          if (tRum) {
+            s.players.forEach(pl => { if (!tRum.verifiedBy.includes(pl.idx)) tRum.verifiedBy.push(pl.idx); });
+            rumLeak = ` + leaked 🔥 ${tRum.companyName} (${tRum.delta > 0 ? '+' : ''}₹${tRum.delta})!`;
+          }
+          const leakTxt = `📢 LEAKED: ${target.name} holds ${tComp ? tComp.name : topCard.companyId} ${topCard.delta > 0 ? '+' : ''}₹${topCard.delta}${rumLeak}`;
+          this.logTape(p, leakTxt, 'brass');
+          msg = `📢 ${p.icon} ${p.name} blew the WHISTLEBLOWER LEAK on ${target.icon} ${target.name} — exposed ${tComp ? tComp.name : topCard.companyId} (${topCard.delta > 0 ? '+' : ''}₹${topCard.delta}) to the entire floor!${rumLeak}`;
+          fx = { type: 'windfall', companyId: topCard.companyId, color: '#9333EA', badge: `📢 LEAKED`, fly: `📢 ${topCard.companyId} ${topCard.delta > 0 ? '+' : ''}₹${topCard.delta}` };
+        }
+        else if (tid === 'FAKE_ORDER_BLUFF') {
+          const comp = s.companies[action.companyId];
+          if (!comp || isSpecialAsset(comp)) return { ok: false };
+          const side = action.mode === 'sell' ? 'sell' : 'buy';
+          const fakeQty = 30000;
+          if (!s.periodFlow[comp.id]) s.periodFlow[comp.id] = [];
+          s.periodFlow[comp.id].push({ playerIdx: p.idx, deltaShares: side === 'buy' ? fakeQty : -fakeQty, turn: s.turn });
+          this.logTape(p, `${side === 'buy' ? 'Bought' : 'Sold'} ${formatShares(fakeQty)} ${comp.id} @ ₹${comp.price}`, side);
+          msg = `🎭 ${p.icon} ${p.name} printed a FAKE ORDER BLUFF on the Floor Tape (30K ${side.toUpperCase()} ${comp.name} — ₹0 spent)!`;
+          fx = { type: 'windfall', companyId: comp.id, color: '#7C3AED', badge: `🎭 BLUFF`, fly: `🎭 GHOST 30K` };
+        }
+        else if (tid === 'GREY_MARKET_SNIPE') {
+          if (!Array.isArray(s.spareDeck) || s.spareDeck.length === 0) return { ok: false };
+          const takeIdx = Math.max(0, Math.min(Math.min(2, s.spareDeck.length - 1), Number(action.takeIdx) || 0));
+          const dropUid = action.dropUid;
+          const drawn = s.spareDeck.splice(takeIdx, 1)[0];
+          if (dropUid && dropUid !== card.uid) {
+            const dIdx = p.hand.findIndex(c => c.uid === dropUid);
+            if (dIdx >= 0) {
+              const dropped = p.hand.splice(dIdx, 1)[0];
+              s.spareDeck.push(dropped);
+            }
+          }
+          p.hand.push(drawn);
+          msg = `🔁 ${p.icon} ${p.name} pulled a GREY MARKET SNIPE — swapped 1 hand card with the spare deck!`;
+          fx = { type: 'windfall', companyId: null, color: '#9333EA', badge: `🔁 SNIPED`, fly: `🔁 GREY MKT` };
         }
 
         const curIdx = p.hand.findIndex(c => c.uid === card.uid);
@@ -2876,6 +3098,7 @@ class GameEngine {
                   openPrice: freshIpoPrice,
                   availableShares: target.maxShares,
                   suspended: false,
+                  asmLocked: false,
                   circuitBreaker: false,
                   chairmanIdx: null,
                   hungBoard: false,
@@ -3099,6 +3322,7 @@ class GameEngine {
                   openPrice: ipoPrice,
                   availableShares: comp.maxShares,
                   suspended: false,
+                  asmLocked: false,
                   circuitBreaker: false,
                   chairmanIdx: null,
                   hungBoard: false,
@@ -4071,7 +4295,7 @@ const AIController = {
     }
 
     const buyCandidates = Object.values(evals)
-      .filter(e => !e.suspended && e.available >= LOT_SIZE && ai.cash >= (e.price * LOT_SIZE + engine.getTradeFee(e.price * LOT_SIZE)))
+      .filter(e => !e.suspended && !(s.companies[e.id]?.asmLocked) && e.available >= LOT_SIZE && ai.cash >= (e.price * LOT_SIZE + engine.getTradeFee(e.price * LOT_SIZE)))
       .sort((a, b) => b.buyScore - a.buyScore);
     const bestBuy = buyCandidates[0] || null;
 
@@ -4106,12 +4330,63 @@ const AIController = {
         return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: raidCard.uid };
       }
     }
-    const ipoCard = trumps.find(t => t.trumpId === 'IPO_ALLOTMENT');
-    if (ipoCard) {
-      const ipoBest = Object.values(evals)
-        .filter(e => !e.isGold && !e.isIndex && !e.suspended && e.available >= LOT_SIZE && s.companies[e.id].startPrice < e.price && ai.cash >= s.companies[e.id].startPrice * LOT_SIZE && e.expectedDelta >= -5)
-        .sort((a, b) => (b.price - s.companies[b.id].startPrice) - (a.price - s.companies[a.id].startPrice))[0];
-      if (ipoBest) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: ipoCard.uid, companyId: ipoBest.id };
+    const ofsCard = trumps.find(t => t.trumpId === 'OFS_DISCOUNT');
+    if (ofsCard) {
+      const ofsBest = Object.values(evals)
+        .filter(e => !e.isGold && !e.isIndex && !e.suspended && !s.companies[e.id].asmLocked && e.available >= Math.round(s.companies[e.id].maxShares * 0.4) && ai.cash >= Math.max(5, e.price - 5) * LOT_SIZE && e.expectedDelta >= -5)
+        .sort((a, b) => b.buyScore - a.buyScore)[0];
+      if (ofsBest) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: ofsCard.uid, companyId: ofsBest.id };
+    }
+    const pillCard = trumps.find(t => t.trumpId === 'POISON_PILL');
+    if (pillCard && (!ai.vault.poisonPills || ai.vault.poisonPills.length === 0)) {
+      return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: pillCard.uid };
+    }
+    const goldenCard = trumps.find(t => t.trumpId === 'GOLDEN_SHARE');
+    if (goldenCard) {
+      const gTarget = stockHeldList.filter(e => e.held >= 10000).sort((a, b) => b.held - a.held)[0];
+      if (gTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: goldenCard.uid, companyId: gTarget.id };
+    }
+    const asmCard = trumps.find(t => t.trumpId === 'SEBI_ASM_LOCK');
+    if (asmCard && !isFinalTurn) {
+      const asmTarget = Object.values(evals).filter(e => !e.isGold && !e.isIndex && !s.companies[e.id].asmLocked && e.expectedROI >= 0.12 && e.held >= 10000).sort((a, b) => b.expectedROI - a.expectedROI)[0];
+      if (asmTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: asmCard.uid, companyId: asmTarget.id };
+    }
+    const pledgeCard = trumps.find(t => t.trumpId === 'PLEDGE_INVOCATION');
+    if (pledgeCard) {
+      const indebted = s.players.filter(pl => pl.idx !== ai.idx && (pl.loan || 0) > 0).sort((a, b) => b.loan - a.loan)[0] || richestCashRival;
+      if (indebted) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: pledgeCard.uid, targetPlayerIdx: indebted.idx };
+    }
+    const revSplitCard = trumps.find(t => t.trumpId === 'REVERSE_SPLIT');
+    if (revSplitCard) {
+      const rvTarget = Object.values(evals).filter(e => !e.isGold && !e.isIndex && s.companies[e.id].chairmanIdx !== null && s.companies[e.id].chairmanIdx !== ai.idx)[0];
+      if (rvTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: revSplitCard.uid, companyId: rvTarget.id };
+    }
+    const rotCard = trumps.find(t => t.trumpId === 'SECTOR_ROTATION');
+    if (rotCard) {
+      const bySec = {};
+      s.activeCompanyIds.forEach(cid => { const sec = s.companies[cid].sector; if (!bySec[sec]) bySec[sec] = []; bySec[sec].push(s.companies[cid]); });
+      const validSec = Object.entries(bySec).find(([, arr]) => arr.length >= 2 && arr.some(c => (ai.positions[c.id]?.shares || 0) > 0));
+      if (validSec) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: rotCard.uid, sector: validSec[0] };
+    }
+    const copyCard = trumps.find(t => t.trumpId === 'COPYCAT_ORDER');
+    if (copyCard && s.lastPublicTrade && s.lastPublicTrade.type === 'BUY' && !s.companies[s.lastPublicTrade.companyId]?.asmLocked && ai.cash >= s.lastPublicTrade.price * LOT_SIZE) {
+      const ev = evals[s.lastPublicTrade.companyId];
+      if (ev && ev.expectedROI > 0.05) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: copyCard.uid };
+    }
+    const leakCard = trumps.find(t => t.trumpId === 'WHISTLEBLOWER_LEAK');
+    if (leakCard && richestCashRival && richestCashRival.hand.some(c => c.type === 'price')) {
+      return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: leakCard.uid, targetPlayerIdx: richestCashRival.idx };
+    }
+    const bluffCard = trumps.find(t => t.trumpId === 'FAKE_ORDER_BLUFF');
+    if (bluffCard && !isFinalTurn && worstHeld && !worstHeld.isGold && !worstHeld.isIndex) {
+      return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: bluffCard.uid, companyId: worstHeld.id, mode: 'buy' };
+    }
+    const snipeCard = trumps.find(t => t.trumpId === 'GREY_MARKET_SNIPE');
+    if (snipeCard && Array.isArray(s.spareDeck) && s.spareDeck.length > 0) {
+      const worstHandCard = [...ai.hand].filter(c => c.type === 'price').sort((a, b) => a.delta - b.delta)[0];
+      if (worstHandCard && worstHandCard.delta < 0) {
+        return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: snipeCard.uid, takeIdx: 0, dropUid: worstHandCard.uid };
+      }
     }
     const buybackCard = trumps.find(t => t.trumpId === 'TENDER_BUYBACK');
     if (buybackCard) {
@@ -4138,15 +4413,7 @@ const AIController = {
       const pTarget = stockHeldList.find(e => e.held >= 10000 && !engine.getPlayerRole(ai.idx, e.id));
       if (pTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: proxyCard.uid, companyId: pTarget.id };
     }
-    const squeezeCard = trumps.find(t => t.trumpId === 'DELISTING_SQUEEZE');
-    if (squeezeCard) {
-      const sqTarget = stockHeldList.find(e => s.companies[e.id].chairmanIdx === ai.idx && e.expectedROI > 0.05 && ai.cash >= e.price * LOT_SIZE && s.players.some(pl => pl.idx !== ai.idx && pl.positions[e.id].shares >= LOT_SIZE));
-      if (sqTarget) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: squeezeCard.uid, companyId: sqTarget.id };
-    }
-    const mergerCard = trumps.find(t => t.trumpId === 'MERGER_SWAP');
-    if (mergerCard && worstHeld && !worstHeld.isGold && !worstHeld.isIndex && worstHeld.expectedROI < 0 && stockBestBuy && stockBestBuy.id !== worstHeld.id && stockBestBuy.expectedROI > 0.08 && stockBestBuy.available >= LOT_SIZE) {
-      return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: mergerCard.uid, companyId: worstHeld.id, targetCompanyId: stockBestBuy.id };
-    }
+
     const darkCard = trumps.find(t => t.trumpId === 'DARK_POOL');
     if (darkCard && stockBestBuy && stockBestBuy.expectedROI > (ai.aiStyle === 'operator' ? 0.04 : 0.1) && ai.cash >= stockBestBuy.price * LOT_SIZE && stockBestBuy.available >= LOT_SIZE) {
       const qty = Math.min(25000, stockBestBuy.available, Math.floor(ai.cash / stockBestBuy.price / LOT_SIZE) * LOT_SIZE);
@@ -4197,11 +4464,7 @@ const AIController = {
         if (topHeld) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: rights.uid, companyId: topHeld.id };
       }
 
-      const divCard = trumps.find(t => t.trumpId === 'DIVIDEND_PAYOUT');
-      if (divCard) {
-        const bigStake = stockHeldList.filter(e => e.held >= 20000).sort((a, b) => b.held - a.held)[0];
-        if (bigStake) return { type: 'PLAY_TRUMP', playerIdx: ai.idx, cardUid: divCard.uid, companyId: bigStake.id };
-      }
+
 
       const splitCard = trumps.find(t => t.trumpId === 'STOCK_SPLIT');
       if (splitCard) {
